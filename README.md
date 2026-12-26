@@ -1,7 +1,7 @@
 # Lake Tycoon
 
 Scout a real spot in Iowa, dam a valley, and watch the lake fill on real terrain.
-This is milestone 1, "Scout and flood".
+Then plan lots and roads, sell them, run water and power, and grow a town.
 
 ## Run it
 
@@ -14,8 +14,10 @@ Open a site directly with `#site=lat,lon`, e.g. `/#site=40.84,-92.88`.
 
 ## How it works
 
-- **Scouting map**: Leaflet over hillshaded AWS Terrain Tiles ("Terrarium" encoding), Iowa only (coarse outline). Roads, towns and existing lakes are drawn on top from bundled files in `public/data/` (about 0.8 MB gzipped), so the map needs no third-party map-tile service.
+- **Scouting map**: Leaflet over hillshaded AWS Terrain Tiles ("Terrarium" encoding), Iowa only (coarse outline). Zooming in switches to real aerial photos (Hills/Photo button). Roads, towns and existing lakes are drawn on top from bundled files in `public/data/` (about 0.8 MB gzipped).
 - **Site**: "Scout this spot" fetches the zoom-14 elevation tiles for a 4 km square and resamples them to a 10 m grid. When the lake reaches the edge, or you pan/zoom past it, more terrain is fetched around the same centre (4 km more each time, up to 12 km for now; only new tiles are downloaded).
+- **Ground**: `src/photo.js` loads USGS "Imagery Only" tiles (about 1.8 m a pixel at best) and `src/ground.js` draws them with the lake in WebGL. If the photos or WebGL are missing, the ground is drawn from the elevation data instead. Homes, docks, streets and price tags are drawn by `src/art.js`.
+- **Layout**: map in the middle; key numbers on top, tables left and right, clock at the bottom. On phones the tables are tabs; tapping the open tab closes it.
 - **Dam**: tapping snaps to the nearest stream (flow accumulation after pit filling), places a wall across the valley, and fills everything upstream below the water level. Water spilling around the wall is flagged.
 - **Numbers**: acres, shoreline (stair-step corrected), depth and volume come from the grid. Costs use placeholder prices in `src/constants.js`; they are not researched.
 
@@ -25,6 +27,8 @@ Open a site directly with `#site=lat,lon`, e.g. `/#site=40.84,-92.88`.
 - Roads shown are motorway/trunk/primary/secondary only; county and local roads are not included yet.
 - The elevation grid is about 10 m, so small features (levees, culverts) are not modelled. The Iowa outline is coarse.
 - The survey limit of 12 km square is a memory/speed choice, not a design rule.
+- Photos: map services and data available from U.S. Geological Survey, National Geospatial Program (free, public domain).
+- A photo shows what is there today, so real roads and trees can sit a few metres off the drawn ones.
 - Map data comes from Overture Maps (derived from OpenStreetMap); see `tools/README.md`.
 
 ## Site grade (Iowa map)

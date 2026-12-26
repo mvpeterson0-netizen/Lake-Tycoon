@@ -706,8 +706,8 @@ export function kpis(lake) {
   if (game.phase === 'sell') {
     const sim = game.sim, lots = activeLots(), homes = lots.filter((l) => l.home);
     const net = sim.report?.net;
-    return cell('Cash', money(sim.cash), sim.cash < 0 ? 'bad' : '') + cell('Last month', net == null ? '–' : `${net >= 0 ? '+' : ''}${money(net)}`, net < 0 ? 'bad' : net > 0 ? 'good' : '') +
-      cell('People', fmt(population(sim))) + cell('Sold', `${lots.filter((l) => l.sold).length}/${lots.length}`) + cell('Homes', fmt(homes.length)) + cell('Mood', Math.round(meanMood()));
+    return cell('Cash', money(sim.cash), sim.cash < 0 ? 'bad' : '') + cell('Last month', net == null ? '–' : `${net > 0 ? '+' : ''}${money(net)}`, net < 0 ? 'bad' : net > 0 ? 'good' : '') +
+      cell('People', fmt(population(sim))) + cell('Sold', `${lots.filter((l) => l.sold).length}/${lots.length}`) + cell('Homes', fmt(homes.length)) + cell('Mood', homes.length ? Math.round(meanMood()) : '–');
   }
   if (game.phase === 'lots') {
     const t = platTotals(), p = purchaseTotal(lake);

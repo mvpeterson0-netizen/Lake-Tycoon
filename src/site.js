@@ -239,7 +239,7 @@ function draw() {
   const label = feet >= 5280 ? `${feet / 5280} mi` : feet === 2640 ? '1/2 mi' : `${feet} ft`;
   ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 2.5; ctx.strokeText(label, 14, h - 12);
   ctx.fillStyle = '#fff'; ctx.fillText(label, 14, h - 12);
-  window.__site = { dem, view, redraw: draw, toScreen, ground }; // test hook
+  window.__site = { dem, view, redraw: draw, toScreen, ground, ends: () => dam }; // test hook
 }
 
 // ---------- simulation + stats ----------

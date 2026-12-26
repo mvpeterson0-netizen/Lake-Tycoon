@@ -50,7 +50,7 @@ header { display:flex; align-items:stretch; background:var(--paper); border-bott
 .g-est { font-size:11px; color:var(--soft); }
 .g-tab { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
 .g-tab th, .g-tab td { padding:3px 10px; border-bottom:1px solid var(--rule); font-weight:400; text-align:left; }
-.g-tab th { color:var(--soft); } .g-tab td { text-align:right; font-weight:600; }
+.g-tab th { color:var(--soft); } .g-tab td { text-align:right; font-weight:600; white-space:nowrap; }
 .g-line, .g-load { padding:5px 10px; }
 .g-meter { height:4px; background:var(--rule); }
 .g-fill { height:100%; background:var(--good); } .g-meter.ok .g-fill { background:#c99a2e; } .g-meter.bad .g-fill { background:var(--bad); }
@@ -151,7 +151,7 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
   header { min-height:38px; }
   #site-title { display:block; }
   #kpis { justify-content:flex-end; } #kpis div { flex:0 0 auto; min-width:76px; padding:3px 12px; border-right:0; border-left:1px solid var(--rule); }
-  #scout { display:grid; grid-template:auto auto minmax(0,1fr) / 300px minmax(0,1fr); }
+  #scout { display:grid; grid-template:auto auto minmax(0,1fr) / 340px minmax(0,1fr); }
   #scout header { grid-column:1 / -1; } #map { grid-area:2 / 2 / 4 / 3; } .saves { grid-area:2 / 1; } #sheet { grid-area:3 / 1; border-top:0; }
   #site-body { display:grid; grid-template:minmax(0,1fr) auto / 268px minmax(0,1fr) 288px; }
   #left { order:0; } #stage { order:1; } #right { order:2; } #bar { order:3; }
@@ -165,3 +165,4 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
   button { min-height:28px; }
 }
 .g-tab .g-sec th { background:var(--head); color:var(--ink); font-weight:600; }
+#map img.leaflet-tile { mix-blend-mode:normal; } /* Leaflet adds overlapping tiles together, which drew bright seams */
