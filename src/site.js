@@ -8,7 +8,7 @@ import { loadData, data, loadLocalRoads } from './data.js';
 import { drawOverlays } from './overlay.js';
 import {
   missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
-  game, prepRoads, checkFlood, layoutPlat, buy, buildTo, pick, toggleItem, drawPlat, readyCount,
+  game, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat, readyCount,
   budgetDam, budgetLots, lotStats, sellStats, pickCard, presetChips, frontageLabel, usd, money, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
   layTo, layAll, plantBuy, rateSet, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
@@ -582,8 +582,19 @@ function showPick(hintId) {
   $('pick').classList.toggle('low', !!game.dragging?.low); // sits at the bottom when the thumb is in the top half
   $(hintId).innerHTML = inPanel ? card : game.sel ? '' : pickCard();
 }
+function syncPriceControls() {
+  const pct = Math.round(game.priceFactor * 100), custom = game.lots.filter((l) => l.custom != null && !l.sold).length;
+  for (const k of ['lots', 'sell']) {
+    const r = $('price-all-' + k);
+    if (document.activeElement !== r) r.value = pct;
+    $('price-pct-' + k).textContent = `${pct}%`;
+    $('price-reset-' + k).hidden = pct === 100;
+    $('price-note-' + k).textContent = custom ? `${custom} ${custom === 1 ? 'lot has' : 'lots have'} a price you set yourself and stays as set.` : '';
+  }
+}
 function refreshPanel() {
   updateHud();
+  syncPriceControls();
   if (game.phase === 'lots') {
     $('front-val').innerHTML = frontageLabel();
     $('chips').innerHTML = presetChips();
@@ -646,10 +657,23 @@ function pickAction(ev) {
   if (act === 'reset') restoreSuggested(game.links[sel.id]);
   if (act === 'build') buildTo(sel);
   if (act.startsWith('lay-')) layTo(sel, act.slice(4));
+  if (act === 'priceReset') setLotPrice(sel.id, null);
   refreshPanel();
 }
 $('pick').addEventListener('click', pickAction);
 $('sell-pick').addEventListener('click', pickAction);
+for (const id of ['pick', 'sell-pick']) {
+  $(id).addEventListener('change', (ev) => { // a price typed on a lot's card
+    if (ev.target.id !== 'lot-price' || !game.sel || game.sel.type !== 'lot') return;
+    setLotPrice(game.sel.id, ev.target.value);
+    refreshPanel();
+  });
+}
+// the all-lots asking price, in both phases
+for (const id of ['price-all-lots', 'price-all-sell']) {
+  $(id).addEventListener('input', (ev) => { setPriceFactor(ev.target.valueAsNumber / 100); refreshPanel(); });
+}
+for (const id of ['price-reset-lots', 'price-reset-sell']) $(id).addEventListener('click', () => { setPriceFactor(1); refreshPanel(); });
 $('pick').addEventListener('pointerdown', (ev) => ev.stopPropagation());
 
 // ---------- sell phase: clock, speed, panels ----------

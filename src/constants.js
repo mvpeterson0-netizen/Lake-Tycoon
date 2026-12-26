@@ -79,3 +79,8 @@ export const BUILD_VALUE = [110000, 180000, 280000, 420000]; // house value by s
 export const RESIDENTS = [2, 3, 3, 4];
 export const MOVE_IN_SAT = 60, LEAVE_SAT = 45, GROW_SAT = 65, LEAVE_MONTHS = 3;
 export const BANKRUPT_MONTHS = 3;          // cash below zero this many month-ends in a row ends the game (simple rule for now)
+// ---- Asking prices (player controlled). The suggested price follows acreage; the player sets an asking price. ----
+export const PRICE_FACTOR_MIN = 0.5; // all-lots control: share of the suggested price
+export const PRICE_FACTOR_MAX = 2;
+export const PRICE_FACTOR_STEP = 0.05;
+export const PRICE_ROUND = 500; // asking prices are whole multiples of this

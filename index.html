@@ -56,12 +56,22 @@
         <input id="frontage" type="range" step="5" aria-label="Lot frontage on the water" />
         <dl id="lot-stats"></dl>
         <div id="lot-budget" class="budget"></div>
-        <div id="lot-pick"></div>
+        <div class="priceall">
+          <label for="price-all-lots">All asking prices: <b id="price-pct-lots">100%</b> of suggested <button id="price-reset-lots" class="ghost small" hidden>Reset</button></label>
+          <input id="price-all-lots" type="range" min="50" max="200" step="5" value="100" aria-label="Asking price for all lots, percent of suggested" />
+          <div id="price-note-lots" class="hint"></div>
+        </div>
+                <div id="lot-pick"></div>
         <div class="actions two"><button id="to-dam" class="ghost">&larr; Dam</button><button id="buy">Buy land and build the dam</button></div>
         <p class="hint">Gold = peninsula lots, purple = hilltop view lots (priced higher), teal = a whole ravine sold as one big lot (cheaper per acre). Red road = 4-lane road the lake floods. Tap a blue connecting road, then drag its dots to reshape it. Steep ground and creek crossings add a separate extra cost, shown on the road's card. All prices are placeholders.</p>
       </div>
       <div id="ph-sell" class="hidden">
         <dl id="sell-stats"></dl>
+        <div class="priceall">
+          <label for="price-all-sell">All asking prices: <b id="price-pct-sell">100%</b> of suggested <button id="price-reset-sell" class="ghost small" hidden>Reset</button></label>
+          <input id="price-all-sell" type="range" min="50" max="200" step="5" value="100" aria-label="Asking price for all lots, percent of suggested" />
+          <div id="price-note-sell" class="hint"></div>
+        </div>
         <div id="sell-pick"></div>
         <div id="requests"></div>
         <details id="d-utils" open><summary>Water and power</summary><div id="utils"></div></details>

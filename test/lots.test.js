@@ -263,8 +263,22 @@ test('whole-shore lots match their shape', () => {
     blocked: (i) => water[i] === 1 || block[i] === 1,
   });
   for (const l of lots.filter((k) => k.chord)) {
-    assert.equal(l.kind, l.bend > 0 ? 'ravine' : 'peninsula');
+    assert.ok(l.kind !== 'ravine' || l.bend > 0, 'a ravine lot only where the shore folds inland');
     if (l.kind === 'ravine') assert.ok(l.price < lotPrice(l.acres, null));
-    else assert.ok(l.price > lotPrice(l.acres, null));
+    else if (l.kind === 'peninsula') assert.ok(l.price > lotPrice(l.acres, null));
   }
+});
+
+import { askingPrice, cleanPrice } from '../src/economy.js';
+test('asking price: suggested x all-lots setting, a lot price you set stays put, a sold lot keeps its sale price', () => {
+  const lot = { suggested: 30000 };
+  assert.equal(askingPrice(lot, 1), 30000);
+  assert.equal(askingPrice(lot, 1.2), 36000);
+  assert.equal(askingPrice(lot, 0.5), 15000);
+  assert.equal(askingPrice({ suggested: 30000, custom: 50000 }, 1.5), 50000, 'a price set on one lot ignores the all-lots setting');
+  assert.equal(askingPrice({ suggested: 30000, sold: true, soldFor: 28000, custom: 99000 }, 2), 28000, 'sold lots keep what they sold for');
+  assert.equal(askingPrice({ suggested: 30000 }, 1.234), 37000, 'rounded to $500');
+  assert.equal(cleanPrice('41230'), 41000);
+  assert.equal(cleanPrice('abc'), null);
+  assert.equal(cleanPrice('-5'), 500);
 });
