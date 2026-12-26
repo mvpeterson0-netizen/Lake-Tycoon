@@ -3,83 +3,83 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#16323f" />
+  <meta name="theme-color" content="#f3f4f2" />
   <title>Lake Tycoon</title>
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
   <section id="scout" class="screen">
-    <header><h1>Lake Tycoon</h1><span class="sub">Scout a site in Iowa</span></header>
+    <header><h1>Lake Tycoon</h1><span class="sub">Iowa</span></header>
     <div id="map"></div>
     <div id="sheet">
-      <p id="sheet-msg">Tap anywhere in Iowa to scout a site. Look for valleys (low, narrow, green).</p>
-      <button id="scout-btn" disabled>Scout this spot</button>
+      <div id="grade" class="grade hidden" aria-live="polite"></div>
+      <div class="sheet-row">
+        <p id="sheet-msg">Tap a valley to grade it.</p>
+        <button id="scout-btn" disabled>Scout this spot</button>
+      </div>
     </div>
   </section>
 
   <section id="site" class="screen hidden">
     <header>
-      <button id="back" aria-label="Back to map">&larr; Map</button>
-      <span id="site-title" class="sub"></span>
-      <span id="cash" class="cash"></span>
+      <button id="back" class="ghost" aria-label="Back to the Iowa map">&lsaquo; Map</button>
+      <span id="site-title"></span>
+      <div id="kpis"></div>
     </header>
     <div id="site-body">
-    <div id="stage">
-      <canvas id="view"></canvas>
-      <div id="zoomctl">
-        <button id="zin" aria-label="Zoom in">+</button>
-        <button id="zout" aria-label="Zoom out">&minus;</button>
-        <button id="grow" aria-label="Survey more land" title="Survey more land">&#10530;</button>
-      </div>
-      <div id="pick" class="pick hidden"></div>
-      <div id="clock" class="clock hidden">
-        <span id="clock-text"></span>
-        <span class="speeds"><button data-speed="0" aria-label="Pause">&#10074;&#10074;</button><button data-speed="1" aria-label="Normal speed">&#9654;</button><button data-speed="2" aria-label="Double speed">2x</button><button data-speed="4" aria-label="Quad speed">4x</button></span>
-      </div>
-      <div id="toast" class="toast hidden"></div>
-      <div id="gameover" class="gameover hidden"></div>
-      <div id="warn" class="warn"></div>
-      <div id="loading">Loading terrain&hellip;</div>
-    </div>
-    <div id="panel">
-      <div id="ph-dam">
-        <label for="height">Dam height <b id="height-val"></b> <span id="height-max" class="sub"></span></label>
-        <input id="height" type="range" min="0" max="1000" step="1" value="0" />
-        <dl id="stats"></dl>
-        <div id="budget" class="budget"></div>
-        <div class="actions"><button id="to-lots" disabled>Next: plan the lots &rarr;</button></div>
-        <p class="hint"><span id="survey"></span>. Tap to move the dam, drag its round ends to reshape it, drag to pan, pinch to zoom. Costs are placeholders.</p>
-      </div>
-      <div id="ph-lots" class="hidden">
-        <label>Lot size <b id="front-val"></b></label>
-        <div id="chips" class="chips"></div>
-        <input id="frontage" type="range" step="5" aria-label="Lot frontage on the water" />
-        <dl id="lot-stats"></dl>
-        <div id="lot-budget" class="budget"></div>
-        <div class="priceall">
-          <label for="price-all-lots">All asking prices: <b id="price-pct-lots">100%</b> of suggested <button id="price-reset-lots" class="ghost small" hidden>Reset</button></label>
-          <input id="price-all-lots" type="range" min="50" max="200" step="5" value="100" aria-label="Asking price for all lots, percent of suggested" />
-          <div id="price-note-lots" class="hint"></div>
+      <aside id="left">
+        <section class="pane" data-phase="dam" data-tab="Dam">
+          <div class="slide"><label for="height">Dam height</label><b id="height-val"></b><span id="height-max"></span></div>
+          <input id="height" type="range" min="0" max="1000" step="1" value="0" />
+          <p class="note">Tap to move the dam. Drag its ends to reshape it.</p>
+        </section>
+        <section class="pane" data-phase="lots" data-tab="Lot size">
+          <div id="chips" class="chips"></div>
+          <input id="frontage" type="range" step="5" aria-label="Lot width on the water" />
+          <p class="note" id="front-val"></p>
+          <div class="key"><i class="k-point"></i>Point <i class="k-view"></i>View <i class="k-ravine"></i>Ravine <i class="k-link"></i>Connecting road</div>
+        </section>
+        <section class="pane" data-phase="sell" data-tab="To do"><div id="requests"></div></section>
+        <section class="pane" data-phase="sell" data-tab="Selected"><div id="sell-pick"></div></section>
+        <section class="pane grow" data-phase="lots sell" data-tab="Lots">
+          <div class="slide"><label for="price-all">All prices</label><input id="price-all" type="range" min="50" max="200" step="5" value="100" aria-label="Asking price for all unsold lots, percent of suggested" /><b id="price-pct">100%</b><button id="price-reset" class="ghost small" hidden>Reset</button></div>
+          <div id="lots-table"></div>
+        </section>
+      </aside>
+      <div id="stage">
+        <canvas id="ground"></canvas>
+        <canvas id="view"></canvas>
+        <div id="zoomctl">
+          <button id="zin" aria-label="Zoom in">+</button>
+          <button id="zout" aria-label="Zoom out">&minus;</button>
+          <button id="grow" aria-label="Survey more land" title="Survey more land">&#10530;</button>
+          <button id="lines" aria-label="Water and power lines" title="Water and power lines" aria-pressed="false">Lines</button>
+          <button id="relief" aria-label="Show hills more strongly" title="Hills" aria-pressed="false">Hills</button>
         </div>
-                <div id="lot-pick"></div>
-        <div class="actions two"><button id="to-dam" class="ghost">&larr; Dam</button><button id="buy">Buy land and build the dam</button></div>
-        <p class="hint">Gold = peninsula lots, purple = hilltop view lots (priced higher), teal = a whole ravine sold as one big lot (cheaper per acre). Red road = 4-lane road the lake floods. Tap a blue connecting road, then drag its dots to reshape it. Steep ground and creek crossings add a separate extra cost, shown on the road's card. All prices are placeholders.</p>
+        <div id="pick" class="pick hidden"></div>
+        <div id="toast" class="toast hidden"></div>
+        <div id="gameover" class="gameover hidden"></div>
+        <div id="warn" class="warn"></div>
+        <div id="credit"></div>
+        <div id="loading">Loading terrain&hellip;</div>
       </div>
-      <div id="ph-sell" class="hidden">
-        <dl id="sell-stats"></dl>
-        <div class="priceall">
-          <label for="price-all-sell">All asking prices: <b id="price-pct-sell">100%</b> of suggested <button id="price-reset-sell" class="ghost small" hidden>Reset</button></label>
-          <input id="price-all-sell" type="range" min="50" max="200" step="5" value="100" aria-label="Asking price for all lots, percent of suggested" />
-          <div id="price-note-sell" class="hint"></div>
+      <aside id="right">
+        <section class="pane" data-phase="dam" data-tab="Budget"><div id="budget" class="budget"></div></section>
+        <section class="pane" data-phase="lots" data-tab="Budget"><div id="lot-budget" class="budget"></div></section>
+        <section class="pane" data-phase="sell" data-tab="Utilities"><div id="utils"></div></section>
+        <section class="pane" data-phase="sell" data-tab="Months"><div id="report"></div></section>
+      </aside>
+      <div id="bar">
+        <div id="clock" class="clock hidden">
+          <span id="clock-text"></span>
+          <span class="speeds"><button data-speed="0" aria-label="Pause">&#10074;&#10074;</button><button data-speed="1" aria-label="Normal speed">&#9654;&#xFE0E;</button><button data-speed="2" aria-label="Double speed">2x</button><button data-speed="4" aria-label="Quad speed">4x</button></span>
         </div>
-        <div id="sell-pick"></div>
-        <div id="requests"></div>
-        <details id="d-utils" open><summary>Water and power</summary><div id="utils"></div></details>
-        <details id="d-report" open><summary>Last month</summary><div id="report"></div></details>
-        <p class="hint">Time runs on its own once you press play. Lots sell over time; owners build when water and power reach them. Numbers are placeholders.</p>
+        <div id="tagkey" class="key hidden"><i class="k-ask"></i>Asking <i class="k-sold"></i>Sold <i class="k-value"></i>Value</div>
+        <button id="to-dam" class="ghost hidden">&lsaquo; Dam</button>
+        <button id="to-lots" disabled>Plan the lots &rsaquo;</button>
+        <button id="buy" class="hidden">Buy land, build the dam</button>
       </div>
-    </div>
-    </div>
+      <nav id="tabs"></nav>
     </div>
   </section>
   <script type="module" src="/src/main.js"></script>

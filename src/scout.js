@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import iowa from './iowa-outline.json'; // [lon, lat] ring, coarse outline
 import { loadData } from './data.js';
 import { drawOverlays } from './overlay.js';
+import { PHOTO_TILES, PHOTO_CREDIT, PHOTO_MAX_ZOOM } from './photo.js';
 
 export const IOWA_BOUNDS = L.latLngBounds([40.37, -96.65], [43.51, -90.13]);
 
@@ -16,11 +17,12 @@ export function insideIowa(lat, lon) {
   return inside;
 }
 
-// Elevation colour ramp (metres): low green -> tan -> brown.
+// Ground colours by height (metres), kept to what farmland and woods look like from the air.
 const RAMP = [
-  [150, [34, 94, 80]], [230, [74, 140, 90]], [300, [150, 180, 100]],
-  [380, [214, 200, 130]], [460, [190, 150, 100]], [560, [150, 110, 80]],
+  [150, [62, 78, 48]], [230, [84, 98, 58]], [300, [104, 114, 68]],
+  [380, [126, 126, 80]], [460, [138, 130, 90]], [560, [140, 126, 94]],
 ];
+const WOODS = [46, 60, 34]; // steep valley sides
 function colour(e) {
   if (e <= RAMP[0][0]) return RAMP[0][1];
   for (let i = 1; i < RAMP.length; i++) {
@@ -71,7 +73,8 @@ const TerrainLayer = L.GridLayer.extend({
             // light from the north-west
             const shade = (0.7 * dzdx + 0.7 * dzdy) * -1;
             const k = Math.max(0.45, Math.min(1.5, 1 / Math.sqrt(1 + dzdx * dzdx + dzdy * dzdy) * 0.9 + 0.35 + shade * 0.35));
-            const [rr, gg, bb] = colour(e[r * 256 + q]);
+            const wood = Math.max(0, Math.min(0.6, (Math.hypot(dzdx, dzdy) / exag - 0.05) * 9));
+            const [rr, gg, bb] = colour(e[r * 256 + q]).map((v, i) => v + (WOODS[i] - v) * wood);
             const o = (r * 256 + q) * 4;
             out.data[o] = Math.min(255, rr * k);
             out.data[o + 1] = Math.min(255, gg * k);
@@ -127,16 +130,27 @@ export function createScoutMap(el, { onPick, onInvalid }) {
     maxBounds: IOWA_BOUNDS.pad(0.6), zoomControl: true,
   });
   map.fitBounds(IOWA_BOUNDS, { padding: [4, 4] });
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
   new TerrainLayer({
-    attribution: 'Elevation: USGS 3DEP et al. via AWS Terrain Tiles · Roads, towns, lakes: Overture Maps (&copy; OpenStreetMap contributors)',
+    attribution: 'USGS, AWS, Overture, &copy; OpenStreetMap',
     maxNativeZoom: 13, maxZoom: 14,
   }).addTo(map);
+
+  // Aerial photos over the shaded ground. Tiles that do not load simply leave the ground showing.
+  const photos = L.tileLayer(PHOTO_TILES, { attribution: PHOTO_CREDIT, maxNativeZoom: PHOTO_MAX_ZOOM, maxZoom: 14 });
+  let photosOn = false;
+  const showPhotos = (on, button) => {
+    photosOn = on;
+    if (on) photos.addTo(map); else photos.remove();
+    button.textContent = on ? 'Hills' : 'Photo';
+    button.title = on ? 'Show the hills' : 'Show aerial photos';
+  };
 
   // Dim everything outside Iowa.
   const ring = iowa.map(([lon, lat]) => [lat, lon]);
   const world = [[-85, -180], [-85, 180], [85, 180], [85, -180]];
-  L.polygon([world, ring], { stroke: false, fillColor: '#0e2029', fillOpacity: 0.7, interactive: false }).addTo(map);
-  L.polygon(ring, { color: '#ffffff', weight: 1.5, fill: false, interactive: false }).addTo(map);
+  L.polygon([world, ring], { stroke: false, fillColor: '#10140f', fillOpacity: 0.7, interactive: false }).addTo(map);
+  L.polygon(ring, { color: '#ffffff', weight: 1, fill: false, interactive: false }).addTo(map);
 
   const overlay = new OverlayLayer().addTo(map);
   loadData().then(() => overlay.refresh()).catch((e) => console.error('map data', e));
@@ -146,7 +160,7 @@ export function createScoutMap(el, { onPick, onInvalid }) {
   const pick = (lat, lon) => {
     if (!insideIowa(lat, lon)) { clear(); onInvalid?.(); return; }
     if (marker) marker.setLatLng([lat, lon]);
-    else marker = L.circleMarker([lat, lon], { radius: 9, color: '#fff', weight: 3, fillColor: '#2fa3d6', fillOpacity: 1 }).addTo(map);
+    else marker = L.circleMarker([lat, lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#e08a1e', fillOpacity: 1 }).addTo(map);
     onPick(lat, lon);
   };
   map.on('click', (e) => pick(e.latlng.lat, e.latlng.lng));
@@ -170,5 +184,16 @@ export function createScoutMap(el, { onPick, onInvalid }) {
     },
   });
   new Me({ position: 'topleft' }).addTo(map);
+  const Layers = L.Control.extend({
+    onAdd() {
+      const b = L.DomUtil.create('div', 'lay-btn');
+      b.setAttribute('role', 'button');
+      L.DomEvent.disableClickPropagation(b);
+      L.DomEvent.on(b, 'click', () => showPhotos(!photosOn, b));
+      showPhotos(true, b);
+      return b;
+    },
+  });
+  new Layers({ position: 'topright' }).addTo(map);
   return map;
 }

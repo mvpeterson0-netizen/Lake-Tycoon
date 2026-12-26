@@ -4,13 +4,15 @@
 import { data } from './data.js';
 
 const ROAD_STYLE = [
-  { w: 2.2, c: '#ffe08a' }, // motorway
-  { w: 1.9, c: '#ffeaad' }, // trunk
-  { w: 1.6, c: '#ffffff' }, // primary
-  { w: 1.0, c: '#f1f1f1' }, // secondary
-  { w: 0.9, c: '#dcdcdc' }, // county / local
-  { w: 0.6, c: '#c9c9c9' }, // residential street
+  { w: 2.2, c: '#f4d58a' }, // motorway
+  { w: 1.8, c: '#f0e0b4' }, // trunk
+  { w: 1.4, c: '#e9e7df' }, // primary
+  { w: 1.0, c: '#dcdad1' }, // secondary
+  { w: 0.8, c: '#c6c0ae' }, // county / local, often gravel
+  { w: 0.6, c: '#c2c0b8' }, // residential street
 ];
+// real widths, metres, used once the view is close enough for them to be wider than the map lines
+const ROAD_M = [24, 20, 9, 8, 7, 7];
 
 /** "Zoom equivalent" of a view, used to decide what detail to show. */
 export const zoomOf = (s) => Math.log2(s / 256);
@@ -27,7 +29,8 @@ function strokePath(ctx, xs, ys, v) {
   for (let i = 1; i < xs.length; i++) ctx.lineTo((xs[i] - v.mx0) * v.s, (ys[i] - v.my0) * v.s);
 }
 
-export function drawOverlays(ctx, v, { lakeFill = 'rgba(70,160,230,0.85)' } = {}) {
+export function drawOverlays(ctx, v, { site = false } = {}) {
+  const pxPerM = v.s / (40075016.686 * Math.cos((42 * Math.PI) / 180));
   if (!data.ready) return;
   const z = zoomOf(v.s);
   const px = v.px || 1;
@@ -44,9 +47,9 @@ export function drawOverlays(ctx, v, { lakeFill = 'rgba(70,160,230,0.85)' } = {}
       ctx.beginPath();
       strokePath(ctx, r.xs, r.ys, v);
       ctx.closePath();
-      if (lakeFill) { ctx.fillStyle = lakeFill; ctx.fill(); }
-      ctx.strokeStyle = 'rgba(255,255,255,0.8)';
-      ctx.lineWidth = 1;
+      ctx.fillStyle = site ? '#1b2a33' : '#24404f'; ctx.fill();
+      ctx.strokeStyle = 'rgba(190,200,170,0.45)';
+      ctx.lineWidth = 0.8;
       ctx.stroke();
     }
   }
@@ -71,8 +74,9 @@ export function drawOverlays(ctx, v, { lakeFill = 'rgba(70,160,230,0.85)' } = {}
           window.__PROBE.done = true;
           window.__PROBE.last = { mx: l.xs[0], my: l.ys[0], dx: p.x, dy: p.y };
         }
-        if (pass === 0) { ctx.strokeStyle = 'rgba(20,30,40,0.55)'; ctx.lineWidth = st.w * grow + 1.6; }
-        else { ctx.strokeStyle = st.c; ctx.lineWidth = st.w * grow; }
+        const lw = Math.max(st.w * grow, ROAD_M[l.cls] * pxPerM);
+        if (pass === 0) { ctx.strokeStyle = 'rgba(16,20,14,0.4)'; ctx.lineWidth = lw + 1.2; }
+        else { ctx.strokeStyle = st.c; ctx.lineWidth = lw; }
         ctx.stroke();
       }
     }
@@ -86,8 +90,8 @@ export function drawOverlays(ctx, v, { lakeFill = 'rgba(70,160,230,0.85)' } = {}
     return true;
   };
   const halo = (text, x, y, color) => {
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(10,25,35,0.85)';
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = 'rgba(10,16,12,0.8)';
     ctx.strokeText(text, x, y);
     ctx.fillStyle = color;
     ctx.fillText(text, x, y);
@@ -97,16 +101,16 @@ export function drawOverlays(ctx, v, { lakeFill = 'rgba(70,160,230,0.85)' } = {}
   const placeLabel = (p) => {
     const x = (p.x - v.mx0) * v.s, y = (p.y - v.my0) * v.s;
     const big = p.pop >= 20000;
-    ctx.font = `${big ? 700 : 600} ${big ? 14 : 12}px system-ui, sans-serif`;
+    ctx.font = `${big ? 700 : 600} ${big ? 12 : 10.5}px system-ui, sans-serif`;
     const w = ctx.measureText(p.name).width;
     const flip = x + 8 + w > v.w - 4; // keep labels on screen
     if (!fits(flip ? x - 10 - w : x + 6, y - 8, w + 4, 16)) return;
     ctx.beginPath();
-    ctx.arc(x, y, big ? 4 : 3, 0, 7);
+    ctx.arc(x, y, big ? 3 : 2.2, 0, 7);
     ctx.fillStyle = '#fff';
     ctx.fill();
-    ctx.strokeStyle = '#102431';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#141a16';
+    ctx.lineWidth = 1;
     ctx.stroke();
     ctx.textAlign = flip ? 'right' : 'start';
     halo(p.name, flip ? x - 8 : x + 8, y, '#fff');
@@ -121,7 +125,7 @@ export function drawOverlays(ctx, v, { lakeFill = 'rgba(70,160,230,0.85)' } = {}
   // order: big cities, then named lakes, then smaller towns
   for (const p of places) if (p.pop >= 20000) placeLabel(p);
   const minAcres = minLakeAcresFor(z);
-  ctx.font = 'italic 600 12px system-ui, sans-serif';
+  ctx.font = 'italic 500 10.5px system-ui, sans-serif';
   for (const l of data.lakes) {
     if (!l.name || l.acres < minAcres || !visible(l)) continue;
     const x = (l.x - v.mx0) * v.s, y = (l.y - v.my0) * v.s;

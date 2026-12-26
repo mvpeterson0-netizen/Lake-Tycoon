@@ -3,13 +3,16 @@
 // lake or the player's panning reaches its edge, up to SITE_MAX_M for now.
 import { buildDem, SITE_SIZE_M, SITE_STEP_M, SITE_MAX_M } from './terrain.js';
 import { placeDam, moveEndpoint, computeLake, damCells, damBaseElevation } from './flood.js';
-import { M_PER_FT, MAX_DAM_HEIGHT_FT, M_PER_MILE, FREEBOARD_M } from './constants.js';
+import { M_PER_FT, MAX_DAM_HEIGHT_FT, FREEBOARD_M } from './constants.js';
 import { loadData, data, loadLocalRoads } from './data.js';
 import { drawOverlays } from './overlay.js';
+import { createGround } from './ground.js';
+import { sitePhoto, PHOTO_CREDIT } from './photo.js';
+import { drawDam } from './art.js';
 import {
   missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
-  game, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat, readyCount,
-  budgetDam, budgetLots, lotStats, sellStats, pickCard, presetChips, frontageLabel, usd, money, resetGame,
+  game, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat,
+  budgetDam, budgetLots, kpis, lotsTable, pickCard, presetChips, frontageLabel, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
   layTo, layAll, plantBuy, rateSet, offerAct, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
 } from './plan.js';
@@ -31,6 +34,9 @@ function loadLocalFor(lat, lon, sizeM) {
 const stage = $('stage');
 const canvas = $('view');
 const ctx = canvas.getContext('2d');
+const ground = createGround($('ground'), () => draw());
+let showLines = false;
+let relief = false; // hills shaded more strongly
 const slider = $('height');
 
 // The dam height limit comes from the terrain (relief above the dam's base), not a fixed number.
@@ -48,22 +54,23 @@ function updateMaxFt() {
   if (next !== maxFt) maxFt = next;
   curFt = Math.min(curFt, maxFt);
   slider.value = posOf(curFt);
-  $('height-max').textContent = `(up to ${maxFt} ft here)`;
+  $('height-max').textContent = `of ${maxFt} ft`;
 }
 
 let dem = null;
 let dam = null;
-let baseImg = null;
-let terr = null; // offscreen n x n canvas: terrain + water
+let baseImg = null; // plain ground, only used when the browser has no WebGL
+let terr = null; // offscreen n x n canvas: that ground + water
 let wallMask = [];
 let lake = null;
 let view = { x: 0, y: 0, s: 1 }; // x,y = cell under the canvas centre; s = CSS px per cell
 let box = { w: 300, h: 300, px: 1 };
 let busy = false;
-const NO_DAM_MSG = 'This spot is on an existing lake. Tap the land, or a stream above or below the lake, to place a dam.';
+const NO_DAM_MSG = 'An existing lake. Tap nearby land or a stream to place a dam.';
 
 // ---------- terrain painting ----------
 function drawBase() {
+  if (ground) { ground.setPhoto(null); ground.setLand(dem); $('credit').textContent = ''; loadPhoto(dem); return; }
   const { n, elev, min, max } = dem;
   const img = new ImageData(n, n);
   const range = Math.max(10, max - min);
@@ -78,9 +85,9 @@ function drawBase() {
       const dzdy = ((d - u) / 20) * 3;
       const k = Math.max(0.5, Math.min(1.4, 0.95 + (-0.7 * dzdx - 0.7 * dzdy) * 0.5));
       const t = Math.min(1, Math.max(0, (elev[i] - min) / range));
-      img.data[i * 4] = Math.min(255, (70 + t * 150) * k);
-      img.data[i * 4 + 1] = Math.min(255, (130 + t * 60 - t * t * 40) * k);
-      img.data[i * 4 + 2] = Math.min(255, (80 + t * 40) * k);
+      img.data[i * 4] = Math.min(255, (82 + t * 44) * k);
+      img.data[i * 4 + 1] = Math.min(255, (98 + t * 26) * k);
+      img.data[i * 4 + 2] = Math.min(255, (56 + t * 24) * k);
       img.data[i * 4 + 3] = 255;
     }
   }
@@ -89,7 +96,17 @@ function drawBase() {
   terr.width = terr.height = n;
 }
 
+/** Swap the drawn ground for a real aerial photo once it has loaded, if it can be had. */
+async function loadPhoto(d) {
+  const pic = await sitePhoto(d, ground.maxTexture).catch(() => null);
+  if (!pic || dem !== d) return; // the player has moved on
+  ground.setPhoto(pic);
+  $('credit').textContent = PHOTO_CREDIT;
+  draw();
+}
+
 function paintTerrain() {
+  if (ground) { ground.setLake(dem, lake); return; }
   const { n } = dem;
   const out = new ImageData(new Uint8ClampedArray(baseImg.data), n, n);
   const d = out.data;
@@ -98,9 +115,9 @@ function paintTerrain() {
     if (!w[i]) continue;
     const depth = Math.min(1, (lake.level - dem.elev[i]) / 12);
     const a = 0.6 + 0.3 * depth;
-    d[i * 4] = d[i * 4] * (1 - a) + 25 * a;
-    d[i * 4 + 1] = d[i * 4 + 1] * (1 - a) + (110 - 40 * depth) * a;
-    d[i * 4 + 2] = d[i * 4 + 2] * (1 - a) + (200 - 40 * depth) * a;
+    d[i * 4] = d[i * 4] * (1 - a) + 24 * a;
+    d[i * 4 + 1] = d[i * 4 + 1] * (1 - a) + (44 - 14 * depth) * a;
+    d[i * 4 + 2] = d[i * 4 + 2] * (1 - a) + (52 - 8 * depth) * a;
   }
   if (lake.spill) {
     // water that would escape around the dam: shown in warning orange, not counted as a lake
@@ -119,7 +136,7 @@ function paintTerrain() {
 
 // ---------- view ----------
 const minScale = () => Math.min(box.w, box.h) / (dem.n * 1.15);
-const maxScale = () => 10;
+const maxScale = () => 16;
 const toScreen = (cx, cy) => [box.w / 2 + (cx - view.x) * view.s, box.h / 2 + (cy - view.y) * view.s];
 const toCell = (sx, sy) => [view.x + (sx - box.w / 2) / view.s, view.y + (sy - box.h / 2) / view.s];
 
@@ -165,15 +182,14 @@ function placePick() {
   el.classList.toggle('low', top > bottom);
 }
 function draw() {
-  if (!dem || !terr) return;
+  if (!dem || !(terr || ground)) return;
   placePick();
   const { w, h, px } = box;
   ctx.setTransform(px, 0, 0, px, 0, 0);
-  ctx.fillStyle = '#0e2029';
-  ctx.fillRect(0, 0, w, h);
+  ctx.clearRect(0, 0, w, h);
   const [ox, oy] = toScreen(0, 0);
-  ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(terr, ox, oy, dem.n * view.s, dem.n * view.s);
+  if (ground) ground.draw(view, box, dem.n, relief ? 2.4 : ground.photo ? 0.7 : 1.15);
+  else ctx.drawImage(terr, ox, oy, dem.n * view.s, dem.n * view.s);
   // edge of the surveyed area
   ctx.setLineDash([6, 5]);
   ctx.strokeStyle = 'rgba(255,255,255,0.45)';
@@ -189,37 +205,27 @@ function draw() {
     mx0: dem.mercX0 + cx0 * mercPerCell,
     my0: dem.mercY0 + cy0 * mercPerCell,
     s: view.s / mercPerCell, w, h, px,
-  }, { lakeFill: 'rgba(90,150,210,0.45)' }); // existing lakes: lighter than the player's water
+  }, { site: true });
   ctx.setTransform(px, 0, 0, px, 0, 0);
 
-  drawPlat(ctx, toScreen, view.s);
-  if (dam) {
-    const [ax, ay] = toScreen(dam.a.x, dam.a.y);
-    const [bx, by] = toScreen(dam.b.x, dam.b.y);
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-    ctx.strokeStyle = '#7a4f2a';
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-    if (game.phase === 'dam') for (const [x, y] of [[ax, ay], [bx, by]]) {
-      ctx.beginPath(); ctx.arc(x, y, 9, 0, 7);
-      ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.fill();
-      ctx.strokeStyle = '#7a4f2a'; ctx.lineWidth = 2.5; ctx.stroke();
-    }
-  }
+  if (dam) drawDam(ctx, toScreen, dam, view.s, false);
+  // pipes and wires show on request, and on phones while the utilities tab is open
+  drawPlat(ctx, toScreen, view.s, px, showLines || (tabOf.sell === 'Utilities' && $('tabs').offsetHeight > 0));
+  if (dam && game.phase === 'dam') drawDam(ctx, toScreen, dam, view.s, true); // on top, so its ends can always be grabbed
   // scale bar
-  const metres = [100, 200, 500, 1000, 2000, 5000].find((m) => (m / dem.cell) * view.s > 60) || 5000;
-  const len = (metres / dem.cell) * view.s;
-  ctx.fillStyle = 'rgba(14,32,41,0.7)';
-  ctx.fillRect(8, h - 30, len + 16 + 52, 22);
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(16, h - 15, len, 2);
-  ctx.font = '600 11px system-ui, sans-serif';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(metres >= 1000 ? `${metres / 1000} km` : `${metres} m`, 16 + len + 8, h - 19);
-  window.__site = { dem, view, redraw: draw, toScreen }; // test hook
+  const feet = [100, 200, 500, 1000, 2640, 5280, 10560, 26400].find((f) => ((f * M_PER_FT) / dem.cell) * view.s > 50) || 26400;
+  const len = ((feet * M_PER_FT) / dem.cell) * view.s;
+  ctx.font = '600 10px system-ui, sans-serif';
+  ctx.textBaseline = 'alphabetic';
+  ctx.lineCap = 'butt';
+  for (const [c, lw] of [['rgba(0,0,0,0.6)', 3.5], ['#fff', 1.5]]) {
+    ctx.strokeStyle = c; ctx.lineWidth = lw;
+    ctx.beginPath(); ctx.moveTo(9, h - 13); ctx.lineTo(9, h - 8); ctx.lineTo(9 + len, h - 8); ctx.lineTo(9 + len, h - 13); ctx.stroke();
+  }
+  const label = feet >= 5280 ? `${feet / 5280} mi` : feet === 2640 ? '1/2 mi' : `${feet} ft`;
+  ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 2.5; ctx.strokeText(label, 14, h - 12);
+  ctx.fillStyle = '#fff'; ctx.fillText(label, 14, h - 12);
+  window.__site = { dem, view, redraw: draw, toScreen, ground }; // test hook
 }
 
 // ---------- simulation + stats ----------
@@ -232,30 +238,18 @@ function render() {
   paintTerrain();
   const atMax = dem.size >= SITE_MAX_M;
   $('warn').textContent = {
-    dry: 'No lake yet. Raise the dam, or move it into a valley.',
+    dry: 'No lake yet. Raise the dam or move it into a valley.',
     edge: atMax
-      ? 'The lake runs past the largest area I can survey right now. Lower the dam or move it.'
-      : 'The lake reaches the edge of the surveyed land. Surveying more…',
-    leak: `Water would spill around the end of the dam and run downhill (about ${fmt(lake.spillAcres)} acres, shown in orange). That is not a lake. Make the dam longer or lower it.`,
+      ? 'The lake runs past the largest survey. Lower or move the dam.'
+      : 'Surveying more land…',
+    leak: 'Water escapes around the dam (orange). Lengthen or lower it.',
     ok: '',
   }[lake.status];
-  const stat = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
-  const noLake = lake.status === 'leak';
-  $('stats').innerHTML = [
-    stat('Lake', noLake ? 'No lake' : `${fmt(lake.acres, 1)} acres`),
-    stat('Shoreline', noLake ? '–' : `${fmt(lake.shorelineMiles, 1)} mi`),
-    stat('Deepest', noLake ? '–' : `${fmt(lake.maxDepthM / M_PER_FT)} ft`),
-    stat('Water held', noLake ? '–' : `${fmt(lake.volumeAcreFt)} acre-ft`),
-    stat('Dam', `${fmt(lake.damLengthM / M_PER_FT)} ft long`),
-    stat('Est. cost', heightFt ? money(lake.cost) : '$0'),
-  ].join('');
-  $('survey').textContent = `Surveyed land: ${fmt(dem.size / M_PER_MILE, 1)} mi square`;
   const b = budgetDam(lake);
   $('budget').innerHTML = heightFt && lake.status !== 'dry' && lake.status !== 'leak' ? b.html : '';
   $('to-lots').disabled = !(lake.status === 'ok' && lake.acres >= 5 && b.left >= 0);
   updateHud();
   window.__lake = lake; // handy for tests/debugging
-  window.__site = { dem, view, redraw: draw };
   draw();
 }
 
@@ -263,17 +257,14 @@ function renderNoDam(msg) {
   dam = null;
   lake = null;
   wallMask = [];
-  terr.getContext('2d').putImageData(baseImg, 0, 0);
+  if (ground) ground.setLake(dem, null); else terr.getContext('2d').putImageData(baseImg, 0, 0);
   $('warn').textContent = msg;
   $('height-val').textContent = '';
   $('height-max').textContent = '';
-  $('stats').innerHTML = '';
   $('budget').innerHTML = '';
   $('to-lots').disabled = true;
   updateHud();
-  $('survey').textContent = `Surveyed land: ${fmt(dem.size / M_PER_MILE, 1)} mi square`;
   window.__lake = { status: 'nodam' };
-  window.__site = { dem, view, redraw: draw };
   draw();
 }
 
@@ -381,6 +372,14 @@ async function grow() {
     setBusy(null);
     $('warn').textContent = 'Could not load more terrain. Check your connection and try again.';
   }
+}
+/** "Near Osceola": names a site without coordinates. */
+export function nearestTown(lat, lon) {
+  const k = Math.cos((lat * Math.PI) / 180), my = (d) => (1 - Math.log(Math.tan((d * Math.PI) / 180) + 1 / Math.cos((d * Math.PI) / 180)) / Math.PI) / 2;
+  const x = (lon + 180) / 360, y = my(lat);
+  let best = null, bd = Infinity;
+  for (const p of data.places) { const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = p; } }
+  return best && bd * EARTH_C * k < 40000 ? `Near ${best.name}` : '';
 }
 const growSoon = () => setTimeout(grow, 50);
 
@@ -490,12 +489,13 @@ function endPointer(ev) {
   }
   if (g.kind === 'pan' && !g.moved && game.phase !== 'dam') {
     const [cx, cy] = toCell(p.sx, p.sy);
-    game.sel = pick(cx, cy, Math.max(0.9, 14 / view.s)); // about 14 px touch tolerance
+    game.sel = pick(cx, cy, Math.min(2.2, Math.max(0.6, 12 / view.s))); // about 12 px touch tolerance
+    if (game.sel && game.phase === 'sell') openTab('Selected');
     refreshPanel();
   } else if (g.kind === 'pan' && !g.moved) {
     const [cx, cy] = toCell(p.sx, p.sy);
     if (inExistingLake(cx, cy)) {
-      notice('That is an existing lake. Tap the land or a stream above it to place a dam.');
+      notice(NO_DAM_MSG);
       return;
     }
     newDam(Math.round(cx), Math.round(cy)).then(() => lake.status === 'edge' && growSoon());
@@ -534,9 +534,27 @@ $('zout').addEventListener('click', () => {
 $('grow').addEventListener('click', () => grow());
 
 // ---------- phases: dam -> lots -> sell ----------
+const tabOf = {}; // open tab per phase on phones; null = closed, so the map fills the screen
+const FIRST_TAB = { dam: 'Dam', lots: 'Lot size', sell: 'To do' };
+const panes = [...document.querySelectorAll('.pane')];
+function showTabs() {
+  const here = panes.filter((p) => p.dataset.phase.split(' ').includes(game.phase));
+  if (tabOf[game.phase] === undefined) tabOf[game.phase] = FIRST_TAB[game.phase];
+  const open = tabOf[game.phase];
+  for (const p of panes) {
+    p.classList.toggle('here', here.includes(p));
+    p.classList.toggle('on', here.includes(p) && p.dataset.tab === open);
+  }
+  const todo = game.phase === 'sell' ? $('requests').querySelectorAll('.req, .offer').length : 0;
+  $('tabs').innerHTML = here.map((p) => `<button data-tab="${p.dataset.tab}" class="${p.dataset.tab === open ? 'on' : ''}">${p.dataset.tab}${p.dataset.tab === 'To do' && todo ? `<em>${todo}</em>` : ''}</button>`).join('');
+}
+function openTab(name) { tabOf[game.phase] = name; showTabs(); draw(); }
+$('tabs').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-tab]');
+  if (b) openTab(tabOf[game.phase] === b.dataset.tab ? null : b.dataset.tab);
+});
 function updateHud() {
-  $('cash').textContent = game.phase === 'sell' ? `Cash ${usd(game.cash)}` : `Grant ${money(game.grant)}`;
-  $('clock').classList.toggle('hidden', game.phase !== 'sell');
+  $('kpis').innerHTML = kpis(lake);
   if (game.phase === 'sell') {
     $('clock-text').innerHTML = clockText();
     for (const b of $('clock').querySelectorAll('[data-speed]')) b.classList.toggle('on', +b.dataset.speed === game.speed);
@@ -544,8 +562,15 @@ function updateHud() {
   }
 }
 function showPhase() {
+  const p = game.phase;
   $('pick').classList.add('hidden');
-  for (const k of ['dam', 'lots', 'sell']) $(`ph-${k}`).classList.toggle('hidden', game.phase !== k);
+  $('site').dataset.phase = p;
+  $('to-lots').classList.toggle('hidden', p !== 'dam');
+  for (const id of ['to-dam', 'buy']) $(id).classList.toggle('hidden', p !== 'lots');
+  for (const id of ['clock', 'tagkey']) $(id).classList.toggle('hidden', p !== 'sell');
+  $('grow').hidden = p !== 'dam';
+  $('lines').hidden = p !== 'sell';
+  showTabs();
   updateHud();
 }
 function fitLake() {
@@ -573,24 +598,20 @@ function panelSoon() {
   panelQueued = true;
   requestAnimationFrame(() => { panelQueued = false; refreshPanel(); });
 }
-function showPick(hintId) {
-  const card = game.sel ? pickCard() : '';
-  const inPanel = game.phase === 'sell'; // sell phase: the card has many buttons, so it sits in the panel, not over the map
-  $('pick').innerHTML = inPanel ? '' : card;
-  $('pick').classList.toggle('hidden', !card || inPanel);
+/** Before buying, the card floats on the map next to what was tapped; afterwards it has its own tab or side panel. */
+function showPick() {
+  const card = pickCard(), sell = game.phase === 'sell';
+  $('pick').innerHTML = sell ? '' : card;
+  $('pick').classList.toggle('hidden', !card || sell);
   $('pick').classList.toggle('drag', !!game.dragging);
   $('pick').classList.toggle('low', !!game.dragging?.low); // sits at the bottom when the thumb is in the top half
-  $(hintId).innerHTML = inPanel ? card : game.sel ? '' : pickCard();
+  if (sell && document.activeElement?.id !== 'lot-price') $('sell-pick').innerHTML = card || '<p class="note">Tap a lot or a road.</p>';
 }
 function syncPriceControls() {
-  const pct = Math.round(game.priceFactor * 100), custom = game.lots.filter((l) => l.custom != null && !l.sold).length;
-  for (const k of ['lots', 'sell']) {
-    const r = $('price-all-' + k);
-    if (document.activeElement !== r) r.value = pct;
-    $('price-pct-' + k).textContent = `${pct}%`;
-    $('price-reset-' + k).hidden = pct === 100;
-    $('price-note-' + k).textContent = custom ? `${custom} ${custom === 1 ? 'lot has' : 'lots have'} a price you set yourself and stays as set.` : '';
-  }
+  const pct = Math.round(game.priceFactor * 100);
+  if (document.activeElement !== $('price-all')) $('price-all').value = pct;
+  $('price-pct').textContent = `${pct}%`;
+  $('price-reset').hidden = pct === 100;
 }
 function refreshPanel() {
   updateHud();
@@ -598,19 +619,20 @@ function refreshPanel() {
   if (game.phase === 'lots') {
     $('front-val').innerHTML = frontageLabel();
     $('chips').innerHTML = presetChips();
-    $('lot-stats').innerHTML = lotStats();
     const b = budgetLots(lake);
     $('lot-budget').innerHTML = b.html;
     $('buy').disabled = b.left < 0;
-    showPick('lot-pick');
+    $('lots-table').innerHTML = lotsTable();
+    showPick();
   } else if (game.phase === 'sell') {
-    $('sell-stats').innerHTML = sellStats();
-    showPick('sell-pick');
+    $('lots-table').innerHTML = lotsTable();
+    showPick();
     $('requests').innerHTML = requestsHtml();
     if (!sliding) {
       $('utils').innerHTML = utilsHtml();
     }
     $('report').innerHTML = reportHtml();
+    showTabs();
     showOver();
   }
   draw();
@@ -657,6 +679,7 @@ function pickAction(ev) {
   if (act === 'reset') restoreSuggested(game.links[sel.id]);
   if (act === 'build') buildTo(sel);
   if (act.startsWith('lay-')) layTo(sel, act.slice(4));
+  if (act.startsWith('plant-')) plantBuy(act.slice(6));
   if (act === 'priceReset') setLotPrice(sel.id, null);
   refreshPanel();
 }
@@ -669,39 +692,44 @@ for (const id of ['pick', 'sell-pick']) {
     refreshPanel();
   });
 }
-// the all-lots asking price, in both phases
-for (const id of ['price-all-lots', 'price-all-sell']) {
-  $(id).addEventListener('input', (ev) => { setPriceFactor(ev.target.valueAsNumber / 100); refreshPanel(); });
-}
-for (const id of ['price-reset-lots', 'price-reset-sell']) $(id).addEventListener('click', () => { setPriceFactor(1); refreshPanel(); });
+$('price-all').addEventListener('input', (ev) => { setPriceFactor(ev.target.valueAsNumber / 100); refreshPanel(); });
+$('price-reset').addEventListener('click', () => { setPriceFactor(1); refreshPanel(); });
+$('lots-table').addEventListener('click', (ev) => {
+  const tr = ev.target.closest('[data-row]');
+  if (!tr) return;
+  game.sel = { type: 'lot', id: +tr.dataset.row };
+  centerOn(game.lots[game.sel.id]);
+  refreshPanel();
+});
+$('lines').addEventListener('click', () => { showLines = !showLines; $('lines').setAttribute('aria-pressed', showLines); draw(); });
+$('relief').addEventListener('click', () => { relief = !relief; $('relief').setAttribute('aria-pressed', relief); draw(); });
 $('pick').addEventListener('pointerdown', (ev) => ev.stopPropagation());
 
 // ---------- sell phase: clock, speed, panels ----------
 let sliding = false;
 const centerOn = (l) => { view.x = l.cx; view.y = l.cy; view.s = Math.max(view.s, 6); clampView(); };
-$('ph-sell').addEventListener('click', (ev) => {
+$('site-body').addEventListener('click', (ev) => {
   const rq = ev.target.closest('[data-req]');
   if (rq) {
     const id = rq.dataset.lot;
-    if (id !== '') { game.sel = { type: 'lot', id: +id }; centerOn(game.lots[+id]); }
-    else if (['plant', 'capacity', 'nearfull', 'rates', 'costs'].includes(rq.dataset.kind)) $('d-utils').open = true;
+    if (id !== '') { game.sel = { type: 'lot', id: +id }; centerOn(game.lots[+id]); openTab('Selected'); }
+    else if (['plant', 'capacity', 'nearfull', 'rates', 'costs'].includes(rq.dataset.kind)) openTab('Utilities');
     refreshPanel();
     return;
   }
   const b = ev.target.closest('[data-act]');
-  if (!b || b.disabled || b.closest('#sell-pick')) return;
+  if (!b || b.disabled || game.phase !== 'sell' || b.closest('#sell-pick, #pick')) return;
   const [kind, what] = b.dataset.act.split('-');
   if (kind === 'offer') offerAct(what, b.dataset.id);
   else if (kind === 'plant') plantBuy(what);
   else if (kind === 'layall') layAll(what);
   refreshPanel();
 });
-$('ph-sell').addEventListener('input', (ev) => {
+$('utils').addEventListener('input', (ev) => {
   const t = ev.target;
-  const label = t.previousElementSibling;
-  if (t.dataset.rate) { rateSet(t.dataset.rate, +t.value); label.querySelector('b').textContent = `${(+t.value * 100).toFixed(2)}%`; }
+  if (t.dataset.rate) { rateSet(t.dataset.rate, +t.value); $('utils').querySelector(`[data-ratecell="${t.dataset.rate}"]`).textContent = `${(+t.value * 100).toFixed(2)}%`; }
 });
-$('ph-sell').addEventListener('pointerdown', (ev) => { if (ev.target.type === 'range') sliding = true; });
+$('utils').addEventListener('pointerdown', (ev) => { if (ev.target.type === 'range') sliding = true; });
 addEventListener('pointerup', () => { if (sliding) { sliding = false; refreshPanel(); } });
 $('clock').addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-speed]');
@@ -709,7 +737,6 @@ $('clock').addEventListener('click', (ev) => {
   game.speed = +b.dataset.speed;
   updateHud();
 });
-$('clock').addEventListener('pointerdown', (ev) => ev.stopPropagation());
 let toastTimer = 0;
 function toast(html) {
   const el = $('toast');
@@ -723,7 +750,7 @@ function showOver() {
   if (game.phase !== 'sell' || !game.sim?.over) { go.innerHTML = ''; go.classList.add('hidden'); return; }
   game.speed = 0;
   go.classList.remove('hidden');
-  go.innerHTML = '<h2>Bankrupt</h2><p>Cash stayed below zero for three months in a row, so the lake is closed. (A state bailout may come in a later version.)</p><p>Population reached its peak at ' + fmt(Math.max(0, ...game.sim.history.map((r) => r.pop))) + '. Press Map to try another spot.</p>';
+  go.innerHTML = `<h2>Bankrupt</h2><p>Three months below zero. Most people at once: ${fmt(Math.max(0, ...game.sim.history.map((r) => r.pop)))}.</p>`;
 }
 let lastT = 0;
 function frame(t) {
@@ -743,7 +770,7 @@ window.__plan = { dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, p
 
 // ---------- entry ----------
 export async function openSite(lat, lon) {
-  $('site-title').textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+  $('site-title').textContent = '';
   resetGame();
   showPhase();
   dem = null;
@@ -752,8 +779,9 @@ export async function openSite(lat, lon) {
   lake = null;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  $('stats').innerHTML = '';
+  $('budget').innerHTML = '';
   $('warn').textContent = '';
+  lake = null;
   setBusy('Loading terrain…');
   syncSize();
   try {
@@ -767,6 +795,7 @@ export async function openSite(lat, lon) {
     applyLakeMask(d);
     prepRoads(d);
     dem = d;
+    $('site-title').textContent = nearestTown(lat, lon);
   } catch (e) {
     $('loading').textContent = 'Could not load elevation data. Check your connection, go back and try again.';
     return;

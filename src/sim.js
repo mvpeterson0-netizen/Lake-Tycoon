@@ -103,21 +103,21 @@ export function requests(sim) {
   }
   for (const k of ['water', 'power']) {
     const waiting = owners.filter((l) => l.roadOk && l.water && l.power).length;
-    if (full(sim, k) && sim.plants[k] && waiting) out.push({ kind: 'capacity', text: `The ${k === 'water' ? 'water works is' : 'power connection is'} full: ${waiting} ${waiting === 1 ? 'owner is' : 'owners are'} waiting to build` });
+    if (full(sim, k) && sim.plants[k] && waiting) out.push({ kind: 'capacity', text: `${k === 'water' ? 'Water works' : 'Power link'} full, ${waiting} ${waiting === 1 ? 'owner' : 'owners'} waiting` });
   }
   for (const k of ['water', 'power']) {
     const used = homesOn(sim, k), cap = capacity(sim, k);
-    if (cap && !full(sim, k) && used >= cap * 0.8) out.push({ kind: 'nearfull', text: `The ${k === 'water' ? 'water works' : 'power connection'} is nearly full (${used} of ${cap} homes)` });
+    if (cap && !full(sim, k) && used >= cap * 0.8) out.push({ kind: 'nearfull', text: `${k === 'water' ? 'Water works' : 'Power link'} nearly full, ${used} of ${cap} homes` });
   }
   const rp = sim.report;
   if (rp && rp.homes >= 5 && rp.ledger.waterFees + rp.ledger.powerFees < (rp.ledger.waterOps + rp.ledger.powerOps) * 1.1) {
     const cover = Math.round(((rp.ledger.waterFees + rp.ledger.powerFees) / Math.max(1, rp.ledger.waterOps + rp.ledger.powerOps)) * 100);
-    out.push({ kind: 'costs', text: `Fees cover only ${cover}% of water and power running costs` });
+    out.push({ kind: 'costs', text: `Fees cover ${cover}% of utility running costs` });
   }
   const t = sim.rates.water + sim.rates.power;
-  if (t > FAIR_RATE_TOTAL * 1.4 && homes(sim).length) out.push({ kind: 'rates', text: 'Residents say your rates are too high' });
-  for (const l of homes(sim)) if (l.home.occupied && l.home.unhappy >= 2) out.push({ kind: 'unhappy', lot: l.id, text: `The family on lot ${l.id + 1} is thinking of leaving` });
-  for (const l of sim.lots) if (l.active && !l.sold && l.roadOk && l.listedMonths >= 6 && l.price > l.suggested * 1.25) out.push({ kind: 'price', lot: l.id, text: `Lot ${l.id + 1} is priced high and not selling` });
+  if (t > FAIR_RATE_TOTAL * 1.4 && homes(sim).length) out.push({ kind: 'rates', text: 'Residents say rates are too high' });
+  for (const l of homes(sim)) if (l.home.occupied && l.home.unhappy >= 2) out.push({ kind: 'unhappy', lot: l.id, text: `Lot ${l.id + 1} may move out` });
+  for (const l of sim.lots) if (l.active && !l.sold && l.roadOk && l.listedMonths >= 6 && l.price > l.suggested * 1.25) out.push({ kind: 'price', lot: l.id, text: `Lot ${l.id + 1} priced high, not selling` });
   return out;
 }
 
