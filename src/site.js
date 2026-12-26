@@ -3,8 +3,8 @@
 // lake or the player's panning reaches its edge, up to SITE_MAX_M for now.
 import { buildDem, SITE_SIZE_M, SITE_STEP_M, SITE_MAX_M } from './terrain.js';
 import { placeDam, moveEndpoint, computeLake, damCells } from './flood.js';
-import { M_PER_FT, MAX_DAM_HEIGHT_FT, M_PER_MILE } from './constants.js';
-import { loadData } from './data.js';
+import { M_PER_FT, MAX_DAM_HEIGHT_FT, M_PER_MILE, FREEBOARD_M } from './constants.js';
+import { loadData, data } from './data.js';
 import { drawOverlays } from './overlay.js';
 
 const $ = (id) => document.getElementById(id);
@@ -69,6 +69,15 @@ function paintTerrain() {
     d[i * 4] = d[i * 4] * (1 - a) + 25 * a;
     d[i * 4 + 1] = d[i * 4 + 1] * (1 - a) + (110 - 40 * depth) * a;
     d[i * 4 + 2] = d[i * 4 + 2] * (1 - a) + (200 - 40 * depth) * a;
+  }
+  if (lake.spill) {
+    // water that would escape around the dam: shown in warning orange, not counted as a lake
+    for (let i = 0; i < n * n; i++) {
+      if (!lake.spill[i]) continue;
+      d[i * 4] = d[i * 4] * 0.35 + 255 * 0.65;
+      d[i * 4 + 1] = d[i * 4 + 1] * 0.35 + 140 * 0.65;
+      d[i * 4 + 2] = d[i * 4 + 2] * 0.35 + 40 * 0.65;
+    }
   }
   for (const i of wallMask) {
     d[i * 4] = 120; d[i * 4 + 1] = 80; d[i * 4 + 2] = 50;
@@ -135,7 +144,7 @@ function draw() {
     mx0: dem.mercX0 + cx0 * mercPerCell,
     my0: dem.mercY0 + cy0 * mercPerCell,
     s: view.s / mercPerCell, w, h, px,
-  }, { lakeFill: false });
+  }, { lakeFill: 'rgba(90,150,210,0.45)' }); // existing lakes: lighter than the player's water
   ctx.setTransform(px, 0, 0, px, 0, 0);
 
   if (dam) {
@@ -178,15 +187,16 @@ function render() {
     edge: atMax
       ? 'The lake runs past the largest area I can survey right now. Lower the dam or move it.'
       : 'The lake reaches the edge of the surveyed land. Surveying more…',
-    leak: 'Water spills around the end of the dam. Lengthen the dam or lower it.',
+    leak: `Water would spill around the end of the dam and run downhill (about ${fmt(lake.spillAcres)} acres, shown in orange). That is not a lake. Make the dam longer or lower it.`,
     ok: '',
   }[lake.status];
   const stat = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
+  const noLake = lake.status === 'leak';
   $('stats').innerHTML = [
-    stat('Lake', `${fmt(lake.acres, 1)} acres`),
-    stat('Shoreline', `${fmt(lake.shorelineMiles, 1)} mi`),
-    stat('Deepest', `${fmt(lake.maxDepthM / M_PER_FT)} ft`),
-    stat('Water held', `${fmt(lake.volumeAcreFt)} acre-ft`),
+    stat('Lake', noLake ? 'No lake' : `${fmt(lake.acres, 1)} acres`),
+    stat('Shoreline', noLake ? '–' : `${fmt(lake.shorelineMiles, 1)} mi`),
+    stat('Deepest', noLake ? '–' : `${fmt(lake.maxDepthM / M_PER_FT)} ft`),
+    stat('Water held', noLake ? '–' : `${fmt(lake.volumeAcreFt)} acre-ft`),
     stat('Dam', `${fmt(lake.damLengthM / M_PER_FT)} ft long`),
     stat('Est. cost', heightFt ? money(lake.cost) : '$0'),
   ].join('');
@@ -202,11 +212,19 @@ function setBusy(msg) {
   if (msg) $('loading').textContent = msg;
 }
 
+/** Place a wall across the valley long enough for the current dam height ("auto" until the player drags an end). */
+function fitDam(cx, cy) {
+  const reach = +slider.value * M_PER_FT + FREEBOARD_M + 1.5;
+  const d = placeDam(dem, cx, cy, Math.max(4, reach), 80);
+  d.auto = true;
+  wallMask = damCells(dem, d);
+  return d;
+}
+
 async function newDam(cx, cy) {
   setBusy('Analysing terrain…');
   await paint();
-  dam = placeDam(dem, cx, cy); // the first call also builds the drainage model
-  wallMask = damCells(dem, dam);
+  dam = fitDam(cx, cy); // the first call also builds the drainage model
   setBusy(null);
   render();
 }
@@ -220,6 +238,47 @@ function attachGeo(d) {
   d.mercY0 = latToMy(d.lat0);
 }
 
+/** Mark cells covered by existing lakes (from the map data) as no-build / not the player's water. */
+function applyLakeMask(d) {
+  d.noBuild = null;
+  if (!data.ready) return;
+  const mercPerCell = d.cell / (EARTH_C * Math.cos((d.lat * Math.PI) / 180));
+  const c = document.createElement('canvas');
+  c.width = c.height = d.n;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#000';
+  const lim = d.n * mercPerCell;
+  let any = false;
+  for (const l of data.lakes) {
+    if (Math.abs(l.x - d.mercX0 - lim / 2) > lim || Math.abs(l.y - d.mercY0 - lim / 2) > lim) continue;
+    for (const r of l.rings) {
+      g.beginPath();
+      for (let i = 0; i < r.xs.length; i++) {
+        const x = (r.xs[i] - d.mercX0) / mercPerCell, y = (r.ys[i] - d.mercY0) / mercPerCell;
+        if (i) g.lineTo(x, y); else g.moveTo(x, y);
+      }
+      g.closePath();
+      g.fill();
+      any = true;
+    }
+  }
+  if (!any) return;
+  const px = g.getImageData(0, 0, d.n, d.n).data;
+  const mask = new Uint8Array(d.n * d.n);
+  for (let i = 0; i < mask.length; i++) mask[i] = px[i * 4 + 3] > 127 ? 1 : 0;
+  d.noBuild = mask;
+}
+const inExistingLake = (cx, cy) => {
+  const x = Math.round(cx), y = Math.round(cy);
+  return !!dem.noBuild && x >= 0 && y >= 0 && x < dem.n && y < dem.n && dem.noBuild[y * dem.n + x] === 1;
+};
+let noticeTimer = 0;
+function notice(msg) {
+  $('warn').textContent = msg;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => lake && render(), 3500);
+}
+
 /** Fetch more terrain around the same centre and keep everything where it is. */
 async function grow() {
   if (busy || !dem || dem.size >= SITE_MAX_M) return;
@@ -230,8 +289,9 @@ async function grow() {
       $('loading').textContent = `Surveying more land… ${Math.round(f * 100)}%`;
     });
     attachGeo(bigger);
+    applyLakeMask(bigger);
     const off = (bigger.n - dem.n) / 2;
-    dam = { a: { x: dam.a.x + off, y: dam.a.y + off }, b: { x: dam.b.x + off, y: dam.b.y + off }, n: dam.n };
+    dam = { a: { x: dam.a.x + off, y: dam.a.y + off }, b: { x: dam.b.x + off, y: dam.b.y + off }, n: dam.n, auto: dam.auto };
     view.x += off;
     view.y += off;
     dem = bigger;
@@ -299,6 +359,7 @@ canvas.addEventListener('pointermove', (ev) => {
   } else if (gesture.kind === 'handle') {
     const [cx, cy] = toCell(sx, sy);
     const c = (v) => Math.max(1, Math.min(dem.n - 2, v));
+    if (inExistingLake(cx, cy)) return; // the dam cannot be built on an existing lake
     dam = moveEndpoint(dam, gesture.end, c(cx), c(cy));
     wallMask = damCells(dem, dam);
     render();
@@ -326,6 +387,10 @@ function endPointer(ev) {
   if (ev.type === 'pointercancel') return;
   if (g.kind === 'pan' && !g.moved) {
     const [cx, cy] = toCell(p.sx, p.sy);
+    if (inExistingLake(cx, cy)) {
+      notice('That is an existing lake. Tap the land or a stream above it to place a dam.');
+      return;
+    }
     newDam(Math.round(cx), Math.round(cy)).then(() => lake.status === 'edge' && growSoon());
   } else if (g.kind === 'handle') {
     if (lake.status === 'edge') growSoon();
@@ -344,7 +409,11 @@ canvas.addEventListener('wheel', (ev) => {
   canvas._wt = setTimeout(() => viewExceedsSurvey() && growSoon(), 300);
 }, { passive: false });
 
-slider.addEventListener('input', () => dem && !busy && render());
+slider.addEventListener('input', () => {
+  if (!dem || busy) return;
+  if (dam.auto) dam = fitDam((dam.a.x + dam.b.x) / 2, (dam.a.y + dam.b.y) / 2);
+  render();
+});
 slider.addEventListener('change', () => dem && !busy && lake.status === 'edge' && growSoon());
 $('zin').addEventListener('click', () => dem && zoomAt(box.w / 2, box.h / 2, 1.6));
 $('zout').addEventListener('click', () => {
@@ -375,6 +444,7 @@ export async function openSite(lat, lon) {
       loadData().catch(() => null), // roads/towns are a nicety; the game works without them
     ]);
     attachGeo(d);
+    applyLakeMask(d);
     dem = d;
   } catch (e) {
     $('loading').textContent = 'Could not load elevation data. Check your connection, go back and try again.';

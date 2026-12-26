@@ -5,6 +5,7 @@ import {
   LAND_COST_PER_ACRE, SITE_FIXED_COST,
 } from './constants.js';
 
+const LEAK_WINDOW = 25; // cells: how far downstream of the wall we look for escaping water
 const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 function unit(x, y) {
@@ -94,20 +95,25 @@ export function hydrology(dem) {
 export function snapToValley(dem, cx, cy, r = 30, minAcc = 40) {
   const { n, elev } = dem;
   const { acc } = hydrology(dem);
-  let best = null, bs = 0;
-  let low = [cx, cy], lv = Infinity;
-  for (let y = Math.max(0, cy - r); y <= Math.min(n - 1, cy + r); y++) {
-    for (let x = Math.max(0, cx - r); x <= Math.min(n - 1, cx + r); x++) {
-      const d2 = (x - cx) ** 2 + (y - cy) ** 2;
-      if (d2 > r * r) continue;
-      const i = y * n + x;
-      if (elev[i] < lv) { lv = elev[i]; low = [x, y]; }
-      // prefer big streams, but not at the cost of walking far from the tap
-      const score = acc[i] / (1 + Math.sqrt(d2) / 6);
-      if (acc[i] >= minAcc && score > bs) { bs = score; best = [x, y]; }
+  // Widen the search if everything nearby is an existing lake (cannot build there).
+  for (const radius of [r, r * 2, r * 4, r * 8]) {
+    let best = null, bs = 0;
+    let low = null, lv = Infinity;
+    for (let y = Math.max(0, cy - radius); y <= Math.min(n - 1, cy + radius); y++) {
+      for (let x = Math.max(0, cx - radius); x <= Math.min(n - 1, cx + radius); x++) {
+        const d2 = (x - cx) ** 2 + (y - cy) ** 2;
+        if (d2 > radius * radius) continue;
+        const i = y * n + x;
+        if (dem.noBuild && dem.noBuild[i]) continue;
+        if (elev[i] < lv) { lv = elev[i]; low = [x, y]; }
+        // prefer big streams, but not at the cost of walking far from the tap
+        const score = acc[i] / (1 + Math.sqrt(d2) / 6);
+        if (acc[i] >= minAcc && score > bs) { bs = score; best = [x, y]; }
+      }
     }
+    if (best || low) return best || low;
   }
-  return best || low;
+  return [cx, cy];
 }
 
 /** Downstream direction (unit vector): follow the drainage path downhill. */
@@ -137,7 +143,7 @@ export function placeDam(dem, tapX, tapY, reachM = 8, maxHalf = 50) {
     for (; k < maxHalf; k++) {
       const x = Math.round(cx + sign * tx * k), y = Math.round(cy + sign * ty * k);
       if (x < 1 || y < 1 || x >= n - 1 || y >= n - 1) break;
-      if (elev[y * n + x] > base + reachM) break;
+      if (elev[y * n + x] > base + reachM || (dem.noBuild && dem.noBuild[y * n + x])) break;
     }
     return k;
   };
@@ -214,6 +220,7 @@ export function computeLake(dem, dam, heightM) {
   const base = damBaseElevation(dem, dam);
   const level = base + heightM;
   const cx = (dam.a.x + dam.b.x) / 2, cy = (dam.a.y + dam.b.y) / 2;
+  const halfLen = Math.hypot(dam.b.x - dam.a.x, dam.b.y - dam.a.y) / 2;
 
   // Seed: lowest non-wall cell within a few cells upstream of the dam centre.
   let seed = -1, sv = Infinity;
@@ -222,7 +229,7 @@ export function computeLake(dem, dam, heightM) {
       const x = Math.round(cx + dam.n.x * 4 + dx), y = Math.round(cy + dam.n.y * 4 + dy);
       if (x < 0 || y < 0 || x >= n || y >= n) continue;
       const i = y * n + x;
-      if (!wall[i] && elev[i] < sv && (x - cx) * dam.n.x + (y - cy) * dam.n.y > 1.5) {
+      if (!wall[i] && !(dem.noBuild && dem.noBuild[i]) && elev[i] < sv && (x - cx) * dam.n.x + (y - cy) * dam.n.y > 1.5) {
         sv = elev[i]; seed = i;
       }
     }
@@ -242,15 +249,32 @@ export function computeLake(dem, dam, heightM) {
       volume += d * cell * cell;
       if (d > maxDepth) maxDepth = d;
       if (x === 0 || y === 0 || x === n - 1 || y === n - 1) edge = true;
-      if ((x - cx) * dam.n.x + (y - cy) * dam.n.y < -1.5) leak = true;
+      const sAlong = (x - cx) * dam.n.x + (y - cy) * dam.n.y; // >0 upstream
+      if (sAlong < -1.5 && sAlong > -LEAK_WINDOW) {
+        const lateral = Math.abs((x - cx) * -dam.n.y + (y - cy) * dam.n.x);
+        if (lateral <= halfLen + LEAK_WINDOW) leak = true;
+      }
       for (let k = 0; k < 4; k++) {
         const nx = x + N8[k][0], ny = y + N8[k][1];
         if (nx < 0 || ny < 0 || nx >= n || ny >= n) continue;
         const j = ny * n + nx;
         if (water[j] || wall[j] || elev[j] > level) continue;
+        if (dem.noBuild && dem.noBuild[j]) continue; // existing lakes are not the player's water
         water[j] = 1; q[t++] = j;
       }
     }
+  }
+
+  // A puddle of a few cells is not a lake.
+  if (!leak && count < 10) { water.fill(0); count = 0; volume = 0; maxDepth = 0; edge = false; }
+
+  // Water that gets around the wall is not a lake: report it as a spill instead.
+  let spill = null, spillAcres = 0;
+  if (leak) {
+    spill = water.slice();
+    spillAcres = (count * cell * cell) / SQM_PER_ACRE;
+    water.fill(0);
+    count = 0; volume = 0; maxDepth = 0;
   }
 
   // Shoreline: count water/non-water edges, corrected for the stair-step overcount.
@@ -288,9 +312,9 @@ export function computeLake(dem, dam, heightM) {
   const landCost = acres * LAND_COST_PER_ACRE;
   const cost = heightM > 0 ? damCost + landCost + SITE_FIXED_COST : 0;
 
-  const status = count === 0 ? 'dry' : edge ? 'edge' : leak ? 'leak' : 'ok';
+  const status = leak ? 'leak' : count === 0 ? 'dry' : edge ? 'edge' : 'ok';
   return {
-    water, status, level, crest, acres, shorelineMiles,
+    water, spill, spillAcres, status, level, crest, acres, shorelineMiles,
     maxDepthM: maxDepth, volumeAcreFt: volume / M3_PER_ACRE_FT,
     damLengthM: lenCells * cell, damHeightM: heightM + FREEBOARD_M,
     damCost, landCost, cost,

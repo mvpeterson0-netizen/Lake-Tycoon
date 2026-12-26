@@ -25,7 +25,7 @@ function strokePath(ctx, xs, ys, v) {
   for (let i = 1; i < xs.length; i++) ctx.lineTo((xs[i] - v.mx0) * v.s, (ys[i] - v.my0) * v.s);
 }
 
-export function drawOverlays(ctx, v, { lakeFill = true } = {}) {
+export function drawOverlays(ctx, v, { lakeFill = 'rgba(70,160,230,0.85)' } = {}) {
   if (!data.ready) return;
   const z = zoomOf(v.s);
   const px = v.px || 1;
@@ -42,7 +42,7 @@ export function drawOverlays(ctx, v, { lakeFill = true } = {}) {
       ctx.beginPath();
       strokePath(ctx, r.xs, r.ys, v);
       ctx.closePath();
-      if (lakeFill) { ctx.fillStyle = 'rgba(70,160,230,0.85)'; ctx.fill(); }
+      if (lakeFill) { ctx.fillStyle = lakeFill; ctx.fill(); }
       ctx.strokeStyle = 'rgba(255,255,255,0.8)';
       ctx.lineWidth = 1;
       ctx.stroke();
@@ -85,15 +85,13 @@ export function drawOverlays(ctx, v, { lakeFill = true } = {}) {
   };
   ctx.textBaseline = 'middle';
   const minPop = minPopFor(z);
-  for (const p of data.places) {
-    if (p.pop < minPop) break; // sorted by population, descending
-    if (p.x < vx0 || p.x > vx1 || p.y < vy0 || p.y > vy1) continue;
+  const placeLabel = (p) => {
     const x = (p.x - v.mx0) * v.s, y = (p.y - v.my0) * v.s;
     const big = p.pop >= 20000;
     ctx.font = `${big ? 700 : 600} ${big ? 14 : 12}px system-ui, sans-serif`;
     const w = ctx.measureText(p.name).width;
     const flip = x + 8 + w > v.w - 4; // keep labels on screen
-    if (!fits(flip ? x - 10 - w : x + 6, y - 8, w + 4, 16)) continue;
+    if (!fits(flip ? x - 10 - w : x + 6, y - 8, w + 4, 16)) return;
     ctx.beginPath();
     ctx.arc(x, y, big ? 4 : 3, 0, 7);
     ctx.fillStyle = '#fff';
@@ -104,15 +102,31 @@ export function drawOverlays(ctx, v, { lakeFill = true } = {}) {
     ctx.textAlign = flip ? 'right' : 'start';
     halo(p.name, flip ? x - 8 : x + 8, y, '#fff');
     ctx.textAlign = 'start';
+  };
+  const visible = (o) => o.x >= vx0 && o.x <= vx1 && o.y >= vy0 && o.y <= vy1;
+  const places = [];
+  for (const p of data.places) {
+    if (p.pop < minPop) break; // sorted by population, descending
+    if (visible(p)) places.push(p);
   }
+  // order: big cities, then named lakes, then smaller towns
+  for (const p of places) if (p.pop >= 20000) placeLabel(p);
   const minAcres = minLakeAcresFor(z);
   ctx.font = 'italic 600 12px system-ui, sans-serif';
   for (const l of data.lakes) {
-    if (!l.name || l.acres < minAcres) continue;
-    if (l.x < vx0 || l.x > vx1 || l.y < vy0 || l.y > vy1) continue;
+    if (!l.name || l.acres < minAcres || !visible(l)) continue;
     const x = (l.x - v.mx0) * v.s, y = (l.y - v.my0) * v.s;
     const w = ctx.measureText(l.name).width;
-    if (fits(x - w / 2, y - 8, w + 4, 16)) { ctx.textAlign = 'center'; halo(l.name, x, y, '#bfe4ff'); ctx.textAlign = 'start'; }
+    // try the lake's middle, then nudge the label around it
+    for (const [dx, dy] of [[0, 0], [0, -18], [0, 18], [0, -36], [0, 36], [w * 0.5, 0], [-w * 0.5, 0]]) {
+      if (fits(x + dx - w / 2, y + dy - 8, w + 4, 16)) {
+        ctx.textAlign = 'center';
+        halo(l.name, x + dx, y + dy, '#bfe4ff');
+        ctx.textAlign = 'start';
+        break;
+      }
+    }
   }
+  for (const p of places) if (p.pop < 20000) placeLabel(p);
   ctx.restore();
 }
