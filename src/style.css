@@ -166,3 +166,29 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 }
 .g-tab .g-sec th { background:var(--head); color:var(--ink); font-weight:600; }
 #map img.leaflet-tile { mix-blend-mode:normal; } /* Leaflet adds overlapping tiles together, which drew bright seams */
+
+/* town, dam and money panels, and the questions in the to-do list */
+.offer.urgent { border-left-color:var(--bad); } .offer.urgent, .offer:not([class*=" "]) { min-height:36px; }
+.offer span[data-town] { cursor:pointer; }
+.choice.open { border-left:3px solid #d99a1c; border-bottom:1px solid var(--rule); }
+.choice .ttl span { color:var(--soft); font-size:11px; }
+.req.choice small { color:var(--soft); font-weight:400; }
+.opt { display:block; width:100%; text-align:left; white-space:normal; min-height:34px; background:var(--paper); color:var(--ink); border:0; border-bottom:1px solid var(--rule); border-radius:0; padding:4px 8px; line-height:1.25; }
+.opt b { font-weight:650; } .opt small { display:block; font-size:11px; font-weight:400; color:var(--soft); }
+@media (hover:hover) { .opt:not(:disabled):hover { background:var(--pick); } }
+.pane .ttl { border-top:1px solid var(--rule); margin-top:-1px; }
+.pane .ttl span { color:var(--soft); }
+.grid td.wrap { white-space:normal; }
+#town .chips, #dam-pane .chips, #money .chips { border-bottom:1px solid var(--rule); }
+#dam-pane .chip, #money .chip { white-space:normal; font-size:11px; min-height:34px; }
+#dam-pane .chip small, #money .chip small { font-size:10px; }
+#rtabs { display:none; }
+#tabs { overflow-x:auto; scrollbar-width:none; } #tabs::-webkit-scrollbar { display:none; }
+#site[data-phase=sell] #tabs button { flex:1 0 auto; padding:0 6px; font-size:11.5px; }
+@media (min-width: 900px) {
+  #site[data-phase=sell] #rtabs { display:flex; flex:none; position:sticky; top:0; z-index:3; background:var(--head); border-bottom:1px solid var(--rule); }
+  #rtabs button { flex:1; border:0; border-right:1px solid var(--rule); border-radius:0; background:none; color:var(--soft); padding:0 4px; }
+  #rtabs button.on { background:var(--paper); color:var(--ink); box-shadow:inset 0 2px 0 var(--go); }
+  #site[data-phase=sell] .pane.side:not(.picked) { display:none; }
+  #site[data-phase=sell] .pane.side::before { display:none; }
+}

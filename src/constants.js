@@ -88,8 +88,8 @@ export const OFFER_SINGLE_FACTOR = 0.9, OFFER_BULK_FACTOR = 0.85, OFFER_MONTHS =
 
 // ---- Happiness, regular tasks, loans, assessments, grants and dam upkeep (milestone 4). ALL PLACEHOLDERS, from the game plan
 // unless a line says otherwise. The rules are in mood.js and town.js.
-/** Off until the screens for these rules exist, so a player never meets a cost or complaint the game cannot show. */
-export const TOWN_RULES_ON = false;
+/** False plays by the older rules only (water, power, rates and residents). Turning it on also upgrades older saves. */
+export const TOWN_RULES_ON = true;
 // Mood
 export const TASTE_SPREAD = 10;            // each household's own taste: -10 to +10, so they do not all leave together
 export const MOOD_FADE = 0.9;              // assessment and petition moods keep this share each month
@@ -144,6 +144,7 @@ export const ASSESS_MOOD_PER_PCT = -15, ASSESS_NEED_FACTOR = 0.5, ASSESS_REPEAT_
 // Loans
 export const LOAN_RATE = 0.07, LOAN_MONTHS = 240, LOAN_MIN = 10000;
 export const LOAN_VALUE_SHARE = 0.03, LOAN_LOT_SHARE = 0.25; // most that can be owed: share of property value + share of unsold lots
+export const LOW_CASH = 100000;            // warn before buying when less than this would be left
 // Grants, each paid in three equal parts (see grants() in town.js for the goals)
 export const GRANT_HOMES_SHARE = 0.9;      // "homes on 90% of lots"
 export const SETTLEMENT_GRANT = { opens: 50, total: 45000 };

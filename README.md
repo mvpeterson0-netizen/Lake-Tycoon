@@ -51,7 +51,8 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 ## Town rules (happiness, tasks, loans, grants, dam upkeep)
 
 - `src/simbase.js` shared readers and the ledger, `src/mood.js` why households are happy or not, `src/town.js` everything else (dam, road wear, incidents, petitions, demand, assessments, loans, grants, expansions). `src/sim.js` runs the month and calls them. All state is plain data in `sim.town` and is saved with the game.
-- `TOWN_RULES_ON` in `src/constants.js` is `false` until the screens for these rules exist. With it off the town plays exactly as before. Turning it on also upgrades older saves.
+- `src/townui.js` draws the panels (Town, Dam, Money) and the to-do lines for them.
+- `TOWN_RULES_ON` in `src/constants.js` turns the rules on. With it off the town plays by the older rules only. Saves from before the rules are upgraded when opened.
 - `src/choices.js` holds the questions the town asks (weeds, tournaments, rentals, docks and so on), each with two to four answers. `town.js` paces them: everything that asks for the player in a month counts first, and questions fill what is left up to `ASKS_PER_MONTH`. It also tracks boats per acre and water quality.
 - Prices and rates are in `src/constants.js`; what each answer does is in `src/choices.js`.
 - `ANSWERS=all node tools/town-run.mjs lakes.json 20` compares the answers to each question, one at a time.

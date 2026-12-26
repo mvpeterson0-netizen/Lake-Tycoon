@@ -18,8 +18,9 @@ import {
   dateLabel, monthIndex, saleRate as saleChance, acceptOffer, declineOffer,
 } from './sim.js';
 import { syncRoads } from './town.js';
+import { townLine, LEDGER_LINES, LEDGER_COSTS } from './townui.js';
 import {
-  WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, HOMES_PER_PLANT, FAIR_RATE_TOTAL, MAX_RATE, BANKRUPT_MONTHS, RESIDENTS, TOWN_RULES_ON,
+  WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, HOMES_PER_PLANT, FAIR_RATE_TOTAL, MAX_RATE, BANKRUPT_MONTHS, RESIDENTS, TOWN_RULES_ON, LOAN_LOT_SHARE, LOW_CASH,
 } from './constants.js';
 
 const EARTH_C = 40075016.686;
@@ -749,6 +750,7 @@ export function budgetLots(lake) {
   let n = '';
   if (game.noPublicRoad) n += note('No public road known within 2 km. The link to it is free for now.');
   const stuck = p.left >= 0 && p.left < first;
+  if (TOWN_RULES_ON && !stuck && p.left >= 0 && p.left < LOW_CASH) n += note(`Only ${money(p.left)} left. You can borrow up to ${money(t.potential * LOAN_LOT_SHARE)} after buying.`, 'bad');
   if (stuck) n += note('Not enough left for a first road. Pick a smaller lake or fewer lots.', 'bad');
   if (p.left < 0) n += note('Over budget. Pick fewer lots or drop roads.', 'bad');
   return { html: table(h) + n, left: p.left - (stuck ? 1e12 : 0), total: p.total, first };
@@ -902,7 +904,7 @@ export function requestsHtml() {
   const opp = roadOpportunity();
   if (opp) rq.push({ kind: 'road', lot: opp.lot, text: `Road to lot ${opp.lot + 1} opens ${plural(opp.opens, 'lot')}, ${money(opp.cost)}` });
   if (!rq.length) return offersHtml() || note('Nothing to do right now.');
-  const rows = rq.slice(0, 8).map((q, i) => `<button class="req ${q.kind}" data-req="${i}" data-lot="${q.lot ?? ''}" data-kind="${q.kind}">${q.text}</button>`).join('');
+  const rows = rq.slice(0, 8).map((q, i) => (sim.town && townLine(sim, q)) || `<button class="req ${q.kind}" data-req="${i}" data-lot="${q.lot ?? ''}" data-kind="${q.kind}">${q.text}</button>`).join('');
   return `${offersHtml()}${rows}${rq.length > 8 ? note(`and ${rq.length - 8} more`) : ''}`;
 }
 export function utilsHtml() {
@@ -913,7 +915,7 @@ export function utilsHtml() {
   h += '</tbody></table>';
   for (const k of ['water', 'power']) h += `<div class="slide"><label for="rate-${k}">${NAME[k]} rate</label><input id="rate-${k}" type="range" data-rate="${k}" min="0" max="${MAX_RATE}" step="0.0005" value="${sim.rates[k]}" /></div>`;
   const t = sim.rates.water + sim.rates.power;
-  h += table(row('Both rates', pct(t), t > FAIR_RATE_TOTAL * 1.05 ? 'bad' : '') + row('Residents call fair', pct(FAIR_RATE_TOTAL)) + row('A $250k home pays', `${money((250000 * t) / 12)} a month`));
+  h += table(row('Both rates', pct(t), t > FAIR_RATE_TOTAL * 1.05 ? 'bad' : '') + row('Residents call fair', pct(FAIR_RATE_TOTAL)) + (sim.town?.promise ? row('You promised no more than', `${pct(sim.town.promise.rate)}, ${plural(sim.town.promise.left, 'month')}`, t > sim.town.promise.rate + 1e-9 ? 'bad' : '') : '') + row('A $250k home pays', `${money((250000 * t) / 12)} a month`));
   for (const k of ['water', 'power']) {
     const la = linesAll(k), works = k === 'water' ? 'water works' : 'power link';
     let b = `<button data-act="plant-${k}" class="ghost" ${game.cash >= PLANT_COST[k] ? '' : 'disabled'}>${sim.plants[k] ? `${NAME[k]}: +${HOMES_PER_PLANT} homes` : `Build ${works}`} ${money(PLANT_COST[k])}</button>`;
@@ -930,9 +932,10 @@ export function reportHtml() {
   const count = (name, f) => `<tr><td class="l">${name}</td>${H.map((r) => `<td>${f(r) || '–'}</td>`).join('')}</tr>`;
   const L = (k) => (r) => r.ledger[k];
   let h = `<table class="grid"><thead><tr><th class="l"></th>${H.map((r) => `<th>${r.label}</th>`).join('')}</tr></thead><tbody>`;
-  h += line('Lot sales', L('lotSales')) + line('Water fees', L('waterFees')) + line('Power fees', L('powerFees'));
+  const extra = (list) => list.filter(([, ks]) => H.some((r) => ks.some((k) => r.ledger[k]))).map(([name, ks, sign]) => line(name, (r) => ks.reduce((a, k) => a + (r.ledger[k] || 0), 0), sign)).join('');
+  h += line('Lot sales', L('lotSales')) + line('Water fees', L('waterFees')) + line('Power fees', L('powerFees')) + extra(LEDGER_LINES);
   h += line('Running costs', (r) => r.ledger.waterOps + r.ledger.powerOps, -1);
-  h += line('Roads', L('roads'), -1) + line('Utilities built', (r) => r.ledger.lines + r.ledger.plants, -1);
+  h += line('Roads', L('roads'), -1) + line('Utilities built', (r) => r.ledger.lines + r.ledger.plants, -1) + extra(LEDGER_COSTS);
   h += line('Net', (r) => r.net, 1, 'total');
   h += count('Lots sold', (r) => r.sold) + count('Homes started', (r) => r.built) + count('Moved in', (r) => r.movedIn) + count('Left', (r) => r.movedOut) + count('People', (r) => r.pop);
   h += '</tbody></table>';

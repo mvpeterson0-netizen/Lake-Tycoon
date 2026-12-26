@@ -104,7 +104,10 @@ export function choiceTitle(c) {
 export const choiceOptions = (c) => CHOICES[c.type].options(c);
 
 const pct = (v) => `${v > 0 ? '+' : '-'}${Math.round(Math.abs(v) * 100)}%`;
-const usd = (v) => `${v < 0 ? '-' : '+'}$${Math.abs(v).toLocaleString('en-US')}`;
+const usd = (v) => {
+  const a = Math.abs(v);
+  return `${v < 0 ? '-' : '+'}$${a >= 1000 ? `${(a / 1000).toFixed(1).replace('.0', '')}k` : a}`;
+};
 const MOD_TEXT = { sales: 'lot sales', traffic: 'boats', incidents: 'breakdowns', powerCost: 'power cost', fees: 'fees', runoff: 'runoff' };
 /** What an answer does, in short words the player can weigh. */
 export function effectLines(o, lots = []) {

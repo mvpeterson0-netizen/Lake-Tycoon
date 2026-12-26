@@ -17,6 +17,7 @@ import {
   layTo, layAll, plantBuy, rateSet, offerAct, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
 } from './plan.js';
 import { advance } from './sim.js';
+import { townPane, damPane, moneyPane, townAct, newsText, askKey } from './townui.js';
 import { apply as applySave, unrle } from './save.js';
 import { DAYS_PER_YEAR, REAL_SECONDS_PER_YEAR } from './constants.js';
 
@@ -551,19 +552,26 @@ $('grow').addEventListener('click', () => grow());
 // ---------- phases: dam -> lots -> sell ----------
 const tabOf = {}; // open tab per phase on phones; null = closed, so the map fills the screen
 const FIRST_TAB = { dam: 'Dam', lots: 'Lot size', sell: 'To do' };
+let sideTab = 'Town'; // wide screens show one of these panels at a time, above the monthly table
+const sides = () => panes.filter((p) => p.classList.contains('side') && p.dataset.phase === game.phase && (game.sim?.town || p.dataset.tab === 'Utilities'));
 const panes = [...document.querySelectorAll('.pane')];
 function showTabs() {
-  const here = panes.filter((p) => p.dataset.phase.split(' ').includes(game.phase));
+  const side = sides();
+  const here = panes.filter((p) => p.dataset.phase.split(' ').includes(game.phase) && (!p.classList.contains('side') || side.includes(p)));
+  if (side.length && !side.some((p) => p.dataset.tab === sideTab)) sideTab = side[0].dataset.tab;
   if (tabOf[game.phase] === undefined) tabOf[game.phase] = FIRST_TAB[game.phase];
   const open = tabOf[game.phase];
   for (const p of panes) {
     p.classList.toggle('here', here.includes(p));
     p.classList.toggle('on', here.includes(p) && p.dataset.tab === open);
+    p.classList.toggle('picked', p.dataset.tab === sideTab);
   }
-  const todo = game.phase === 'sell' ? $('requests').querySelectorAll('.req, .offer').length : 0;
+  const todo = game.phase === 'sell' ? $('requests').querySelectorAll('.req, .offer, .choice.open').length : 0;
+  $('rtabs').innerHTML = side.map((p) => `<button data-tab="${p.dataset.tab}" class="${p.dataset.tab === sideTab ? 'on' : ''}">${p.dataset.tab}</button>`).join('');
   $('tabs').innerHTML = here.map((p) => `<button data-tab="${p.dataset.tab}" class="${p.dataset.tab === open ? 'on' : ''}">${p.dataset.tab}${p.dataset.tab === 'To do' && todo ? `<em>${todo}</em>` : ''}</button>`).join('');
 }
-function openTab(name) { tabOf[game.phase] = name; showTabs(); draw(); }
+$('rtabs').addEventListener('click', (ev) => { const b = ev.target.closest('[data-tab]'); if (b) { sideTab = b.dataset.tab; showTabs(); } });
+function openTab(name) { tabOf[game.phase] = name; if (sides().some((p) => p.dataset.tab === name)) sideTab = name; showTabs(); draw(); }
 $('tabs').addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-tab]');
   if (b) openTab(tabOf[game.phase] === b.dataset.tab ? null : b.dataset.tab);
@@ -646,6 +654,12 @@ function refreshPanel() {
     if (!sliding) {
       $('utils').innerHTML = utilsHtml();
     }
+    if (game.sim.town) {
+      $('town').innerHTML = townPane();
+      $('dam-pane').innerHTML = damPane();
+      $('money').innerHTML = moneyPane();
+      asked = askKey(game.sim);
+    }
     $('report').innerHTML = reportHtml();
     showTabs();
     showOver();
@@ -723,8 +737,19 @@ $('pick').addEventListener('pointerdown', (ev) => ev.stopPropagation());
 
 // ---------- sell phase: clock, speed, panels ----------
 let sliding = false;
+let asked = ''; // what was asking for the player when the panels were last drawn
 const centerOn = (l) => { view.x = l.cx; view.y = l.cy; view.s = Math.max(view.s, 6); clampView(); };
 $('site-body').addEventListener('click', (ev) => {
+  const tb = ev.target.closest('[data-town]');
+  if (tb) {
+    if (tb.disabled || game.phase !== 'sell' || game.sim.over) return;
+    const then = townAct(tb.dataset.town);
+    if (then.tab) openTab(then.tab);
+    if (then.lot != null) { game.sel = { type: 'lot', id: then.lot }; centerOn(game.lots[then.lot]); }
+    syncServices();
+    refreshPanel();
+    return;
+  }
   const rq = ev.target.closest('[data-req]');
   if (rq) {
     const id = rq.dataset.lot;
@@ -776,9 +801,13 @@ function frame(t) {
   if (game.phase !== 'sell' || !game.sim || !game.speed || game.sim.over || sliding) return;
   const made = advance(game.sim, dt * game.speed * (DAYS_PER_YEAR / REAL_SECONDS_PER_YEAR));
   if (made.length) {
-    toast(reportToast(made[made.length - 1]));
+    const news = game.sim.events.filter((e) => e.day === game.sim.day).map(newsText).filter(Boolean).slice(0, 3);
+    toast([reportToast(made[made.length - 1]), ...news].join('<br>'));
     refreshPanel();
-  } else $('clock-text').innerHTML = clockText();
+  } else {
+    $('clock-text').innerHTML = clockText();
+    if (game.sim.town && askKey(game.sim) !== asked) refreshPanel();
+  }
 }
 requestAnimationFrame(frame);
 window.__game = game; // tests and debugging
