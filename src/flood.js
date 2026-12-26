@@ -1,0 +1,298 @@
+// Pure terrain/flood logic. Grid: row-major, x = column (east), y = row (south).
+import {
+  SQM_PER_ACRE, M3_PER_ACRE_FT, M_PER_MILE, M3_PER_YD3, DAM_CREST_WIDTH_M,
+  DAM_SIDE_SLOPE, FREEBOARD_M, COST_PER_YD3_FILL, SPILLWAY_FRACTION,
+  LAND_COST_PER_ACRE, SITE_FIXED_COST,
+} from './constants.js';
+
+const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+
+function unit(x, y) {
+  const l = Math.hypot(x, y);
+  return l < 1e-9 ? [0, 1] : [x / l, y / l];
+}
+
+/**
+ * Hydrology for a DEM (cached on the dem): fill pits with priority-flood, then
+ * accumulate flow. Returns { recv: receiver cell per cell (-1 = outlet), acc: cells draining through }.
+ */
+export function hydrology(dem) {
+  if (dem.hydro) return dem.hydro;
+  const { n, elev } = dem;
+  const N = n * n;
+  const filled = new Float32Array(N);
+  const recv = new Int32Array(N).fill(-1);
+  const closed = new Uint8Array(N);
+  const order = new Int32Array(N);
+  // binary min-heap of cell indices keyed by filled[]
+  const heap = new Int32Array(N);
+  let size = 0;
+  const push = (c) => {
+    let i = size++;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (filled[heap[p]] <= filled[c]) break;
+      heap[i] = heap[p];
+      i = p;
+    }
+    heap[i] = c;
+  };
+  const pop = () => {
+    const top = heap[0];
+    const last = heap[--size];
+    let i = 0;
+    for (;;) {
+      let l = 2 * i + 1;
+      if (l >= size) break;
+      if (l + 1 < size && filled[heap[l + 1]] < filled[heap[l]]) l++;
+      if (filled[heap[l]] >= filled[last]) break;
+      heap[i] = heap[l];
+      i = l;
+    }
+    heap[i] = last;
+    return top;
+  };
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      if (x === 0 || y === 0 || x === n - 1 || y === n - 1) {
+        const c = y * n + x;
+        filled[c] = elev[c];
+        closed[c] = 1;
+        push(c);
+      }
+    }
+  }
+  let oc = 0;
+  while (size) {
+    const c = pop();
+    order[oc++] = c;
+    const x = c % n, y = (c - x) / n;
+    for (const [dx, dy] of N8) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= n || ny >= n) continue;
+      const j = ny * n + nx;
+      if (closed[j]) continue;
+      closed[j] = 1;
+      filled[j] = Math.max(elev[j], filled[c] + 1e-3);
+      recv[j] = c;
+      push(j);
+    }
+  }
+  const acc = new Float32Array(N).fill(1);
+  for (let k = oc - 1; k >= 0; k--) {
+    const c = order[k];
+    if (recv[c] >= 0) acc[recv[c]] += acc[c];
+  }
+  dem.hydro = { recv, acc };
+  return dem.hydro;
+}
+
+/**
+ * Snap a tapped cell to the nearest meaningful stream (high flow accumulation)
+ * within r cells; falls back to the lowest nearby cell.
+ */
+export function snapToValley(dem, cx, cy, r = 30, minAcc = 40) {
+  const { n, elev } = dem;
+  const { acc } = hydrology(dem);
+  let best = null, bs = 0;
+  let low = [cx, cy], lv = Infinity;
+  for (let y = Math.max(0, cy - r); y <= Math.min(n - 1, cy + r); y++) {
+    for (let x = Math.max(0, cx - r); x <= Math.min(n - 1, cx + r); x++) {
+      const d2 = (x - cx) ** 2 + (y - cy) ** 2;
+      if (d2 > r * r) continue;
+      const i = y * n + x;
+      if (elev[i] < lv) { lv = elev[i]; low = [x, y]; }
+      // prefer big streams, but not at the cost of walking far from the tap
+      const score = acc[i] / (1 + Math.sqrt(d2) / 6);
+      if (acc[i] >= minAcc && score > bs) { bs = score; best = [x, y]; }
+    }
+  }
+  return best || low;
+}
+
+/** Downstream direction (unit vector): follow the drainage path downhill. */
+export function flowDirection(dem, cx, cy, steps = 18) {
+  const { n } = dem;
+  const { recv } = hydrology(dem);
+  let c = cy * n + cx;
+  for (let s = 0; s < steps && recv[c] >= 0; s++) c = recv[c];
+  const x = c % n, y = (c - x) / n;
+  const dx = x - cx, dy = y - cy;
+  return Math.hypot(dx, dy) < 3 ? [0, 1] : unit(dx, dy);
+}
+
+/**
+ * Place a dam near a tapped cell. It runs across the valley (perpendicular to
+ * the stream), ending where the ground rises `reachM` above the valley floor.
+ */
+export function placeDam(dem, tapX, tapY, reachM = 8, maxHalf = 50) {
+  const { n, elev } = dem;
+  const [cx, cy] = snapToValley(dem, Math.round(tapX), Math.round(tapY));
+  const [fx, fy] = flowDirection(dem, cx, cy);
+  const nx = -fx, ny = -fy; // upstream
+  const tx = -ny, ty = nx;
+  const base = elev[cy * n + cx];
+  const reach = (sign) => {
+    let k = 8;
+    for (; k < maxHalf; k++) {
+      const x = Math.round(cx + sign * tx * k), y = Math.round(cy + sign * ty * k);
+      if (x < 1 || y < 1 || x >= n - 1 || y >= n - 1) break;
+      if (elev[y * n + x] > base + reachM) break;
+    }
+    return k;
+  };
+  const ka = reach(1), kb = reach(-1);
+  return {
+    a: { x: cx + tx * ka, y: cy + ty * ka },
+    b: { x: cx - tx * kb, y: cy - ty * kb },
+    n: { x: nx, y: ny },
+  };
+}
+
+/** Move a dam endpoint, keeping the upstream side the same. */
+export function moveEndpoint(dam, which, x, y) {
+  const next = { a: { ...dam.a }, b: { ...dam.b }, n: { ...dam.n } };
+  next[which] = { x, y };
+  const tx = next.b.x - next.a.x, ty = next.b.y - next.a.y;
+  if (Math.hypot(tx, ty) < 2) return dam;
+  const [ux, uy] = unit(-ty, tx);
+  next.n = ux * dam.n.x + uy * dam.n.y >= 0 ? { x: ux, y: uy } : { x: -ux, y: -uy };
+  return next;
+}
+
+/** Slide the whole dam so its centre is at (x,y). */
+export function moveDam(dam, x, y) {
+  const cx = (dam.a.x + dam.b.x) / 2, cy = (dam.a.y + dam.b.y) / 2;
+  const dx = x - cx, dy = y - cy;
+  return {
+    a: { x: dam.a.x + dx, y: dam.a.y + dy },
+    b: { x: dam.b.x + dx, y: dam.b.y + dy },
+    n: { ...dam.n },
+  };
+}
+
+function distToSegment(px, py, a, b) {
+  const vx = b.x - a.x, vy = b.y - a.y;
+  const l2 = vx * vx + vy * vy;
+  let t = l2 ? ((px - a.x) * vx + (py - a.y) * vy) / l2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (a.x + t * vx), py - (a.y + t * vy));
+}
+
+/** Cells (by index) the dam wall occupies. */
+export function damCells(dem, dam) {
+  const { n } = dem;
+  const x0 = Math.max(0, Math.floor(Math.min(dam.a.x, dam.b.x) - 2));
+  const x1 = Math.min(n - 1, Math.ceil(Math.max(dam.a.x, dam.b.x) + 2));
+  const y0 = Math.max(0, Math.floor(Math.min(dam.a.y, dam.b.y) - 2));
+  const y1 = Math.min(n - 1, Math.ceil(Math.max(dam.a.y, dam.b.y) + 2));
+  const cells = [];
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      if (distToSegment(x, y, dam.a, dam.b) <= 0.75) cells.push(y * n + x);
+    }
+  }
+  return cells;
+}
+
+/** Valley floor under the dam: the lowest ground along the wall. */
+export function damBaseElevation(dem, dam) {
+  let m = Infinity;
+  for (const i of damCells(dem, dam)) m = Math.min(m, dem.elev[i]);
+  return m;
+}
+
+/**
+ * Fill the lake upstream of the dam to (base + heightM).
+ * Returns the water mask, stats and a `status` of 'ok' | 'dry' | 'leak' | 'edge'.
+ */
+export function computeLake(dem, dam, heightM) {
+  const { n, elev, cell } = dem;
+  const wall = new Uint8Array(n * n);
+  const wallIdx = damCells(dem, dam);
+  for (const i of wallIdx) wall[i] = 1;
+  const base = damBaseElevation(dem, dam);
+  const level = base + heightM;
+  const cx = (dam.a.x + dam.b.x) / 2, cy = (dam.a.y + dam.b.y) / 2;
+
+  // Seed: lowest non-wall cell within a few cells upstream of the dam centre.
+  let seed = -1, sv = Infinity;
+  for (let dy = -6; dy <= 6; dy++) {
+    for (let dx = -6; dx <= 6; dx++) {
+      const x = Math.round(cx + dam.n.x * 4 + dx), y = Math.round(cy + dam.n.y * 4 + dy);
+      if (x < 0 || y < 0 || x >= n || y >= n) continue;
+      const i = y * n + x;
+      if (!wall[i] && elev[i] < sv && (x - cx) * dam.n.x + (y - cy) * dam.n.y > 1.5) {
+        sv = elev[i]; seed = i;
+      }
+    }
+  }
+
+  const water = new Uint8Array(n * n);
+  let count = 0, leak = false, edge = false, maxDepth = 0, volume = 0;
+  if (seed >= 0 && elev[seed] <= level) {
+    const q = new Int32Array(n * n);
+    let h = 0, t = 0;
+    q[t++] = seed; water[seed] = 1;
+    while (h < t) {
+      const i = q[h++];
+      const x = i % n, y = (i - x) / n;
+      count++;
+      const d = level - elev[i];
+      volume += d * cell * cell;
+      if (d > maxDepth) maxDepth = d;
+      if (x === 0 || y === 0 || x === n - 1 || y === n - 1) edge = true;
+      if ((x - cx) * dam.n.x + (y - cy) * dam.n.y < -1.5) leak = true;
+      for (let k = 0; k < 4; k++) {
+        const nx = x + N8[k][0], ny = y + N8[k][1];
+        if (nx < 0 || ny < 0 || nx >= n || ny >= n) continue;
+        const j = ny * n + nx;
+        if (water[j] || wall[j] || elev[j] > level) continue;
+        water[j] = 1; q[t++] = j;
+      }
+    }
+  }
+
+  // Shoreline: count water/non-water edges, corrected for the stair-step overcount.
+  let edges = 0;
+  if (count) {
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        if (!water[y * n + x]) continue;
+        if (x === 0 || !water[y * n + x - 1]) edges++;
+        if (x === n - 1 || !water[y * n + x + 1]) edges++;
+        if (y === 0 || !water[(y - 1) * n + x]) edges++;
+        if (y === n - 1 || !water[(y + 1) * n + x]) edges++;
+      }
+    }
+  }
+  const acres = (count * cell * cell) / SQM_PER_ACRE;
+  const shorelineMiles = (edges * cell * (Math.PI / 4)) / M_PER_MILE;
+
+  // Embankment: trapezoid cross-section along the wall, crest = level + freeboard.
+  const crest = level + FREEBOARD_M;
+  const lenCells = Math.hypot(dam.b.x - dam.a.x, dam.b.y - dam.a.y);
+  const steps = Math.max(2, Math.ceil(lenCells));
+  let damVolM3 = 0;
+  const stepLen = (lenCells * cell) / steps;
+  for (let s = 0; s <= steps; s++) {
+    const f = s / steps;
+    const x = Math.round(dam.a.x + (dam.b.x - dam.a.x) * f);
+    const y = Math.round(dam.a.y + (dam.b.y - dam.a.y) * f);
+    if (x < 0 || y < 0 || x >= n || y >= n) continue;
+    const hgt = crest - elev[y * n + x];
+    if (hgt > 0) damVolM3 += hgt * (DAM_CREST_WIDTH_M + DAM_SIDE_SLOPE * hgt) * stepLen;
+  }
+  const damYd3 = damVolM3 / M3_PER_YD3;
+  const damCost = damYd3 * COST_PER_YD3_FILL * (1 + SPILLWAY_FRACTION);
+  const landCost = acres * LAND_COST_PER_ACRE;
+  const cost = heightM > 0 ? damCost + landCost + SITE_FIXED_COST : 0;
+
+  const status = count === 0 ? 'dry' : edge ? 'edge' : leak ? 'leak' : 'ok';
+  return {
+    water, status, level, crest, acres, shorelineMiles,
+    maxDepthM: maxDepth, volumeAcreFt: volume / M3_PER_ACRE_FT,
+    damLengthM: lenCells * cell, damHeightM: heightM + FREEBOARD_M,
+    damCost, landCost, cost,
+  };
+}

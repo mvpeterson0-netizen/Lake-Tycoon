@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#16323f" />
+  <title>Lake Tycoon</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <section id="scout" class="screen">
+    <header><h1>Lake Tycoon</h1><span class="sub">Scout a site in Iowa</span></header>
+    <div id="map"></div>
+    <div id="sheet">
+      <p id="sheet-msg">Tap anywhere in Iowa to scout a site. Look for valleys (low, narrow, green).</p>
+      <button id="scout-btn" disabled>Scout this spot</button>
+    </div>
+  </section>
+
+  <section id="site" class="screen hidden">
+    <header>
+      <button id="back" aria-label="Back to map">&larr; Map</button>
+      <span id="site-title" class="sub"></span>
+    </header>
+    <div id="stage">
+      <canvas id="terrain" width="400" height="400"></canvas>
+      <svg id="overlay" viewBox="0 0 400 400"></svg>
+      <div id="loading">Loading terrain&hellip;</div>
+    </div>
+    <div id="panel">
+      <label for="height">Dam height <b id="height-val"></b></label>
+      <input id="height" type="range" min="0" max="60" step="1" value="0" />
+      <div id="warn" class="warn"></div>
+      <dl id="stats"></dl>
+      <p class="hint">Tap the map to move the dam. Drag its round ends to reshape it. Costs are placeholders.</p>
+    </div>
+  </section>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
