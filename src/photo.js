@@ -1,8 +1,10 @@
 // Real aerial photos of the chosen site, stitched into one picture that lines up with the survey grid.
-// Source: The National Map's "USGS Imagery Only" tiles (USDA NAIP and other US government pictures, public domain).
+// Source: The National Map's "USGS Imagery Only" tiles (USDA NAIP and other US government pictures).
+// USGS: "free and in the public domain", https://www.usgs.gov/faqs/what-are-terms-uselicensing-map-services-and-data-national-map
 // The game does not depend on them: when the tiles cannot be reached the drawn ground stays.
 export const PHOTO_TILES = 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}';
 export const PHOTO_CREDIT = 'Photos: USGS';
+export const PHOTO_MIN_ZOOM = 9; // farther out the pictures are brown satellite mosaics; the shaded ground reads better
 export const PHOTO_MAX_ZOOM = 16; // about 1.8 m a pixel in Iowa; the service has no closer tiles
 
 const loadTile = (z, x, y) => new Promise((ok) => {
@@ -13,10 +15,11 @@ const loadTile = (z, x, y) => new Promise((ok) => {
   img.src = PHOTO_TILES.replace('{z}', z).replace('{y}', y).replace('{x}', x);
 });
 
-/** Photo zoom for a survey of this many metres: the closest one whose picture stays under `limit` pixels. */
+/** Photo zoom for a survey of this many metres: the closest one whose picture fits `limit` pixels. */
 export function photoZoom(sizeM, lat, limit) {
   let z = PHOTO_MAX_ZOOM;
-  while (z > 12 && sizeM / ((40075016.686 * Math.cos((lat * Math.PI) / 180)) / (256 * 2 ** z)) > limit) z--;
+  const width = (zoom) => sizeM / ((40075016.686 * Math.cos((lat * Math.PI) / 180)) / (256 * 2 ** zoom));
+  while (z > 12 && width(z) > limit * 1.15) z--; // a slight squeeze is better than a whole zoom level less detail
   return z;
 }
 

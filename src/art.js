@@ -189,7 +189,7 @@ function lawnPattern(ctx) {
     const g = lawnTile.getContext('2d'), img = g.createImageData(64, 64), r = rng(5);
     for (let i = 0; i < 4096; i++) {
       const k = 0.86 + r() * 0.28;
-      img.data.set([104 * k, 118 * k, 68 * k, 255], i * 4);
+      img.data.set([116 * k, 138 * k, 82 * k, 255], i * 4);
     }
     g.putImageData(img, 0, 0);
   }

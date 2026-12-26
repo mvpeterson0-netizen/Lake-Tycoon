@@ -596,8 +596,8 @@ export function drawPlat(ctx, toScreen, s, px = 1, lines = false) {
       if (lotsPhase) { polyPath(ctx, toScreen, l.poly); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 0.7; ctx.stroke(); }
       continue;
     }
-    if (l.home) drawLawn(ctx, toScreen, l, s, l.home.occupied ? 0.9 : 0.55);
-    else if (l.sold) drawLawn(ctx, toScreen, l, s, 0.5);
+    if (l.home) drawLawn(ctx, toScreen, l, s, l.home.occupied ? 0.8 : 0.5);
+    else if (l.sold) drawLawn(ctx, toScreen, l, s, 0.4);
     polyPath(ctx, toScreen, l.poly);
     if (!l.sold) { ctx.fillStyle = KIND_TINT[l.kind] || 'rgba(255,255,255,0.1)'; ctx.fill(); }
     ctx.strokeStyle = l.home ? 'rgba(235,235,215,0.3)' : l.sold ? 'rgba(165,240,174,0.8)' : KIND_LINE[l.kind] || 'rgba(255,255,255,0.75)';

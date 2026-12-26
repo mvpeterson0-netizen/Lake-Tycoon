@@ -29,7 +29,7 @@ function strokePath(ctx, xs, ys, v) {
   for (let i = 1; i < xs.length; i++) ctx.lineTo((xs[i] - v.mx0) * v.s, (ys[i] - v.my0) * v.s);
 }
 
-export function drawOverlays(ctx, v, { site = false } = {}) {
+export function drawOverlays(ctx, v, { site = false, photo = false } = {}) {
   const pxPerM = v.s / (40075016.686 * Math.cos((42 * Math.PI) / 180));
   if (!data.ready) return;
   const z = zoomOf(v.s);
@@ -47,7 +47,7 @@ export function drawOverlays(ctx, v, { site = false } = {}) {
       ctx.beginPath();
       strokePath(ctx, r.xs, r.ys, v);
       ctx.closePath();
-      ctx.fillStyle = site ? '#1b2a33' : '#24404f'; ctx.fill();
+      if (!photo) { ctx.fillStyle = site ? '#1b2a33' : '#24404f'; ctx.fill(); }
       ctx.strokeStyle = 'rgba(190,200,170,0.45)';
       ctx.lineWidth = 0.8;
       ctx.stroke();
@@ -61,14 +61,15 @@ export function drawOverlays(ctx, v, { site = false } = {}) {
   // fewer road classes at state scale so the map stays readable
   const maxClass = z < 8.5 ? 1 : z < 9.5 ? 2 : 3;
   const grow = Math.max(0.7, Math.min(1.7, 0.4 + (z - 7) * 0.25));
-  for (const pass of [0, 1]) {
+  ctx.globalAlpha = photo ? 0.4 : 1; // the photo already shows these roads: only a light tint marks them
+  for (const pass of photo ? [1] : [0, 1]) {
     for (const set of sets) {
       for (const l of data.query(set, vx0, vy0, vx1, vy1)) {
         if (l.cls > maxClass && l.cls < 4) continue;
         const st = ROAD_STYLE[l.cls];
         ctx.beginPath();
         strokePath(ctx, l.xs, l.ys, v);
-        if (pass === 0 && window.__PROBE && !window.__PROBE.done) {
+        if (pass === (photo ? 1 : 0) && window.__PROBE && !window.__PROBE.done) {
           // test hook: where (in device pixels) does the first vertex of the first road land?
           const p = ctx.getTransform().transformPoint(new DOMPoint((l.xs[0] - v.mx0) * v.s, (l.ys[0] - v.my0) * v.s));
           window.__PROBE.done = true;
@@ -81,6 +82,8 @@ export function drawOverlays(ctx, v, { site = false } = {}) {
       }
     }
   }
+
+  ctx.globalAlpha = 1;
 
   // labels (greedy, biggest first, no overlaps)
   const placed = [];

@@ -15,7 +15,7 @@ uniform vec2 uCentre;    // cell under the canvas middle, measured from the surv
 uniform float uScale;    // device px per cell
 uniform float uN;        // survey width in cells
 uniform float uRelief;   // strength of the hill shading
-uniform float uPhoto;    // 0 = drawn ground, 1 = aerial photo
+uniform float uPhoto;    // 0 = drawn ground, 1 = aerial photo, between = fading in
 uniform sampler2D uLand; // R,G = slope east and south, B = woods, A = height
 uniform sampler2D uLake; // R = water, G = depth, B = spill, A = 1
 uniform sampler2D uNoise;
@@ -79,12 +79,13 @@ void main() {
   float n1 = fbm(q), n2 = fbm(q * 4.1 + 11.0), n3 = nz(q * 2.7 + 5.0).g, n4 = nz(q * 7.3).r;
   float light = -dot(land.rg - 0.5, vec2(0.66, 0.75)) * 2.0;
 
-  vec3 col;
-  if (uPhoto > 0.5) {
-    col = texture2D(uPic, c / uN).rgb;
+  vec3 col, pic;
+  if (uPhoto > 0.0) {
+    pic = texture2D(uPic, c / uN).rgb;
     // the photo is about 2 m a pixel: a little grain keeps it from looking smeared up close
-    col *= 1.0 + (n4 - 0.5) * 0.16 * lod(7.3 * 0.5) + (n3 - 0.5) * 0.08 * lod(2.7);
-  } else {
+    pic *= 1.0 + (n4 - 0.5) * 0.16 * lod(7.3 * 0.5) + (n3 - 0.5) * 0.08 * lod(2.7);
+  }
+  if (uPhoto < 1.0) {
     vec3 crop = field(q);
     vec3 pasture = mix(vec3(0.335, 0.375, 0.215), vec3(0.455, 0.445, 0.285), smoothstep(0.35, 0.7, n1));
     float slope = length(land.rg - 0.5) * 2.0;
@@ -102,6 +103,7 @@ void main() {
       col = mix(col, tree, wood);
     }
   }
+  col = uPhoto >= 1.0 ? pic : uPhoto > 0.0 ? mix(col, pic, uPhoto) : col;
   col *= clamp(1.0 + light * uRelief, 0.45, 1.6);
 
   // the lake: dark, a little green where shallow, with a narrow wet edge
@@ -253,7 +255,8 @@ export function createGround(canvas, onRestore) {
     /** `pic`: a canvas covering the whole survey square, or null for the drawn ground. */
     setPhoto(pic) { kept.pic = pic; photoOn = !!pic; if (pic) setTex(3, tex[3], 0, 0, pic); },
     get photo() { return photoOn; },
-    draw(view, box, n, relief) {
+    /** `mix`: how far the photo has faded in, 0 to 1. */
+    draw(view, box, n, relief, mix = 1) {
       if (gl.isContextLost()) return;
       // three device pixels per CSS pixel is more than this picture needs; two keeps older phones smooth
       const px = Math.min(box.px, 2), W = Math.round(box.w * px), H = Math.round(box.h * px);
@@ -264,7 +267,7 @@ export function createGround(canvas, onRestore) {
       gl.uniform1f(u.uScale, view.s * px);
       gl.uniform1f(u.uN, n);
       gl.uniform1f(u.uRelief, relief);
-      gl.uniform1f(u.uPhoto, photoOn ? 1 : 0);
+      gl.uniform1f(u.uPhoto, photoOn ? mix : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
   };

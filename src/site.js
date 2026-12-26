@@ -96,13 +96,26 @@ function drawBase() {
   terr.width = terr.height = n;
 }
 
-/** Swap the drawn ground for a real aerial photo once it has loaded, if it can be had. */
+/** Swap the drawn ground for a real aerial photo, if it can be had. A photo that is quick to load is there from the
+ *  first look; a slow one fades in over the drawn ground. */
+const pictures = new WeakMap(); // survey -> promise of its photo
+const PHOTO_PATIENCE_MS = 3500;
+function photoFor(d) {
+  if (!ground) return Promise.resolve(null);
+  if (!pictures.has(d)) pictures.set(d, sitePhoto(d, ground.maxTexture).catch(() => null));
+  return pictures.get(d);
+}
+const waitForPhoto = (d) => Promise.race([photoFor(d), new Promise((ok) => setTimeout(ok, PHOTO_PATIENCE_MS))]);
+let photoFrom = 0; // when the photo started to fade in
 async function loadPhoto(d) {
-  const pic = await sitePhoto(d, ground.maxTexture).catch(() => null);
-  if (!pic || dem !== d) return; // the player has moved on
+  const asked = performance.now(), pic = await photoFor(d);
+  if (!pic || dem !== d) return; // out of reach, or the player has moved on
   ground.setPhoto(pic);
   $('credit').textContent = PHOTO_CREDIT;
-  draw();
+  const now = performance.now();
+  photoFrom = now - asked < 60 ? -1e9 : now;
+  const fade = () => { draw(); if (dem === d && performance.now() - photoFrom < 500) requestAnimationFrame(fade); };
+  fade();
 }
 
 function paintTerrain() {
@@ -188,7 +201,7 @@ function draw() {
   ctx.setTransform(px, 0, 0, px, 0, 0);
   ctx.clearRect(0, 0, w, h);
   const [ox, oy] = toScreen(0, 0);
-  if (ground) ground.draw(view, box, dem.n, relief ? 2.4 : ground.photo ? 0.7 : 1.15);
+  if (ground) ground.draw(view, box, dem.n, relief ? 2.4 : ground.photo ? 0.7 : 1.15, Math.min(1, (performance.now() - photoFrom) / 500));
   else ctx.drawImage(terr, ox, oy, dem.n * view.s, dem.n * view.s);
   // edge of the surveyed area
   ctx.setLineDash([6, 5]);
@@ -205,7 +218,7 @@ function draw() {
     mx0: dem.mercX0 + cx0 * mercPerCell,
     my0: dem.mercY0 + cy0 * mercPerCell,
     s: view.s / mercPerCell, w, h, px,
-  }, { site: true });
+  }, { site: true, photo: !!ground?.photo });
   ctx.setTransform(px, 0, 0, px, 0, 0);
 
   if (dam) drawDam(ctx, toScreen, dam, view.s, false);
@@ -354,6 +367,7 @@ async function grow() {
     attachGeo(bigger);
     applyLakeMask(bigger);
     prepRoads(bigger);
+    await waitForPhoto(bigger);
     const off = (bigger.n - dem.n) / 2;
     if (dam) dam = { a: { x: dam.a.x + off, y: dam.a.y + off }, b: { x: dam.b.x + off, y: dam.b.y + off }, n: dam.n, auto: dam.auto };
     view.x += off;
@@ -794,6 +808,7 @@ export async function openSite(lat, lon) {
     attachGeo(d);
     applyLakeMask(d);
     prepRoads(d);
+    await waitForPhoto(d);
     dem = d;
     $('site-title').textContent = nearestTown(lat, lon);
   } catch (e) {

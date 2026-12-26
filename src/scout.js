@@ -4,7 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import iowa from './iowa-outline.json'; // [lon, lat] ring, coarse outline
 import { loadData } from './data.js';
 import { drawOverlays } from './overlay.js';
-import { PHOTO_TILES, PHOTO_CREDIT, PHOTO_MAX_ZOOM } from './photo.js';
+import { PHOTO_TILES, PHOTO_CREDIT, PHOTO_MIN_ZOOM, PHOTO_MAX_ZOOM } from './photo.js';
 
 export const IOWA_BOUNDS = L.latLngBounds([40.37, -96.65], [43.51, -90.13]);
 
@@ -137,7 +137,8 @@ export function createScoutMap(el, { onPick, onInvalid }) {
   }).addTo(map);
 
   // Aerial photos over the shaded ground. Tiles that do not load simply leave the ground showing.
-  const photos = L.tileLayer(PHOTO_TILES, { attribution: PHOTO_CREDIT, maxNativeZoom: PHOTO_MAX_ZOOM, maxZoom: 14 });
+  const photos = L.tileLayer(PHOTO_TILES, { attribution: PHOTO_CREDIT, minZoom: PHOTO_MIN_ZOOM, maxNativeZoom: PHOTO_MAX_ZOOM, maxZoom: 14, opacity: 0.85 });
+  photos.on('tileload', (e) => { e.tile.style.width = e.tile.style.height = '256.6px'; }); // hides hairlines between tiles at part zoom steps
   let photosOn = false;
   const showPhotos = (on, button) => {
     photosOn = on;
@@ -191,6 +192,9 @@ export function createScoutMap(el, { onPick, onInvalid }) {
       L.DomEvent.disableClickPropagation(b);
       L.DomEvent.on(b, 'click', () => showPhotos(!photosOn, b));
       showPhotos(true, b);
+      const useful = () => { b.style.visibility = map.getZoom() >= PHOTO_MIN_ZOOM ? '' : 'hidden'; };
+      map.on('zoomend', useful);
+      useful();
       return b;
     },
   });
