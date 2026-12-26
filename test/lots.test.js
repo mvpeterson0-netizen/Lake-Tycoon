@@ -165,3 +165,38 @@ test('shortestPath goes around water and returns null when walled off', () => {
   const cost2 = makeCost(o, new Int32Array(100 * 100).fill(-1));
   assert.equal(shortestPath(cost2, 100, 20, 50, 80, 50, 60), null);
 });
+
+import { doublesBack, maxTurn, routeThrough } from '../src/network.js';
+test('doublesBack flags a dead-end spur and a hairpin, not a curve', () => {
+  const spur = [];
+  for (let x = 10; x <= 60; x++) spur.push([x, 50]);
+  for (let y = 49; y >= 30; y--) spur.push([60, y]);
+  for (let y = 31; y <= 50; y++) spur.push([61, y]);
+  for (let x = 62; x <= 110; x++) spur.push([x, 50]);
+  assert.ok(doublesBack(spur) > 0.1, 'spur should be flagged');
+  const curve = [];
+  for (let i = 0; i <= 120; i++) curve.push([10 + i, 50 + 12 * Math.sin(i / 20)]);
+  assert.equal(doublesBack(curve), 0);
+});
+test('a bend off the route pulls the road through it without retracing', () => {
+  const n = 160;
+  const mul = new Float64Array(n * n).fill(1);
+  for (let x = 0; x < n; x++) for (let d = -1; d <= 1; d++) mul[(80 + d) * n + x] = 0.25; // a cheap corridor along y = 80
+  const cost = { mulOf: (c) => mul[c] };
+  // a bend far off the route would need a spur or a loop: refused, never drawn
+  const far = routeThrough(cost, n, [[20, 80], [80, 55], [140, 80]], 60);
+  assert.ok(!far.all, 'far bend must be refused');
+  assert.match(far.why, /loop back/);
+  // a gentle bend near the route is accepted and passes through the point
+  const ok = routeThrough(cost, n, [[20, 80], [80, 74], [140, 80]], 60);
+  assert.ok(ok.all, ok.why);
+  assert.ok(ok.all.some(([x, y]) => Math.hypot(x - 80, y - 74) < 1.5));
+});
+test('maxTurn tells a loop from a gentle curve', () => {
+  const curve = [];
+  for (let i = 0; i <= 150; i++) curve.push([10 + i, 50 + 12 * Math.sin(i / 25)]);
+  assert.ok(maxTurn(curve) < 60);
+  const loop = [];
+  for (let i = 0; i <= 150; i++) { const t = i / 12; loop.push([10 + i * 0.5 + 8 * Math.cos(t), 50 + 8 * Math.sin(t)]); }
+  assert.ok(maxTurn(loop) > 200);
+});

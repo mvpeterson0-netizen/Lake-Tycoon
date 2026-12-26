@@ -118,6 +118,71 @@ export function shortestPath(cost, n, ax, ay, bx, by, pad = 40) {
   return out.reverse();
 }
 
+/**
+ * How much of a path runs back alongside an earlier part of itself (a dead-end spur or a hairpin).
+ * Returns the fraction of points that sit within `near` cells of a point at least `gap` points further along.
+ */
+export function doublesBack(pts, near = 3, gap = 12) {
+  if (pts.length < gap * 2) return 0;
+  const key = (x, y) => Math.floor(x / near) * 100003 + Math.floor(y / near);
+  const grid = new Map();
+  pts.forEach((p, i) => { const k = key(p[0], p[1]); (grid.get(k) || grid.set(k, []).get(k)).push(i); });
+  let hits = 0;
+  pts.forEach((p, i) => {
+    const cx = Math.floor(p[0] / near), cy = Math.floor(p[1] / near);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      for (const j of grid.get((cx + a) * 100003 + cy + b) || []) {
+        if (Math.abs(j - i) >= gap && Math.hypot(pts[j][0] - p[0], pts[j][1] - p[1]) < near) { hits++; return; }
+      }
+    }
+  });
+  return hits / pts.length;
+}
+
+/** The most the path turns (net, in degrees) within any stretch of `span` points. A loop or hairpin turns 180 or more. */
+export function maxTurn(pts, span = 40, step = 5) {
+  const hd = [];
+  for (let i = 0; i + step < pts.length; i += 2) hd.push(Math.atan2(pts[i + step][1] - pts[i][1], pts[i + step][0] - pts[i][0]));
+  let unwrapped = [hd[0] || 0];
+  for (let i = 1; i < hd.length; i++) {
+    let d = hd[i] - hd[i - 1];
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    unwrapped.push(unwrapped[i - 1] + d);
+  }
+  const w = Math.max(2, Math.round(span / 2));
+  let best = 0;
+  for (let i = w; i < unwrapped.length; i++) best = Math.max(best, Math.abs(unwrapped[i] - unwrapped[i - w]));
+  return (best * 180) / Math.PI;
+}
+
+/**
+ * Route through control points in order (join, the player's bends, the end).
+ * Later legs avoid what earlier legs used, so a bend pulls the road through the point instead of
+ * running to it and back. Returns { all, idx } or { why } when it can't be done sensibly.
+ */
+export function routeThrough(cost, n, ctrl, pad = 45) {
+  let all = [];
+  const idx = [0];
+  const used = new Set();
+  const base = cost.mulOf;
+  for (let i = 1; i < ctrl.length; i++) {
+    const a = ctrl[i - 1], b = ctrl[i];
+    const leg = shortestPath({ ...cost, mulOf: (c) => base(c) * (used.has(c) ? 12 : 1) }, n, a[0], a[1], b[0], b[1], pad);
+    if (!leg) return { why: 'No way through from there.' };
+    all = all.concat(i === 1 ? leg : leg.slice(1));
+    idx.push(all.length - 1);
+    for (const [x, y] of leg) {
+      if (Math.hypot(x - b[0], y - b[1]) < 3) continue; // the bend point itself stays open
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) used.add((y + dy) * n + x + dx);
+    }
+  }
+  if (ctrl.length > 2 && (doublesBack(all) > 0.06 || maxTurn(smoothPath(all, 3)) > 150)) {
+    return { why: 'That bend would make the road loop back on itself. Try a spot closer to the route.' };
+  }
+  return { all, idx };
+}
+
 /** Moving-average smoothing that keeps both ends where they are. */
 export function smoothPath(pts, passes = 3) {
   let cur = pts;

@@ -7,7 +7,7 @@ import {
   LOT_PRESETS, LOT_MIN_FT, LOT_MAX_FT, lotDepthFt, PREMIUM_PENINSULA, PREMIUM_VIEW, M_PER_FT, LEAVE_OUT_COST_RATIO,
 } from './constants.js';
 import { shoreLoops, layoutLots, floodedRoads } from './lots.js';
-import { routeNetwork, shortestPath, smoothPath } from './network.js';
+import { routeNetwork, routeThrough, shortestPath, smoothPath } from './network.js';
 import { hydrology } from './flood.js';
 import { roadCost, platTotals as totals, purchase } from './economy.js';
 
@@ -376,20 +376,16 @@ function measure(link) {
 const snapshot = (l) => ({ pts: l.pts.map((p) => [...p]), parent: l.parent ? { ...l.parent } : null, via: l.via.map((p) => [...p]), ctrlIdx: [...l.ctrlIdx] });
 
 /** Re-route a link through the join point, the player's via points and its end. Returns false if a leg has no way through. */
+let rerouteWhy = '';
 function reroute(link) {
   const { dem } = game, { n } = dem;
   const start = link.pts[0], end = link.pts[link.pts.length - 1];
-  const ctrl = [link.join || start, ...link.via, end];
-  let all = [], idx = [0];
-  for (let i = 1; i < ctrl.length; i++) {
-    const a = ctrl[i - 1], b = ctrl[i];
-    const leg = shortestPath(game.net.cost, n, a[0], a[1], b[0], b[1], 45);
-    if (!leg) return false;
-    all = all.concat(i === 1 ? leg : leg.slice(1));
-    idx.push(all.length - 1);
-  }
+  const r = routeThrough(game.net.cost, n, [link.join || start, ...link.via, end], 45);
+  if (!r.all) { rerouteWhy = r.why; return false; }
+  const { all, idx } = r;
   const pts = smoothPath(all, 3);
-  pts[0] = [ctrl[0][0], ctrl[0][1]];
+  const s0 = link.join || start;
+  pts[0] = [s0[0], s0[1]];
   pts[pts.length - 1] = [end[0], end[1]];
   link.pts = pts;
   link.ctrlIdx = idx;
@@ -424,14 +420,14 @@ export function dragHandle(link, h, x, y) {
     link.parent = j.parent;
     link.join = [j.x, j.y];
     link.pts[0] = [j.x, j.y];
-    if (!reroute(link)) { restore(); return { ok: false, why: 'No way through from there.' }; }
+    if (!reroute(link)) { restore(); return { ok: false, why: rerouteWhy }; }
     computeActive();
     return { ok: true };
   }
   if (!isOpenCell(x, y)) return { ok: false, why: 'Water, a lake or lots in the way.' };
   if (h.kind === 'ghost') { link.via.splice(h.i, 0, [x, y]); h.kind = 'via'; }
   else link.via[h.i] = [x, y];
-  if (!reroute(link)) { restore(); return { ok: false, why: 'No way through from there.' }; }
+  if (!reroute(link)) { restore(); return { ok: false, why: rerouteWhy }; }
   return { ok: true };
 }
 export function removeVia(link, i) {
