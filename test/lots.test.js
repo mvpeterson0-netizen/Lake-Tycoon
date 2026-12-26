@@ -133,3 +133,35 @@ test('economy: purchase and totals are plain functions', () => {
   assert.equal(t.roadFt, 150);
   assert.equal(t.potential, 500);
 });
+
+import { quadsOverlap, shrink, segsCross } from '../src/lots.js';
+test('no lots overlap and no road pieces cross, even on a crescent lake with tight bends', () => {
+  const n = 240, water = new Uint8Array(n * n), elev = new Float32Array(n * n).fill(100);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    if (Math.hypot(x - 120, y - 120) < 70 && Math.hypot(x - 150, y - 110) > 45) water[y * n + x] = 1;
+  }
+  for (const ft of [60, 150, 300]) {
+    const { lots, segs } = layoutLots({ n, cell: 10, elev, water, level: 99, loops: shoreLoops(water, n), frontageFt: ft, blocked: (i) => water[i] === 1 });
+    assert.ok(lots.length > 5);
+    for (let i = 0; i < lots.length; i++) for (let j = i + 1; j < lots.length; j++) {
+      assert.ok(!quadsOverlap(shrink(lots[i].poly, 0.9), shrink(lots[j].poly, 0.9)), `lots ${i},${j} overlap at ${ft} ft`);
+    }
+    const edges = segs.flatMap((s) => s.pts.slice(1).map((p, i) => [s.pts[i], p]));
+    for (let i = 0; i < edges.length; i++) for (let j = i + 1; j < edges.length; j++) {
+      assert.ok(!segsCross(edges[i][0], edges[i][1], edges[j][0], edges[j][1]), `road edges ${i},${j} cross at ${ft} ft`);
+    }
+  }
+});
+
+import { makeCost, shortestPath } from '../src/network.js';
+test('shortestPath goes around water and returns null when walled off', () => {
+  const o = plain(100);
+  for (let y = 20; y < 80; y++) for (let x = 45; x < 55; x++) o.water[y * 100 + x] = 1;
+  const cost = makeCost(o, new Int32Array(100 * 100).fill(-1));
+  const p = shortestPath(cost, 100, 20, 50, 80, 50, 60);
+  assert.ok(p && p.length > 60);
+  for (const [x, y] of p) assert.ok(!o.water[y * 100 + x]);
+  for (let y = 0; y < 100; y++) for (let x = 45; x < 55; x++) o.water[y * 100 + x] = 1;
+  const cost2 = makeCost(o, new Int32Array(100 * 100).fill(-1));
+  assert.equal(shortestPath(cost2, 100, 20, 50, 80, 50, 60), null);
+});

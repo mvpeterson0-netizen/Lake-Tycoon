@@ -4,10 +4,10 @@
 import { buildDem, SITE_SIZE_M, SITE_STEP_M, SITE_MAX_M } from './terrain.js';
 import { placeDam, moveEndpoint, computeLake, damCells, damBaseElevation } from './flood.js';
 import { M_PER_FT, MAX_DAM_HEIGHT_FT, M_PER_MILE, FREEBOARD_M } from './constants.js';
-import { loadData, data } from './data.js';
+import { loadData, data, loadLocalRoads } from './data.js';
 import { drawOverlays } from './overlay.js';
 import {
-  missingFor,
+  missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
   game, prepRoads, checkFlood, layoutPlat, buy, buildTo, sellLot, sellAllReady, pick, toggleItem, drawPlat, readyCount,
   budgetDam, budgetLots, lotStats, sellStats, pickCard, presetChips, frontageLabel, usd, money, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
@@ -18,6 +18,12 @@ const fmt = (v, d = 0) =>
   v.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
 const paint = () => new Promise((ok) => requestAnimationFrame(() => setTimeout(ok, 0)));
 const EARTH_C = 40075016.686;
+/** County/local road tiles for the surveyed square plus 3 km around it. Failure is not fatal (the game still works). */
+function loadLocalFor(lat, lon, sizeM) {
+  const half = sizeM / 2 + 3000;
+  const dLat = half / 111320, dLon = half / (111320 * Math.cos((lat * Math.PI) / 180));
+  return loadLocalRoads(lon - dLon, lat - dLat, lon + dLon, lat + dLat).catch(() => null);
+}
 
 const stage = $('stage');
 const canvas = $('view');
@@ -335,6 +341,7 @@ async function grow() {
   setBusy('Surveying more land…');
   await paint();
   try {
+    await loadLocalFor(dem.lat, dem.lon, Math.min(SITE_MAX_M, dem.size + SITE_STEP_M));
     const bigger = await buildDem(dem.lat, dem.lon, Math.min(SITE_MAX_M, dem.size + SITE_STEP_M), (f) => {
       $('loading').textContent = `Surveying more land… ${Math.round(f * 100)}%`;
     });
@@ -390,6 +397,16 @@ canvas.addEventListener('pointerdown', (ev) => {
     return;
   }
   gesture = { kind: 'pan', moved: false };
+  if (game.phase === 'lots' && game.sel?.type === 'link') {
+    const link = game.links[game.sel.id];
+    let bestH = null, bd = 26;
+    for (const h of linkHandles(link)) {
+      const [hx, hy] = toScreen(h.pt[0], h.pt[1]);
+      const d = Math.hypot(hx - sx, hy - sy) - (h.kind === 'ghost' ? 4 : 0); // real handles win over ghosts
+      if (d < bd) { bd = d; bestH = h; }
+    }
+    if (bestH) { gesture = { kind: 'lhandle', h: { ...bestH }, link, moved: false }; game.editWhy = ''; return; }
+  }
   for (const end of dam && game.phase === 'dam' ? ['a', 'b'] : []) {
     const [hx, hy] = toScreen(dam[end].x, dam[end].y);
     if (Math.hypot(hx - sx, hy - sy) < 24) gesture = { kind: 'handle', end };
@@ -411,6 +428,13 @@ canvas.addEventListener('pointermove', (ev) => {
     view.y -= (my - gesture.my) / view.s;
     zoomAt(mx, my, d / gesture.d);
     Object.assign(gesture, { d, mx, my });
+  } else if (gesture.kind === 'lhandle') {
+    if (Math.hypot(sx - p.x0, sy - p.y0) > 6) gesture.moved = true;
+    if (!gesture.moved) return;
+    const [cx, cy] = toCell(sx, sy);
+    const r = dragHandle(gesture.link, gesture.h, cx, cy);
+    game.editWhy = r.ok ? '' : r.why;
+    panelSoon();
   } else if (gesture.kind === 'handle') {
     const [cx, cy] = toCell(sx, sy);
     const c = (v) => Math.max(1, Math.min(dem.n - 2, v));
@@ -440,6 +464,12 @@ function endPointer(ev) {
   }
   gesture = null;
   if (ev.type === 'pointercancel') return;
+  if (g.kind === 'lhandle') {
+    if (!g.moved && g.h.kind === 'via') removeVia(g.link, g.h.i); // a tap on a bend point removes it
+    game.editWhy = '';
+    refreshPanel();
+    return;
+  }
   if (g.kind === 'pan' && !g.moved && game.phase !== 'dam') {
     const [cx, cy] = toCell(p.sx, p.sy);
     game.sel = pick(cx, cy, Math.max(0.9, 14 / view.s)); // about 14 px touch tolerance
@@ -513,6 +543,12 @@ function platAgain() {
   layoutPlat(dem, lake, wallMask);
   refreshPanel();
 }
+let panelQueued = false;
+function panelSoon() {
+  if (panelQueued) return;
+  panelQueued = true;
+  requestAnimationFrame(() => { panelQueued = false; refreshPanel(); });
+}
 function showPick(hintId) {
   const card = game.sel ? pickCard() : '';
   $('pick').innerHTML = card;
@@ -575,6 +611,7 @@ function pickAction(ev) {
   const sel = game.sel;
   const act = b.dataset.act;
   if (act === 'toggle') toggleItem(sel);
+  if (act === 'reset') restoreSuggested(game.links[sel.id]);
   if (act === 'build') buildTo(sel);
   if (act === 'sell') sellLot(sel.id);
   refreshPanel();
@@ -583,7 +620,7 @@ $('pick').addEventListener('click', pickAction);
 $('pick').addEventListener('pointerdown', (ev) => ev.stopPropagation());
 $('sell-all').addEventListener('click', () => { sellAllReady(); refreshPanel(); });
 window.__game = game; // tests and debugging
-window.__plan = { missingFor, buildTo, sellAllReady, refresh: () => refreshPanel() };
+window.__plan = { dragHandle, linkHandles, missingFor, buildTo, sellAllReady, refresh: () => refreshPanel() };
 
 // ---------- entry ----------
 export async function openSite(lat, lon) {
@@ -605,7 +642,7 @@ export async function openSite(lat, lon) {
       buildDem(lat, lon, SITE_SIZE_M, (f) => {
         $('loading').textContent = `Loading terrain… ${Math.round(f * 100)}%`;
       }),
-      loadData().catch(() => null), // roads/towns are a nicety; the game works without them
+      loadData().then(() => loadLocalFor(lat, lon, SITE_SIZE_M)).catch(() => null), // roads/towns are a nicety; the game works without them
     ]);
     attachGeo(d);
     applyLakeMask(d);

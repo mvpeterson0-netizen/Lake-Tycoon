@@ -8,6 +8,8 @@ const ROAD_STYLE = [
   { w: 1.9, c: '#ffeaad' }, // trunk
   { w: 1.6, c: '#ffffff' }, // primary
   { w: 1.0, c: '#f1f1f1' }, // secondary
+  { w: 0.9, c: '#dcdcdc' }, // county / local
+  { w: 0.6, c: '#c9c9c9' }, // residential street
 ];
 
 /** "Zoom equivalent" of a view, used to decide what detail to show. */
@@ -52,13 +54,14 @@ export function drawOverlays(ctx, v, { lakeFill = 'rgba(70,160,230,0.85)' } = {}
   // roads: casing first, then fill, minor roads only when zoomed in
   const sets = [data.major];
   if (z >= 10) sets.push(data.minor);
+  if (z >= 12 && data.local.lines.length) sets.push(data.local);
   // fewer road classes at state scale so the map stays readable
   const maxClass = z < 8.5 ? 1 : z < 9.5 ? 2 : 3;
   const grow = Math.max(0.7, Math.min(1.7, 0.4 + (z - 7) * 0.25));
   for (const pass of [0, 1]) {
     for (const set of sets) {
       for (const l of data.query(set, vx0, vy0, vx1, vy1)) {
-        if (l.cls > maxClass) continue;
+        if (l.cls > maxClass && l.cls < 4) continue;
         const st = ROAD_STYLE[l.cls];
         ctx.beginPath();
         strokePath(ctx, l.xs, l.ys, v);

@@ -40,6 +40,99 @@ class Heap {
   }
 }
 
+/** Cost of building a road across each cell, as a multiplier on distance (Infinity = cannot build). Cached lazily. */
+export function makeCost(o, pieceAt) {
+  const { n, cell, elev, acc, level, water, noBuild, lotMask, existing } = o;
+  const N = n * n;
+  const mulCache = new Float32Array(N).fill(-1);
+  const mulOf = (i) => {
+    let m = mulCache[i];
+    if (m >= 0) return m;
+    const x = i % n, y = (i - x) / n;
+    if (water[i] || noBuild[i]) return (mulCache[i] = Infinity);
+    if (existing[i]) return (mulCache[i] = 0.25);
+    if (pieceAt[i] >= 0) return (mulCache[i] = 0.3);
+    const dzdx = (elev[i + 1] - elev[i - 1]) / (2 * cell), dzdy = (elev[i + n] - elev[i - n]) / (2 * cell);
+    const s = Math.hypot(dzdx, dzdy);
+    m = 1 + (s / 0.05) ** 2;
+    if (s > 0.15) m *= 40;
+    // depressions: lower than the ground around it (7 x 7 average)
+    let sum = 0, cnt = 0;
+    for (let dy = -3; dy <= 3; dy += 2) {
+      for (let dx = -3; dx <= 3; dx += 2) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= n || yy >= n) continue;
+        sum += elev[yy * n + xx]; cnt++;
+      }
+    }
+    const dep = sum / cnt - elev[i];
+    if (dep > 1) m *= 1 + Math.min(5, dep * 0.8);
+    if (acc[i] >= 100) m *= 4;
+    else if (acc[i] >= 25) m *= 1.5;
+    if (elev[i] < level + 1.0) m *= 3; // floodplain, the lake edge in a wet year
+    for (const [dx, dy] of [[3, 0], [-3, 0], [0, 3], [0, -3], [2, 2], [-2, 2], [2, -2], [-2, -2]]) {
+      const xx = x + dx, yy = y + dy;
+      if (xx >= 0 && yy >= 0 && xx < n && yy < n && water[yy * n + xx]) { m *= 2.5; break; }
+    }
+    if (lotMask[i]) m *= 12;
+    return (mulCache[i] = m);
+  };
+  return { mulOf };
+}
+
+/** Least-cost path between two cells (a window around them is searched). Returns [[x,y],...] cell centres, or null. */
+export function shortestPath(cost, n, ax, ay, bx, by, pad = 40) {
+  const { mulOf } = cost;
+  ax = Math.round(ax); ay = Math.round(ay); bx = Math.round(bx); by = Math.round(by);
+  const x0 = Math.max(1, Math.min(ax, bx) - pad), x1 = Math.min(n - 2, Math.max(ax, bx) + pad);
+  const y0 = Math.max(1, Math.min(ay, by) - pad), y1 = Math.min(n - 2, Math.max(ay, by) + pad);
+  const W = x1 - x0 + 1, H = y1 - y0 + 1;
+  const dist = new Float64Array(W * H).fill(Infinity);
+  const prev = new Int32Array(W * H).fill(-1);
+  const at = (x, y) => (y - y0) * W + (x - x0);
+  const heap = new Heap(1024);
+  const start = at(ax, ay), goal = at(bx, by);
+  if (ax < x0 || ax > x1 || ay < y0 || ay > y1 || bx < x0 || bx > x1 || by < y0 || by > y1) return null;
+  dist[start] = 0; heap.push(0, start);
+  const D8 = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]];
+  while (heap.n) {
+    const c = heap.pop(), d = heap.popped;
+    if (d > dist[c]) continue;
+    if (c === goal) break;
+    const x = (c % W) + x0, y = ((c / W) | 0) + y0;
+    const mi = mulOf(y * n + x);
+    for (const [dx, dy, w] of D8) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < x0 || xx > x1 || yy < y0 || yy > y1) continue;
+      const mj = mulOf(yy * n + xx);
+      if (!Number.isFinite(mj)) continue;
+      if (dx && dy && (!Number.isFinite(mulOf(y * n + xx)) || !Number.isFinite(mulOf(yy * n + x)))) continue;
+      const nd = d + w * 0.5 * ((Number.isFinite(mi) ? mi : mj) + mj);
+      const j = at(xx, yy);
+      if (nd < dist[j]) { dist[j] = nd; prev[j] = c; heap.push(nd, j); }
+    }
+  }
+  if (!Number.isFinite(dist[goal])) return null;
+  const out = [];
+  for (let c = goal, guard = 0; c !== -1 && guard <= W * H; c = prev[c], guard++) out.push([(c % W) + x0, ((c / W) | 0) + y0]);
+  return out.reverse();
+}
+
+/** Moving-average smoothing that keeps both ends where they are. */
+export function smoothPath(pts, passes = 3) {
+  let cur = pts;
+  for (let pass = 0; pass < passes; pass++) {
+    const prev = cur;
+    cur = prev.map((p, k) => {
+      if (k === 0 || k === prev.length - 1) return p;
+      let sx = 0, sy = 0, c = 0;
+      for (let q = Math.max(0, k - 2); q <= Math.min(prev.length - 1, k + 2); q++) { sx += prev[q][0]; sy += prev[q][1]; c++; }
+      return [sx / c, sy / c];
+    });
+  }
+  return cur;
+}
+
 /**
  * @param {object} o
  *  n, cell, elev (Float32Array), acc (flow accumulation, per cell), level (lake surface elevation)
@@ -76,40 +169,7 @@ export function routeNetwork(o) {
   const wx1 = Math.min(n - 2, x1 + margin), wy1 = Math.min(n - 2, y1 + margin);
   const inWin = (x, y) => x >= wx0 && x <= wx1 && y >= wy0 && y <= wy1;
 
-  // ---- terrain multipliers, computed on demand
-  const mulCache = new Float32Array(N).fill(-1);
-  const mulOf = (i) => {
-    let m = mulCache[i];
-    if (m >= 0) return m;
-    const x = i % n, y = (i - x) / n;
-    if (water[i] || noBuild[i]) return (mulCache[i] = Infinity);
-    if (existing[i]) return (mulCache[i] = 0.25);
-    if (pieceAt[i] >= 0) return (mulCache[i] = 0.3);
-    const dzdx = (elev[i + 1] - elev[i - 1]) / (2 * cell), dzdy = (elev[i + n] - elev[i - n]) / (2 * cell);
-    const s = Math.hypot(dzdx, dzdy);
-    m = 1 + (s / 0.05) ** 2;
-    if (s > 0.15) m *= 40;
-    // depressions: lower than the ground around it (7 x 7 average)
-    let sum = 0, cnt = 0;
-    for (let dy = -3; dy <= 3; dy += 2) {
-      for (let dx = -3; dx <= 3; dx += 2) {
-        const xx = x + dx, yy = y + dy;
-        if (xx < 0 || yy < 0 || xx >= n || yy >= n) continue;
-        sum += elev[yy * n + xx]; cnt++;
-      }
-    }
-    const dep = sum / cnt - elev[i];
-    if (dep > 1) m *= 1 + Math.min(5, dep * 0.8);
-    if (acc[i] >= 100) m *= 4;
-    else if (acc[i] >= 25) m *= 1.5;
-    if (elev[i] < level + 1.0) m *= 3; // floodplain, the lake edge in a wet year
-    for (const [dx, dy] of [[3, 0], [-3, 0], [0, 3], [0, -3], [2, 2], [-2, 2], [2, -2], [-2, -2]]) {
-      const xx = x + dx, yy = y + dy;
-      if (xx >= 0 && yy >= 0 && xx < n && yy < n && water[yy * n + xx]) { m *= 2.5; break; }
-    }
-    if (lotMask[i]) m *= 12;
-    return (mulCache[i] = m);
-  };
+  const { mulOf } = makeCost(o, pieceAt);
 
   // ---- grow a tree from existing public roads (or from the biggest run if there are none in range)
   const inTree = new Uint8Array(N);
@@ -188,15 +248,7 @@ export function routeNetwork(o) {
     if (owner[src] >= 0) parent = { type: 'seg', id: owner[src] };
     else if (owner[src] <= -2) parent = { type: 'link', id: -2 - owner[src] };
     // smooth the path (average of neighbours), keep the ends
-    let pts = path.map((c) => [c % n, (c - (c % n)) / n]);
-    for (let pass = 0; pass < 3; pass++) {
-      pts = pts.map((p, k) => {
-        if (k === 0 || k === pts.length - 1) return p;
-        let sx = 0, sy = 0, c = 0;
-        for (let q = Math.max(0, k - 2); q <= Math.min(pts.length - 1, k + 2); q++) { sx += pts[q][0]; sy += pts[q][1]; c++; }
-        return [sx / c, sy / c];
-      });
-    }
+    const pts = smoothPath(path.map((c) => [c % n, (c - (c % n)) / n]));
     let total = 0, fresh = 0;
     for (let k = 1; k < path.length; k++) {
       const seg = Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
@@ -214,5 +266,5 @@ export function routeNetwork(o) {
     for (const c of path) if (!inTree[c]) { inTree[c] = 1; owner[c] = -2 - link.id; }
     for (const c of cellsOfRun[ri]) { inTree[c] = 1; owner[c] = pieceAt[c]; }
   }
-  return { links, unreachable, noPublicRoad, attach, connected };
+  return { links, unreachable, noPublicRoad, attach, connected, cost: { mulOf }, pieceAt };
 }

@@ -107,6 +107,48 @@ function resample(P, step) {
   return out;
 }
 
+
+// ---- small geometry helpers (convex quads and segments) ----
+const cross2 = (ax, ay, bx, by) => ax * by - ay * bx;
+/** Proper crossing of segments p-q and r-s (touching at an end does not count). */
+export function segsCross(p, q, r, s) {
+  const d1 = cross2(q[0] - p[0], q[1] - p[1], r[0] - p[0], r[1] - p[1]);
+  const d2 = cross2(q[0] - p[0], q[1] - p[1], s[0] - p[0], s[1] - p[1]);
+  const d3 = cross2(s[0] - r[0], s[1] - r[1], p[0] - r[0], p[1] - r[1]);
+  const d4 = cross2(s[0] - r[0], s[1] - r[1], q[0] - r[0], q[1] - r[1]);
+  const eps = 1e-9;
+  return ((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) && ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps));
+}
+function pointInQuad(x, y, q) {
+  let c = false;
+  for (let i = 0, j = q.length - 1; i < q.length; j = i++) {
+    if ((q[i][1] > y) !== (q[j][1] > y) && x < ((q[j][0] - q[i][0]) * (y - q[i][1])) / (q[j][1] - q[i][1]) + q[i][0]) c = !c;
+  }
+  return c;
+}
+function segHitsQuad(a, b, q) {
+  if (pointInQuad(a[0], a[1], q) || pointInQuad(b[0], b[1], q)) return true;
+  for (let i = 0; i < q.length; i++) if (segsCross(a, b, q[i], q[(i + 1) % q.length])) return true;
+  return false;
+}
+export function quadsOverlap(a, b) {
+  for (const q of [a, b]) { // separating axis test
+    for (let i = 0; i < q.length; i++) {
+      const [x0, y0] = q[i], [x1, y1] = q[(i + 1) % q.length];
+      const nx = y1 - y0, ny = x0 - x1;
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (const [x, y] of a) { const d = x * nx + y * ny; if (d < a0) a0 = d; if (d > a1) a1 = d; }
+      for (const [x, y] of b) { const d = x * nx + y * ny; if (d < b0) b0 = d; if (d > b1) b1 = d; }
+      if (a1 <= b0 || b1 <= a0) return false;
+    }
+  }
+  return true;
+}
+export const shrink = (q, f) => {
+  const cx = q.reduce((a, p) => a + p[0], 0) / q.length, cy = q.reduce((a, p) => a + p[1], 0) / q.length;
+  return q.map(([x, y]) => [cx + (x - cx) * f, cy + (y - cy) * f]);
+};
+
 const polyArea = (q) => {
   let a = 0;
   for (let i = 0; i < q.length; i++) {
@@ -155,11 +197,28 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
     const gx = Math.floor(cx / F), gy = Math.floor(cy / F);
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
       for (const [x, y] of taken.get(`${gx + dx},${gy + dy}`) || []) {
-        if (Math.hypot(x - cx, y - cy) < F * 0.62) return true;
+        if (Math.hypot(x - cx, y - cy) < F * 0.4) return true;
       }
     }
     return false;
   };
+
+  // everything already placed, so a new lot or road edge never overlaps or crosses what is there
+  const GH = Math.max(F, D) * 1.5;
+  const placedLots = new Map(), placedEdges = new Map();
+  const cellsOf = (pts) => {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [x, y] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    const out = [];
+    for (let gx = Math.floor(x0 / GH); gx <= Math.floor(x1 / GH); gx++) for (let gy = Math.floor(y0 / GH); gy <= Math.floor(y1 / GH); gy++) out.push(`${gx},${gy}`);
+    return out;
+  };
+  const nearby = (map, pts) => {
+    const seen = new Set();
+    for (const c of cellsOf(pts)) for (const it of map.get(c) || []) seen.add(it);
+    return seen;
+  };
+  const register = (map, pts, item) => { for (const c of cellsOf(pts)) (map.get(c) || map.set(c, []).get(c)).push(item); };
 
   loops.forEach((raw, ring) => {
     const dense = smoothLoop(raw, 2);
@@ -179,6 +238,7 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
     }
     if (vote < 0) for (const v of N) { v[0] = -v[0]; v[1] = -v[1]; }
     const Q = P.map((p, i) => [p[0] + N[i][0] * D, p[1] + N[i][1] * D]);
+    const R = Q.map((q, i) => [q[0] + N[i][0] * roadOff, q[1] + N[i][1] * roadOff]);
     for (let k = 0; k < m; k++) {
       const k1 = (k + 1) % m;
       const poly = [P[k], P[k1], Q[k1], Q[k]];
@@ -199,10 +259,23 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
       const cx = (P[k][0] + P[k1][0] + Q[k][0] + Q[k1][0]) / 4;
       const cy = (P[k][1] + P[k1][1] + Q[k][1] + Q[k1][1]) / 4;
       if (crowded(cx, cy)) continue;
+      const mine = shrink(poly, 0.9), edge = [R[k], R[k1]];
+      let clash = false;
+      for (const o of nearby(placedLots, [...poly, ...edge])) {
+        if (quadsOverlap(mine, o.shrunk) || segHitsQuad(edge[0], edge[1], o.shrunk)) { clash = true; break; }
+      }
+      if (clash) continue;
+      for (const o of nearby(placedEdges, [...poly, ...edge])) {
+        if (segsCross(edge[0], edge[1], o.a, o.b) || segHitsQuad(o.a, o.b, mine)) { clash = true; break; }
+      }
+      if (clash) continue;
+
       const fm = [(P[k][0] + P[k1][0]) / 2, (P[k][1] + P[k1][1]) / 2];
       const bm = [(Q[k][0] + Q[k1][0]) / 2, (Q[k][1] + Q[k1][1]) / 2];
       const rise = (elevAt(bm[0], bm[1]) - elevAt(fm[0], fm[1])) / (D * cell);
       if (rise > 0.45) continue; // too steep to build on
+      register(placedLots, [...poly, ...edge], { shrunk: mine });
+      register(placedEdges, [...poly, ...edge], { a: edge[0], b: edge[1] });
       (taken.get(hk(cx, cy)) || taken.set(hk(cx, cy), []).get(hk(cx, cy))).push([cx, cy]);
       const acres = (ar * cell * cell) / SQM_PER_ACRE;
       // exceptional lots: water on several sides (peninsula) is checked at a fixed distance inland, so it
@@ -274,7 +347,7 @@ export function lotPrice(acres, kind) {
 
 /** Length (m) of poly-lines under water, and the flooded pieces for drawing. `lines`: [{cls, xs, ys}] in cell units. */
 export function floodedRoads(lines, water, n, cell) {
-  const out = { byClass: [0, 0, 0, 0], runs: [] };
+  const out = { byClass: [0, 0, 0, 0, 0, 0], runs: [] };
   for (const l of lines) {
     let run = null;
     for (let i = 1; i < l.xs.length; i++) {

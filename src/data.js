@@ -16,32 +16,34 @@ async function getJson(name) {
   return r.json();
 }
 
-/** Lines indexed by bucket for fast viewport queries. */
+/** Lines indexed by bucket for fast viewport queries (lines can be added later). */
+function makeIndex() { return { lines: [], grid: new Map() }; }
+function addLine(index, cls, xs, ys) {
+  let x0 = 1, x1 = 0, y0 = 1, y1 = 0;
+  for (let i = 0; i < xs.length; i++) {
+    if (xs[i] < x0) x0 = xs[i];
+    if (xs[i] > x1) x1 = xs[i];
+    if (ys[i] < y0) y0 = ys[i];
+    if (ys[i] > y1) y1 = ys[i];
+  }
+  const id = index.lines.length;
+  index.lines.push({ cls, xs, ys, x0, x1, y0, y1 });
+  for (let bx = Math.floor(x0 / BUCKET); bx <= Math.floor(x1 / BUCKET); bx++) {
+    for (let by = Math.floor(y0 / BUCKET); by <= Math.floor(y1 / BUCKET); by++) {
+      const k = bx * 100000 + by;
+      (index.grid.get(k) || index.grid.set(k, []).get(k)).push(id);
+    }
+  }
+}
 function indexLines(raw) {
-  const lines = raw.map(([cls, flat]) => {
+  const index = makeIndex();
+  for (const [cls, flat] of raw) {
     const n = flat.length / 2;
     const xs = new Float64Array(n), ys = new Float64Array(n);
-    let x0 = 1, x1 = 0, y0 = 1, y1 = 0;
-    for (let i = 0; i < n; i++) {
-      xs[i] = mx(flat[2 * i]);
-      ys[i] = my(flat[2 * i + 1]);
-      if (xs[i] < x0) x0 = xs[i];
-      if (xs[i] > x1) x1 = xs[i];
-      if (ys[i] < y0) y0 = ys[i];
-      if (ys[i] > y1) y1 = ys[i];
-    }
-    return { cls, xs, ys, x0, x1, y0, y1 };
-  });
-  const grid = new Map();
-  lines.forEach((l, id) => {
-    for (let bx = Math.floor(l.x0 / BUCKET); bx <= Math.floor(l.x1 / BUCKET); bx++) {
-      for (let by = Math.floor(l.y0 / BUCKET); by <= Math.floor(l.y1 / BUCKET); by++) {
-        const k = bx * 100000 + by;
-        (grid.get(k) || grid.set(k, []).get(k)).push(id);
-      }
-    }
-  });
-  return { lines, grid };
+    for (let i = 0; i < n; i++) { xs[i] = mx(flat[2 * i]); ys[i] = my(flat[2 * i + 1]); }
+    addLine(index, cls, xs, ys);
+  }
+  return index;
 }
 
 function query(index, x0, y0, x1, y1) {
@@ -61,7 +63,42 @@ function query(index, x0, y0, x1, y1) {
 }
 
 let loading = null;
-export const data = { ready: false, major: null, minor: null, places: [], lakes: [], query };
+export const data = { ready: false, major: null, minor: null, local: makeIndex(), places: [], lakes: [], query };
+
+// ---- county and local roads: small per-tile files, fetched only around the chosen site ----
+const LOCAL_T = 0.2; // degrees per tile; matches tools/split_local.py
+const localTiles = new Map(); // "tx_ty" -> Promise
+const localSeen = new Set(); // line ids already added (a line that crosses tiles is stored in each)
+function loadTile(tx, ty) {
+  const key = `${tx}_${ty}`;
+  if (!localTiles.has(key)) {
+    const p = fetch(`${BASE}local/${key}.json`)
+      .then((r) => (r.status === 404 ? [] : r.ok ? r.json() : Promise.reject(new Error(`local ${key}: ${r.status}`))))
+      .then((rows) => {
+        for (const row of rows) {
+          if (localSeen.has(row[0])) continue;
+          localSeen.add(row[0]);
+          const n = (row.length - 2) / 2;
+          const xs = new Float64Array(n), ys = new Float64Array(n);
+          let lon = row[2], lat = row[3];
+          xs[0] = mx(lon / 1e5); ys[0] = my(lat / 1e5);
+          for (let i = 1; i < n; i++) { lon += row[2 + 2 * i]; lat += row[3 + 2 * i]; xs[i] = mx(lon / 1e5); ys[i] = my(lat / 1e5); }
+          addLine(data.local, row[1], xs, ys);
+        }
+      });
+    p.catch(() => localTiles.delete(key)); // allow a retry
+    localTiles.set(key, p);
+  }
+  return localTiles.get(key);
+}
+/** Make sure county/local roads are loaded for a lon/lat box. Resolves when they are in `data.local`. */
+export function loadLocalRoads(lon0, lat0, lon1, lat1) {
+  const jobs = [];
+  for (let tx = Math.floor((lon0 + 97) / LOCAL_T); tx <= Math.floor((lon1 + 97) / LOCAL_T); tx++) {
+    for (let ty = Math.floor((lat0 - 40) / LOCAL_T); ty <= Math.floor((lat1 - 40) / LOCAL_T); ty++) jobs.push(loadTile(tx, ty));
+  }
+  return Promise.all(jobs);
+}
 
 /** Load everything once (about 0.8 MB gzipped). Resolves to `data`. */
 export function loadData() {
