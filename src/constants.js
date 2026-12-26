@@ -6,7 +6,7 @@ export const M3_PER_ACRE_FT = 1233.48;
 export const M_PER_MILE = 1609.344;
 export const M3_PER_YD3 = 0.764555;
 
-export const MAX_DAM_HEIGHT_FT = 60;
+export const MAX_DAM_HEIGHT_FT = 250; // sanity cap; the real limit is the terrain's relief
 export const DAM_CREST_WIDTH_M = 6;
 export const DAM_SIDE_SLOPE = 3; // 3 horizontal : 1 vertical
 export const FREEBOARD_M = 0.9; // dam crest sits this far above the water

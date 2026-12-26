@@ -2,7 +2,7 @@
 // The surveyed square is not a hard limit: it grows (more terrain is fetched) when the
 // lake or the player's panning reaches its edge, up to SITE_MAX_M for now.
 import { buildDem, SITE_SIZE_M, SITE_STEP_M, SITE_MAX_M } from './terrain.js';
-import { placeDam, moveEndpoint, computeLake, damCells } from './flood.js';
+import { placeDam, moveEndpoint, computeLake, damCells, damBaseElevation } from './flood.js';
 import { M_PER_FT, MAX_DAM_HEIGHT_FT, M_PER_MILE, FREEBOARD_M } from './constants.js';
 import { loadData, data } from './data.js';
 import { drawOverlays } from './overlay.js';
@@ -18,7 +18,24 @@ const stage = $('stage');
 const canvas = $('view');
 const ctx = canvas.getContext('2d');
 const slider = $('height');
-slider.max = MAX_DAM_HEIGHT_FT;
+
+// The dam height limit comes from the terrain (relief above the dam's base), not a fixed number.
+// The slider is non-linear so low dams stay easy to set precisely on a phone.
+const SLIDER_STEPS = 1000;
+slider.min = 0; slider.max = SLIDER_STEPS; slider.step = 1;
+let maxFt = 60; // set from the terrain whenever the dam moves
+let curFt = 10;
+const ftOf = (v) => Math.round(maxFt * (v / SLIDER_STEPS) ** 2);
+const posOf = (ft) => Math.round(SLIDER_STEPS * Math.sqrt(Math.min(1, ft / maxFt)));
+function updateMaxFt() {
+  const base = damBaseElevation(dem, dam);
+  const relief = (dem.max - base) / M_PER_FT;
+  const next = Math.max(30, Math.min(MAX_DAM_HEIGHT_FT, Math.ceil(relief / 10) * 10));
+  if (next !== maxFt) maxFt = next;
+  curFt = Math.min(curFt, maxFt);
+  slider.value = posOf(curFt);
+  $('height-max').textContent = `(up to ${maxFt} ft here)`;
+}
 
 let dem = null;
 let dam = null;
@@ -29,6 +46,7 @@ let lake = null;
 let view = { x: 0, y: 0, s: 1 }; // x,y = cell under the canvas centre; s = CSS px per cell
 let box = { w: 300, h: 300, px: 1 };
 let busy = false;
+const NO_DAM_MSG = 'This spot is on an existing lake. Tap the land, or a stream above or below the lake, to place a dam.';
 
 // ---------- terrain painting ----------
 function drawBase() {
@@ -140,6 +158,7 @@ function draw() {
   // roads, existing lakes and town names for this spot
   const mercPerCell = dem.cell / (EARTH_C * Math.cos((dem.lat * Math.PI) / 180));
   const [cx0, cy0] = toCell(0, 0);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); // drawOverlays applies the pixel ratio itself
   drawOverlays(ctx, {
     mx0: dem.mercX0 + cx0 * mercPerCell,
     my0: dem.mercY0 + cy0 * mercPerCell,
@@ -177,7 +196,8 @@ function draw() {
 
 // ---------- simulation + stats ----------
 function render() {
-  const heightFt = +slider.value;
+  updateMaxFt();
+  const heightFt = curFt;
   $('height-val').textContent = `${heightFt} ft`;
   lake = computeLake(dem, dam, heightFt * M_PER_FT);
   paintTerrain();
@@ -202,7 +222,22 @@ function render() {
   ].join('');
   $('survey').textContent = `Surveyed land: ${fmt(dem.size / M_PER_MILE, 1)} mi square`;
   window.__lake = lake; // handy for tests/debugging
-  window.__site = { dem, view };
+  window.__site = { dem, view, redraw: draw };
+  draw();
+}
+
+function renderNoDam(msg) {
+  dam = null;
+  lake = null;
+  wallMask = [];
+  terr.getContext('2d').putImageData(baseImg, 0, 0);
+  $('warn').textContent = msg;
+  $('height-val').textContent = '';
+  $('height-max').textContent = '';
+  $('stats').innerHTML = '';
+  $('survey').textContent = `Surveyed land: ${fmt(dem.size / M_PER_MILE, 1)} mi square`;
+  window.__lake = { status: 'nodam' };
+  window.__site = { dem, view, redraw: draw };
   draw();
 }
 
@@ -214,8 +249,8 @@ function setBusy(msg) {
 
 /** Place a wall across the valley long enough for the current dam height ("auto" until the player drags an end). */
 function fitDam(cx, cy) {
-  const reach = +slider.value * M_PER_FT + FREEBOARD_M + 1.5;
-  const d = placeDam(dem, cx, cy, Math.max(4, reach), 80);
+  const reach = curFt * M_PER_FT + FREEBOARD_M + 1.5;
+  const d = placeDam(dem, cx, cy, Math.max(4, reach), 150);
   d.auto = true;
   wallMask = damCells(dem, d);
   return d;
@@ -276,7 +311,7 @@ let noticeTimer = 0;
 function notice(msg) {
   $('warn').textContent = msg;
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => lake && render(), 3500);
+  noticeTimer = setTimeout(() => (dam ? render() : renderNoDam(NO_DAM_MSG)), 3500);
 }
 
 /** Fetch more terrain around the same centre and keep everything where it is. */
@@ -291,15 +326,19 @@ async function grow() {
     attachGeo(bigger);
     applyLakeMask(bigger);
     const off = (bigger.n - dem.n) / 2;
-    dam = { a: { x: dam.a.x + off, y: dam.a.y + off }, b: { x: dam.b.x + off, y: dam.b.y + off }, n: dam.n, auto: dam.auto };
+    if (dam) dam = { a: { x: dam.a.x + off, y: dam.a.y + off }, b: { x: dam.b.x + off, y: dam.b.y + off }, n: dam.n, auto: dam.auto };
     view.x += off;
     view.y += off;
     dem = bigger;
     drawBase();
-    wallMask = damCells(dem, dam);
     setBusy(null);
-    render();
-    if (lake.status === 'edge') growSoon();
+    if (dam) {
+      wallMask = damCells(dem, dam);
+      render();
+      if (lake.status === 'edge') growSoon();
+    } else {
+      renderNoDam(NO_DAM_MSG);
+    }
   } catch (e) {
     setBusy(null);
     $('warn').textContent = 'Could not load more terrain. Check your connection and try again.';
@@ -335,7 +374,7 @@ canvas.addEventListener('pointerdown', (ev) => {
     return;
   }
   gesture = { kind: 'pan', moved: false };
-  for (const end of ['a', 'b']) {
+  for (const end of dam ? ['a', 'b'] : []) {
     const [hx, hy] = toScreen(dam[end].x, dam[end].y);
     if (Math.hypot(hx - sx, hy - sy) < 24) gesture = { kind: 'handle', end };
   }
@@ -409,12 +448,15 @@ canvas.addEventListener('wheel', (ev) => {
   canvas._wt = setTimeout(() => viewExceedsSurvey() && growSoon(), 300);
 }, { passive: false });
 
-slider.addEventListener('input', () => {
-  if (!dem || busy) return;
+function applyHeight(ft) {
+  if (!dem || busy || !dam) return;
+  curFt = ft;
   if (dam.auto) dam = fitDam((dam.a.x + dam.b.x) / 2, (dam.a.y + dam.b.y) / 2);
   render();
-});
-slider.addEventListener('change', () => dem && !busy && lake.status === 'edge' && growSoon());
+}
+slider.addEventListener('input', () => applyHeight(ftOf(+slider.value)));
+slider.addEventListener('change', () => dem && !busy && lake && lake.status === 'edge' && growSoon());
+window.__setHeight = (ft) => { applyHeight(ft); if (lake?.status === 'edge') growSoon(); }; // test hook
 $('zin').addEventListener('click', () => dem && zoomAt(box.w / 2, box.h / 2, 1.6));
 $('zout').addEventListener('click', () => {
   if (!dem) return;
@@ -451,7 +493,13 @@ export async function openSite(lat, lon) {
     return;
   }
   drawBase();
-  slider.value = 10;
+  curFt = 10;
+  maxFt = 60;
   fitView(dem.n / 2, dem.n / 2, 420);
+  if (inExistingLake(dem.n / 2, dem.n / 2)) {
+    setBusy(null);
+    renderNoDam(NO_DAM_MSG); // scouted right on an existing lake: no starter dam
+    return;
+  }
   await newDam(dem.n / 2, dem.n / 2);
 }

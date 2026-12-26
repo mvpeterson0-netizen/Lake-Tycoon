@@ -62,6 +62,12 @@ export function drawOverlays(ctx, v, { lakeFill = 'rgba(70,160,230,0.85)' } = {}
         const st = ROAD_STYLE[l.cls];
         ctx.beginPath();
         strokePath(ctx, l.xs, l.ys, v);
+        if (pass === 0 && window.__PROBE && !window.__PROBE.done) {
+          // test hook: where (in device pixels) does the first vertex of the first road land?
+          const p = ctx.getTransform().transformPoint(new DOMPoint((l.xs[0] - v.mx0) * v.s, (l.ys[0] - v.my0) * v.s));
+          window.__PROBE.done = true;
+          window.__PROBE.last = { mx: l.xs[0], my: l.ys[0], dx: p.x, dy: p.y };
+        }
         if (pass === 0) { ctx.strokeStyle = 'rgba(20,30,40,0.55)'; ctx.lineWidth = st.w * grow + 1.6; }
         else { ctx.strokeStyle = st.c; ctx.lineWidth = st.w * grow; }
         ctx.stroke();
