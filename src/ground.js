@@ -52,16 +52,16 @@ vec3 crowns(vec2 p) {
   }
   return vec3(clamp(0.5 - dot(best, vec2(0.55, 0.65)), 0.0, 1.0), 1.0 - clamp(bd, 0.0, 1.0), id);
 }
-// tree tops as overlapping soft domes, sunny side bright; no lines where they meet
+// leaf mass seen from above: uneven clumps of several sizes, bent out of round, lit from the north-west. About -0.5 to 0.5
+// Each size is turned a different way, so the square grid of the noise never shows.
+float heap(vec2 p) {
+  p += (nz(p * 0.31).rg - 0.5) * 2.2 + (nz(p.yx * 0.9 + 21.0).ba - 0.5) * 1.2;
+  vec2 a = mat2(0.80, 0.60, -0.60, 0.80) * p, b = mat2(0.36, 0.93, -0.93, 0.36) * p, c = mat2(0.95, -0.31, 0.31, 0.95) * p;
+  return nz(a * 0.66).r * 0.33 + nz(b * 1.31 + 13.0).g * 0.27 + nz(c * 2.7 + 37.0).b * 0.22 + nz(a * 5.6 + 71.0).a * 0.18;
+}
 float canopy(vec2 p) {
-  vec2 i = floor(p); float v = 0.0;
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    vec2 c = i + vec2(float(x), float(y));
-    vec4 h = texture2D(uNoise, (c + 0.5) / 256.0);
-    vec2 d = (p - (c + 0.1 + 0.8 * h.xy)) / (0.5 + 0.5 * h.z);
-    v = max(v, max(0.0, 1.0 - dot(d, d)) * (0.72 + 0.28 * h.w - 0.45 * dot(d, vec2(0.55, 0.65))));
-  }
-  return v;
+  float h = heap(p);
+  return (h - heap(p - vec2(0.22, 0.25))) * -1.25 + (h - 0.5) * 0.7;
 }
 vec3 field(vec2 q) { // crops in the square-mile pattern, each parcel its own colour and row direction
   vec2 warp = (nz(q * 0.045).rg - 0.5) * 1.6;
@@ -106,14 +106,18 @@ vec3 clearPic(vec2 t, vec2 q, float big) {
   vec2 g = vec2(pp + 2.0 * xp + pm - mp - 2.0 * xm - mm, pp + 2.0 * yp + mp - pm - 2.0 * ym - mm) / 8.0;
   float lap = (xp + xm + yp + ym + 0.5 * (pp + pm + mp + mm)) / 6.0 - l0, m = length(g);
   vec2 to = m > 0.004 ? g / m * clamp(-lap / (m + 0.02) * 1.1, -0.6, 0.6) : vec2(0.0);
-  vec3 c = cubicPic(t + to * close);
+  float dark = smoothstep(0.50, 0.33, (l0 + xp + xm + yp + ym) / 5.0); // woods keep the photo's own soft shapes
+  // and their edges are frayed by leaf-sized steps, so the photo's square pixels do not show through
+  vec2 r = mat2(0.80, 0.60, -0.60, 0.80) * q;
+  vec2 fray = (nz(r * 1.9 + 3.0).rg - 0.5) * 1.7 + (nz(r.yx * 4.7 + 29.0).ba - 0.5) * 1.1;
+  vec3 c = cubicPic(t + to * close * (1.0 - dark * mix(0.45, 0.85, nearer)) + fray * close * mix(0.55, 1.0, nearer) * dark);
   // even ground: the picture file's own blocks and specks are smoothed away before texture goes on
   vec3 wide = (shot(t + vec2(3.2, 1.1)) + shot(t + vec2(-1.1, 3.2)) + shot(t - vec2(3.2, 1.1)) + shot(t + vec2(1.1, -3.2))) / 4.0;
   vec3 soft = (c0 * 4.0 + (cxp + cxm + cyp + cym) * 2.0 + cpp + cpm + cmp + cmm) / 16.0;
   float far = luma(wide), woods = smoothstep(0.40, 0.27, luma(mix(wide, soft, 0.5)));
   float even = (1.0 - smoothstep(0.02, 0.07, m)) * (1.0 - woods);
   c = mix(c, mix(soft, wide, 0.45), nearer * even * 0.9);
-  c = mix(c, soft, nearer * woods * 0.55);
+  c = mix(c, soft, nearer * woods * 0.2);
   float around = (xp + xm + yp + ym + pp + pm + mp + mm) / 8.0, now = luma(c);
   float up = clamp((now - around) * mix(0.9, 0.35, nearer) + (now - far) * 0.28, -0.09, 0.09);
   c *= 1.0 + up / max(now, 0.12);
@@ -122,9 +126,7 @@ vec3 clearPic(vec2 t, vec2 q, float big) {
   float leaf = nz(q * 3.1 + 3.0).r * 0.5 + nz(q * 6.3 + 9.0).g * 0.3 + nz(q * 12.7).b * 0.2 - 0.5;
   float blade = nz(q * 2.3 + 40.0).r * 0.2 + nz(q * 5.3 + 17.0).b * 0.3 + nz(q * 10.9 + 5.0).r * 0.3 + nz(q * 21.0).g * 0.2 - 0.5;
   float tex = leaf * mix(0.62, 0.5, nearer) * woods + blade * mix(0.30, 0.42, nearer) * (1.0 - woods) * (1.0 - 0.75 * pale);
-  if (nearer * woods > 0.02) { // single tree crowns, sunny side up
-tex += nearer * woods * (canopy(q * 1.6 + (nz(q * 1.7).rg - 0.5) * 0.8) - 0.52) * 0.8;
-  }
+  if (nearer * woods > 0.02) tex += nearer * woods * canopy(q * 1.15);
   return c * (1.0 + close * tex);
 }
 void main() {

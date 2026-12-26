@@ -702,7 +702,7 @@ export function drawPlat(ctx, toScreen, s, px = 1, lines = false) {
     ctx.lineWidth = l.home ? 0.6 : 1;
     ctx.stroke();
   }
-  if (game.net) clearWater(ctx, toScreen, s);
+  if (game.net && !game.flatGround) clearWater(ctx, toScreen, s); // without WebGL the lake is painted on this very canvas
   ctx.lineCap = 'round';
   const roads = [...game.links.filter((l) => !l.stub), ...game.segs.filter((g) => !(sell && game.runs[g.run].unreachable))];
   drawStreets(ctx, toScreen, chainRoads(roads.filter((r) => r.active && r.built)), rw, s);

@@ -36,6 +36,7 @@ const stage = $('stage');
 const canvas = $('view');
 const ctx = canvas.getContext('2d');
 const ground = createGround($('ground'), () => draw());
+game.flatGround = !ground;
 let showLines = false;
 let relief = false; // hills shaded more strongly
 const slider = $('height');

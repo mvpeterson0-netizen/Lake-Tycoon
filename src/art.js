@@ -89,18 +89,25 @@ function roof(x, ang, cx, cy, w, d, col, hip) {
   if (hip) { x.moveTo(L, T); x.lineTo(L + r, cy); x.lineTo(L, B); x.moveTo(R, T); x.lineTo(R - r, cy); x.lineTo(R, B); }
   x.stroke();
 }
+/** A yard tree: a few uneven clumps of leaves with ragged edges, dark on the side away from the sun. */
 function tree(x, cx, cy, r, tone) {
-  x.fillStyle = 'rgba(8,14,8,0.42)';
-  x.beginPath(); x.ellipse(cx + r * 0.42, cy + r * 0.48, r, r * 0.95, 0.7, 0, 7); x.fill();
-  const g = x.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.08, cx, cy, r);
-  g.addColorStop(0, rgb([118, 134, 74], tone)); g.addColorStop(0.55, rgb([70, 90, 46], tone)); g.addColorStop(1, rgb([38, 54, 30], tone));
-  x.fillStyle = g;
-  x.beginPath();
-  for (let i = 0; i <= 9; i++) { // a ragged crown, not a circle
-    const a = (i / 9) * Math.PI * 2, k = r * (0.86 + 0.16 * Math.sin(i * 2.4 + cx * 9 + cy * 5));
-    x[i ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * k, cy + Math.sin(a) * k);
+  const k = rng(Math.round((cx * 97 + cy * 57 + r * 31) * 100) | 1);
+  const clump = (px, py, pr, col) => {
+    x.fillStyle = col;
+    x.beginPath();
+    for (let i = 0; i <= 11; i++) {
+      const a = (i / 11) * Math.PI * 2, d = pr * (0.72 + 0.42 * k());
+      x[i ? 'lineTo' : 'moveTo'](px + Math.cos(a) * d, py + Math.sin(a) * d);
+    }
+    x.closePath(); x.fill();
+  };
+  clump(cx + r * 0.4, cy + r * 0.46, r * 1.02, 'rgba(8,14,8,0.36)');
+  clump(cx, cy, r, rgb([44, 60, 38], tone, 0.95));
+  for (let i = 0; i < 9; i++) {
+    const a = k() * 6.3, d = r * 0.62 * Math.sqrt(k()), px = Math.cos(a) * d, py = Math.sin(a) * d;
+    const lit = 0.92 - ((px + py) / r) * 0.42 + (k() - 0.5) * 0.24; // north-west side brighter
+    clump(cx + px, cy + py, r * (0.2 + k() * 0.24), rgb([66, 84, 50], tone * lit, 0.8));
   }
-  x.closePath(); x.fill();
 }
 
 const EXT = 3.4; // half size of a house picture, in cells
