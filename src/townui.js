@@ -1,5 +1,5 @@
 // Panels and to-do lines for the rules in town.js and choices.js. Returns HTML; buttons carry data-town for site.js to pass to townAct.
-import { game, money, fmt } from './plan.js';
+import { game, money, fmt, canPay } from './plan.js';
 import * as K from './constants.js';
 import * as T from './town.js';
 import { complaints, moodSummary, acresPerBoat, damGrade, crowdMood, lakeUse, waterMood, mod, COMPLAINTS } from './mood.js';
@@ -62,7 +62,7 @@ export function townPane() {
     if (top.length) h += head('Complaints', 'homes') + table(top.map((c) => row(c.text, `${c.homes} of ${occ}`)).join(''));
   }
   h += head('Shared places') + '<table class="grid"><tbody>' + Object.entries(K.SERVICES).map(([id, s]) =>
-    `<tr><td class="l">${s.name}</td><td>mood +${s.mood}</td><td>${money(s.upkeep)}/mo</td><td>${t.services[id] ? 'Built' : btn(`place:${id}`, money(s.cost), { small: true, off: sim.cash < s.cost })}</td></tr>`).join('') + '</tbody></table>';
+    `<tr><td class="l">${s.name}</td><td>mood +${s.mood}</td><td>${money(s.upkeep)}/mo</td><td>${t.services[id] ? 'Built' : btn(`place:${id}`, money(s.cost), { small: true, off: !canPay(s.cost) })}</td></tr>`).join('') + '</tbody></table>';
   return h;
 }
 
@@ -109,7 +109,7 @@ export function moneyPane() {
       (run == null ? '' : row('Running profit, now and after', `${money(run)}, ${money(run - terms.payment)}`, run - terms.payment < 0 ? 'bad' : '')));
     h += `<div class="actions">${btn(`borrow:${ui.loan}`, `Borrow ${money(ui.loan)}`)}</div>`;
   }
-  if (t.loans.length) h += '<table class="grid"><tbody>' + t.loans.map((l) => `<tr><td class="l">Loan ${money(l.amount)}</td><td>${money(l.payment)}/mo</td><td>${btn(`payoff:${l.id}`, `Pay off ${money(l.balance)}`, { small: true, ghost: true, off: sim.cash < l.balance })}</td></tr>`).join('') + '</tbody></table>';
+  if (t.loans.length) h += '<table class="grid"><tbody>' + t.loans.map((l) => `<tr><td class="l">Loan ${money(l.amount)}</td><td>${money(l.payment)}/mo</td><td>${btn(`payoff:${l.id}`, `Pay off ${money(l.balance)}`, { small: true, ghost: true, off: !canPay(l.balance) })}</td></tr>`).join('') + '</tbody></table>';
 
   h += head('Special charge', 'on every home');
   const projects = T.assessProjects(sim), p = T.assessPreview(sim, ui.project, ui.share);

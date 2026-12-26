@@ -169,7 +169,8 @@ export const ASSESS_MOOD_PER_PCT = -15, ASSESS_NEED_FACTOR = 0.5, ASSESS_REPEAT_
 // Loans
 export const LOAN_RATE = 0.07, LOAN_MONTHS = 240, LOAN_MIN = 10000;
 export const LOAN_VALUE_SHARE = 0.03, LOAN_LOT_SHARE = 0.25; // most that can be owed: share of property value + share of unsold lots
-export const LOW_CASH = 100000;            // warn before buying when less than this would be left
+export const FIRST_ROAD_SPARE = 10000;      // a day-one loan for the first road brings this much extra, for the first months' running costs
+export const FIRST_ROAD_WINDING = 2;       // before lots are laid out the first road is guessed at this many times the straight distance (measured: 0.2 to 8 times on 11 lakes)
 // Grants, each paid in three equal parts (see grants() in town.js for the goals)
 export const GRANT_HOMES_SHARE = 0.9;      // "homes on 90% of lots"
 export const SETTLEMENT_GRANT = { opens: 50, total: 45000 };
