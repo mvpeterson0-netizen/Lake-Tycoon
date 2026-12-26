@@ -56,3 +56,9 @@ export const BRIDGE_EXTRA_PER_FT = 250; // on top of the base road price, per fo
 export const RAVINE_MAX_UNITS = 8;     // a gap up to this many lot widths can be sold whole as a ravine lot
 export const RAVINE_PRICE_FACTOR = 0.7; // ravine lots sell for this share of the ordinary price per acre
 export const RAVINE_MIN_SIZE = 1.3;    // and must be at least this many times an ordinary lot
+
+// ---- Asking prices (player controlled). The suggested price follows acreage; the player sets an asking price. ----
+export const PRICE_FACTOR_MIN = 0.5; // all-lots control: share of the suggested price
+export const PRICE_FACTOR_MAX = 2;
+export const PRICE_FACTOR_STEP = 0.05;
+export const PRICE_ROUND = 500; // asking prices are whole multiples of this

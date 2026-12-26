@@ -2,14 +2,14 @@
 // Terrain/lake/view state stays in site.js; this module holds the money, the plat (lots + roads),
 // what is drawn on top of the terrain, and the panel text.
 import { data } from './data.js';
-import {
+import { PRICE_FACTOR_MIN, PRICE_FACTOR_MAX, PRICE_FACTOR_STEP,
   STARTER_GRANT, FOUR_LANE_MOVE_PER_MILE, M_PER_MILE,
   LOT_PRESETS, LOT_MIN_FT, LOT_MAX_FT, lotDepthFt, PREMIUM_PENINSULA, PREMIUM_VIEW, M_PER_FT, LEAVE_OUT_COST_RATIO, RAVINE_PRICE_FACTOR, STEEP_GRADE, CREEK_MIN_CATCHMENT_CELLS, ROAD_WIDTH_M,
 } from './constants.js';
 import { shoreLoops, layoutLots, floodedRoads } from './lots.js';
 import { routeNetwork, routeThrough, shortestPath, smoothPath, waterDistance } from './network.js';
 import { hydrology } from './flood.js';
-import { roadCost, roadExtras, platTotals as totals, purchase } from './economy.js';
+import { askingPrice, cleanPrice, roadCost, roadExtras, platTotals as totals, purchase } from './economy.js';
 
 const EARTH_C = 40075016.686;
 export const fmt = (v, d = 0) => v.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -24,7 +24,7 @@ export const game = {
   grant: STARTER_GRANT,
   cash: STARTER_GRANT,
   frontageFt: 100,
-  lots: [], segs: [], links: [], runs: [], depthFt: 200, noPublicRoad: false, unreachableLots: 0,
+  priceFactor: 1, lots: [], segs: [], links: [], runs: [], depthFt: 200, noPublicRoad: false, unreachableLots: 0,
   loops: null, editWhy: '',
   flood: null, // flooded roads under the current lake
   sel: null, // { type: 'lot' | 'seg', id }
@@ -33,7 +33,7 @@ export const game = {
 
 export function resetGame() {
   Object.assign(game, {
-    phase: 'dam', cash: game.grant, lots: [], segs: [], links: [], runs: [], loops: null, flood: null, sel: null, income: 0,
+    phase: 'dam', priceFactor: 1, cash: game.grant, lots: [], segs: [], links: [], runs: [], loops: null, flood: null, sel: null, income: 0,
   });
 }
 
@@ -157,6 +157,8 @@ export function layoutPlat(dem, lake, wallCells) {
     hard: (i) => (dem.noBuild && dem.noBuild[i] === 1) || (dem.roadMask && dem.roadMask[i] === 1), wall,
   });
   game.lots = r.lots; game.segs = r.segs; game.depthFt = r.depthFt;
+  for (const l of game.lots) l.suggested = l.price; // what the layout works out; l.price from here on is the asking price
+  applyPrices();
   game.sel = null;
 
   // group the pieces into runs (pieces joined end to end), then route them into one network
@@ -270,9 +272,24 @@ export function buildTo(sel) {
   for (const it of m.items) (it.kind === 'link' ? game.links : game.segs)[it.id].built = true;
   return true;
 }
+/** Asking prices follow the suggested price, the player's all-lots setting and any price set on one lot. */
+export function applyPrices() { for (const l of game.lots) l.price = askingPrice(l, game.priceFactor); }
+export function setPriceFactor(f) {
+  game.priceFactor = Math.round(Math.min(PRICE_FACTOR_MAX, Math.max(PRICE_FACTOR_MIN, f)) / PRICE_FACTOR_STEP) * PRICE_FACTOR_STEP;
+  applyPrices();
+}
+/** One lot's price: a number sets it, null goes back to the suggested price (and the all-lots setting). Sold lots are not touched. */
+export function setLotPrice(id, v) {
+  const l = game.lots[id];
+  if (!l || l.sold) return;
+  const n = v == null ? null : cleanPrice(v);
+  l.custom = n; // null: back to suggested
+  applyPrices();
+}
 export function sellLot(id) {
   const l = game.lots[id];
   if (!l || l.sold || !l.active || missingFor({ type: 'lot', id }).items.length) return false;
+  l.soldFor = l.price;
   l.sold = true;
   game.cash += l.price;
   game.income += l.price;
@@ -747,13 +764,20 @@ export function pickCard() {
   }
   if (sel.type === 'lot') {
     const l = game.lots[sel.id];
-    let h = l.kind === 'ravine'
+    let h = l.chord
       ? `<div class="card"><b>${usd(l.price)}</b> &middot; ${fmt(l.acres, 2)} acres of land`
       : `<div class="card"><b>${usd(l.price)}</b> &middot; ${fmt(l.acres, 2)} acres &middot; ${fmt(game.frontageFt)} ft on the water`;
     if (l.kind) h += `<div class="tag">${l.kind === 'ravine' ? '' : '&#9733; '}${KIND_NAME[l.kind]}</div>`;
     if (l.kind === 'ravine') h += '<div class="sub">The whole ravine where the shore folds inland, sold as one big lot. It is steep and awkward, so it sells for less per acre than ordinary lots.</div>';
+    if (l.sold) h += `<div class="sub">Sold for ${usd(l.soldFor)}. Price changes do not touch a sold lot.</div>`;
+    else {
+      const pct = Math.round(game.priceFactor * 100);
+      h += `<label class="priceedit">Asking price <input id="lot-price" type="number" inputmode="numeric" min="500" step="500" value="${l.price}"></label>`;
+      h += `<div class="sub">Suggested ${usd(l.suggested)}${l.custom != null ? ' &middot; <b class="tagc">set by you</b>, so the all-lots setting does not change it' : pct !== 100 ? ` &middot; all-lots setting ${pct}%` : ''}</div>`;
+      if (l.custom != null) h += '<div class="actions"><button data-act="priceReset">Back to suggested</button></div>';
+    }
     if (game.phase === 'sell') {
-      if (l.sold) h += '<div class="sub">Sold. A family is moving in soon (later milestone).</div>';
+      if (l.sold) h += '';
       else {
         const b = buildLine(sel);
         h += b.btn ? `<div class="sub">${b.text}</div>${b.btn}` : `<div class="actions"><button data-act="sell">Sell for ${usd(l.price)}</button></div>`;

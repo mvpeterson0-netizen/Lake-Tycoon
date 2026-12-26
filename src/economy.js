@@ -1,6 +1,6 @@
 // Money rules for lots and roads, kept free of any screen code so a simulation can run them later.
 // Every number comes from constants.js (placeholders).
-import { RING_LAND_COST_PER_ACRE, ROAD_COST_PER_FT, TERRAIN_COSTS_ON, STEEP_EXTRA_PER_FT, CREEK_CROSSING_COST, BRIDGE_EXTRA_PER_FT } from './constants.js';
+import { RING_LAND_COST_PER_ACRE, ROAD_COST_PER_FT, TERRAIN_COSTS_ON, STEEP_EXTRA_PER_FT, CREEK_CROSSING_COST, BRIDGE_EXTRA_PER_FT, PRICE_ROUND } from './constants.js';
 
 export const roadCost = (feet) => feet * ROAD_COST_PER_FT;
 
@@ -35,4 +35,17 @@ export function platTotals(lots, segs, links) {
 export function purchase({ grant, damCost, moveCost, landCost }) {
   const total = damCost + moveCost + landCost;
   return { dam: damCost, move: moveCost, land: landCost, total, left: grant - total };
+}
+
+/** Asking price of a lot. `suggested` is what the layout works out (acreage and premiums); the player may scale all unsold lots
+ *  (factor) or set one lot's price (custom, which the all-lots factor leaves alone). A sold lot keeps the price it sold for. */
+export function askingPrice(lot, factor = 1) {
+  if (lot.sold && lot.soldFor != null) return lot.soldFor;
+  if (lot.custom != null) return lot.custom;
+  return Math.max(PRICE_ROUND, Math.round((lot.suggested * factor) / PRICE_ROUND) * PRICE_ROUND);
+}
+/** Clamp a typed price to a sensible whole-dollar asking price (at least one rounding step). */
+export function cleanPrice(v) {
+  const n = Math.round(Number(v) / PRICE_ROUND) * PRICE_ROUND;
+  return Number.isFinite(n) ? Math.max(PRICE_ROUND, Math.min(n, 100000000)) : null;
 }

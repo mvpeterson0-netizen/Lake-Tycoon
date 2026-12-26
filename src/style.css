@@ -74,3 +74,11 @@ button.ghost { background:#ffffff22; }
 /* while dragging a road dot the card shrinks to one line and moves away from the thumb */
 .pick.drag { padding:5px 10px; }
 .pick.low { top:auto; bottom:8px; }
+
+.priceall { margin: 12px 0; }
+.priceall label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.priceall input[type=range] { width: 100%; }
+.priceall .small { padding: 4px 10px; font-size: 13px; }
+.priceedit { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 14px; }
+.priceedit input { width: 7.5em; font-size: 16px; padding: 6px 8px; border-radius: 8px; border: 1px solid #3b5566; background: #10242f; color: #fff; }
+[hidden] { display: none !important; }
