@@ -55,5 +55,6 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 - `TOWN_RULES_ON` in `src/constants.js` turns the rules on. With it off the town plays by the older rules only. Saves from before the rules are upgraded when opened.
 - `src/choices.js` holds the questions the town asks (weeds, tournaments, rentals, docks and so on), each with two to four answers. `town.js` paces them: everything that asks for the player in a month counts first, and questions fill what is left up to `ASKS_PER_MONTH`. It also tracks boats per acre and water quality.
 - Prices and rates are in `src/constants.js`; what each answer does is in `src/choices.js`.
+- Crowding (`BOATS_OUT`, `BOAT_ACRES_*`, `CROWDED_*`): homes built, lived in or not, put boats on the lake. Fewer acres per boat costs mood, property value, buyer interest and water quality, most of all for A lots. `BLOTS=1 node tools/town-run.mjs lakes.json 15 15` compares no, half and every B lot on lakes measured with their B lots.
 - `ANSWERS=all node tools/town-run.mjs lakes.json 20` compares the answers to each question, one at a time.
 - `node tools/town-run.mjs lakes.json [games] [years]` plays measured lakes for many years under different choices.

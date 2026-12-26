@@ -1,16 +1,19 @@
 // Plays real test lakes for many years with a simple but sensible player, to check the rules in src/town.js.
 //   node tools/town-run.mjs <lakes.json> [games per case] [years]
 // lakes.json: [{ name, h, spent, move, lake: { damCost, acres }, lots: [{ acres, suggested, need }], segs, links }], as measured
-// in the browser when a lot sold at $60k an acre and dam fill cost $15 a cubic yard; both are rescaled to today's constants.
+// in the browser: with `b` (the B lots that fit) at today's prices, otherwise when a lot sold at $60k an acre and dam fill cost $15 a cubic yard; both are rescaled to today's constants.
 import fs from 'node:fs';
 import * as K from '../src/constants.js';
-import { createSim, advance, buildPlant, spend, full, population, requests, acceptOffer } from '../src/sim.js';
+import { createSim, advance, buildPlant, spend, full, population, requests, acceptOffer, meanSatisfaction } from '../src/sim.js';
+import { acresPerBoat } from '../src/mood.js';
 import * as T from '../src/town.js';
 
 const [file, N = 20, YEARS = 20] = process.argv.slice(2);
 const damK = K.COST_PER_YD3_FILL / 15, lotK = K.LOT_PRICE_PER_ACRE / 60000;
 const lakes = JSON.parse(fs.readFileSync(file)).sort((a, b) => a.name.localeCompare(b.name) || a.h - b.h);
-const startCost = (s) => s.spent - s.lake.damCost * (1 - damK);
+const today = (s) => !!s.b; // measured at today's prices, with the B lots that fit in `b`
+const startCost = (s) => (today(s) ? s.spent : s.spent - s.lake.damCost * (1 - damK));
+const damOf = (s) => (today(s) ? s.lake.damCost + (s.lake.spillCost || 0) : s.lake.damCost * damK);
 const med = (a, p = 0.5) => [...a].sort((x, y) => x - y)[Math.floor((a.length - 1) * p)];
 
 function lakeLots(s) {
@@ -18,14 +21,19 @@ function lakeLots(s) {
   for (const l of s.lots) for (const k of l.need) seen[k] = (seen[k] || 0) + 1;
   return s.lots.map((l, i) => {
     const own = l.need.filter((k) => k[0] === 's').sort((a, b) => seen[a] - seen[b])[0]; // its own stretch serves the fewest lots
-    const v = Math.round((l.suggested * lotK) / 500) * 500;
+    const v = Math.round((l.suggested * (today(s) ? 1 : lotK)) / 500) * 500;
     return { id: i, acres: l.acres, need: l.need.map((k) => `0${k}`), seg: own ? +own.slice(1) : -1, active: true, suggested: v, price: v };
   });
 }
 
 function play(s, o, seed) {
   const cash0 = K.STARTER_GRANT - startCost(s);
-  const sim = createSim({ cash: cash0, lots: lakeLots(s), seed, rules: o.rules !== false, damCost: s.lake.damCost * damK, acres: s.lake.acres });
+  const sim = createSim({ cash: cash0, lots: lakeLots(s), seed, rules: o.rules !== false, damCost: damOf(s), acres: s.lake.acres });
+  if (o.b) { // the first share of the real B lots, spread along the road, with their land paid on day one
+    const add = s.b.filter((_, i) => Math.floor((i + 1) * o.b) > Math.floor(i * o.b));
+    for (const l of lakeLots({ ...s, lots: add })) sim.lots.push({ ...l, id: sim.lots.length, row: 'B', no: sim.lots.length, sold: false, home: null, listedMonths: 0 });
+    spend(sim, 'land', add.reduce((a, l) => a + l.acres * K.B_LAND_COST_PER_ACRE, 0));
+  }
   if (o.bLots) for (let i = 0; i < s.lots.length * 0.7; i++) sim.lots.push({ ...sim.lots[i], id: sim.lots.length, row: 'B', acres: 0.4, suggested: 24000, price: 24000, home: null });
   const sites = [s], built = new Set(), lined = new Set();
   const it = (k) => { const S = sites[+k[0]], i = +k.slice(2); return k[1] === 'l' ? S.links[i] : S.segs[i]; };
@@ -78,7 +86,7 @@ function play(s, o, seed) {
       const next = o.expand && !T.expanding(sim) && o.expand[t.expansions.length];
       if (next) {
         const cur = sites.at(-1), acres = (S) => S.lots.reduce((a, l) => a + l.acres, 0);
-        const dam = next.lake.damCost * damK, land = (Math.max(0, next.lake.acres - cur.lake.acres) + Math.max(0, acres(next) - acres(cur))) * K.LAND_COST_PER_ACRE + K.SITE_FIXED_COST;
+        const dam = damOf(next), land = (Math.max(0, next.lake.acres - cur.lake.acres) + Math.max(0, acres(next) - acres(cur))) * K.LAND_COST_PER_ACRE + K.SITE_FIXED_COST;
         const award = Math.min(K.EXPANSION_GRANTS[t.expansions.length].max, dam * K.EXPANSION_GRANT_SHARE);
         if (sim.cash > dam + land + 150000 - (t.peakPop >= K.EXPANSION_GRANTS[t.expansions.length].opens ? award / 3 : 0) && T.startExpansion(sim, { damCost: dam, landCost: land, acres: next.lake.acres })) {
           (out.expandedAt ??= []).push(m); sites.push(next); out.waitLots = true;
@@ -115,7 +123,7 @@ function play(s, o, seed) {
       if (e.type === 'damFailed') out.failed = true;
     }
     if (sim.over) { out.over = m + 1; break; }
-    if (m % 12 === 11) out.yr.push({ cash: sim.cash, pop: r.pop, op: out.ops.slice(-12).reduce((a, v) => a + v, 0) / 12, todo: requests(sim).length, debt: sim.town ? T.debt(sim) : 0 });
+    if (m % 12 === 11) out.yr.push({ cash: sim.cash, pop: r.pop, op: out.ops.slice(-12).reduce((a, v) => a + v, 0) / 12, todo: requests(sim).length, debt: sim.town ? T.debt(sim) : 0, mood: meanSatisfaction(sim), boat: acresPerBoat(sim), aEmpty: sim.lots.filter((l) => l.row !== 'B' && l.home && !l.home.occupied).length });
   }
   for (let m = 11; m < out.ops.length; m++) { const a = out.ops.slice(m - 11, m + 1).reduce((x, y) => x + y, 0); if (a > 0) out.pos ??= m + 1; else out.pos = null; }
   return out;
@@ -148,13 +156,28 @@ if (process.env.ANSWERS) { // compare the answers to each question: the rest are
   }
   process.exit();
 }
+if (process.env.BLOTS) { // no, half or every B lot on each lake that can afford them
+  for (const s of lakes.filter((l) => l.b?.length)) {
+    const land = s.b.reduce((a, l) => a + l.acres * K.B_LAND_COST_PER_ACRE, 0), left = K.STARTER_GRANT - startCost(s);
+    if (left < land + 50000) continue;
+    const boats = (b) => s.lots.length * K.BOATS_OUT.A + b * K.BOATS_OUT.B;
+    const out = [0, 0.5, 1].map((b) => {
+      const R = Array.from({ length: +N }, (_, i) => play(s, { b }, i + 1)), y = (n, f) => med(R.map((r) => r.yr[n - 1]?.[f] ?? 0));
+      return { bust: R.filter((r) => r.over).length, ac: s.lake.acres / boats(Math.floor(s.b.length * b)), pop: y(10, 'pop'), cash: y(10, 'cash') - y(10, 'debt'), cash20: y(+YEARS, 'cash') - y(+YEARS, 'debt'), op: y(10, 'op'), mood: y(10, 'mood'), empty: y(10, 'aEmpty') };
+    });
+    const best = (f) => ['none', 'half', 'all'][out.reduce((a, r, i) => (r[f] > out[a][f] ? i : a), 0)];
+    console.log(`${s.name.padEnd(16)} ${String(s.h).padStart(2)}ft ${s.lake.acres.toFixed(0).padStart(3)}ac A${s.lots.length} B${s.b.length}`.padEnd(38),
+      out.map((r) => `${r.ac.toFixed(1)}ac/boat pop ${r.pop} cash ${k(r.cash)} y${YEARS} ${k(r.cash20)} op ${Math.round(r.op)} mood ${Math.round(r.mood)} emptyA ${r.empty}${r.bust ? ` BUST ${r.bust}` : ''}`).join(' | '), `| best: pop ${best('pop')}, cash ${best('cash20')}`);
+  }
+  process.exit();
+}
 for (const name of [...new Set(lakes.map((l) => l.name))]) {
   const all = lakes.filter((l) => l.name === name && l.lots.length >= 12);
   const fits = all.filter((l) => K.STARTER_GRANT - startCost(l) > 0);
   if (fits.length < 2) continue;
   const small = fits.reduce((a, b) => (Math.abs(startCost(b) - 0.28 * K.STARTER_GRANT) < Math.abs(startCost(a) - 0.28 * K.STARTER_GRANT) ? b : a)), large = fits.at(-1);
   for (const [tag, s] of [['small', small], ['large', large]]) {
-    console.log(`\n## ${name}, ${tag}: ${s.h} ft, ${s.lots.length} lots, dam ${k(s.lake.damCost * damK)}, left ${k(K.STARTER_GRANT - startCost(s))}`);
+    console.log(`\n## ${name}, ${tag}: ${s.h} ft, ${s.lots.length} lots, dam ${k(damOf(s))}, left ${k(K.STARTER_GRANT - startCost(s))}`);
     for (const [cn, c] of Object.entries(CASES)) {
       if (only && !only.includes(cn)) continue;
       const o = { ...c };

@@ -2,7 +2,7 @@
 import { game, money, fmt } from './plan.js';
 import * as K from './constants.js';
 import * as T from './town.js';
-import { complaints, moodSummary, acresPerBoat, damGrade, crowdMood, waterMood, mod, COMPLAINTS } from './mood.js';
+import { complaints, moodSummary, acresPerBoat, damGrade, crowdMood, lakeUse, waterMood, mod, COMPLAINTS } from './mood.js';
 import { occupied } from './simbase.js';
 import { lotName } from './economy.js';
 
@@ -72,13 +72,15 @@ export function damPane() {
   let h = '';
   if (d.drainLeft > 0) h += `<p class="note bad">Dam failed. The lake is empty for ${plural(d.drainLeft, 'more month')} and no lots sell.</p>`;
   h += table(row('Rating', `${d.rating}, ${g.name.toLowerCase()}`, g.mood < 0 ? 'bad' : '') + row('Chance of failure a year', `${(g.fail * 100).toFixed(1)}%`) +
-    row('A failure would cost', money(d.cost * K.DAM_FAILURE_SHARE * Math.max(0, 1 - mod(sim, 'damCover')))));
+    row(mod(sim, 'damCover') ? 'A failure would cost, insured' : 'A failure would cost', money(d.cost * K.DAM_FAILURE_SHARE * Math.max(0, 1 - mod(sim, 'damCover')))));
   h += head('Upkeep a year') + chips('upkeep', Object.entries(K.DAM_UPKEEP).map(([id, u]) => ({ id, name: `${u.name} ${money(d.cost * u.share)}`, sub: u.rating ? `rating ${signed(u.rating)}` : 'holds rating' })), d.upkeep);
   if (d.order) h += `<div class="actions">${btn('order', `Repair the dam ${money(d.order.cost)}`, { off: sim.cash < d.order.cost })}</div>`;
   if (t.acres) {
-    const a = acresPerBoat(sim), mw = waterMood(t.water), mb = crowdMood(a);
+    const a = acresPerBoat(sim), mw = waterMood(t.water), mb = crowdMood(a), full = lakeUse(t.acres, sim.lots.filter((l) => l.active), mod(sim, 'traffic')), extra = Math.round(mod(sim, 'traffic') * 100);
     h += head('Lake', 'mood') + table(row(`Water quality ${Math.round(t.water)}`, signed(mw), mw <= -3 ? 'bad' : '') +
-      row(Number.isFinite(a) ? `Boats, ${fmt(a, 1)} acres each` : 'No boats yet', signed(mb), mb < 0 ? 'bad' : ''));
+      (d.drainLeft > 0 ? '' : row(Number.isFinite(a) ? `Boats, ${fmt(a, 1)} acres each` : 'No boats yet', signed(mb), mb < 0 ? 'bad' : '') +
+        (extra ? row('Boats from your answers', `${signed(extra)}%`) : '') +
+        row(`When full, ${fmt(full.acres, 1)} acres each`, signed(full.mood), full.crowd ? 'bad' : '')));
   }
   const roads = Object.values(t.roads);
   if (roads.length) {
@@ -96,7 +98,7 @@ const loanChoices = (room) => {
 };
 export function moneyPane() {
   const sim = game.sim, t = sim.town, room = T.loanRoom(sim), debt = T.debt(sim);
-  let h = head('Loans', `${K.LOAN_RATE * 100}%, ${K.LOAN_MONTHS / 12} years`);
+  let h = head('Loans', `${Math.round(K.LOAN_RATE * 1000) / 10}%, ${K.LOAN_MONTHS / 12} years`);
   h += table(row('Owed', money(debt)) + row('Can still borrow', money(room)));
   const amounts = loanChoices(room);
   if (amounts.length) {

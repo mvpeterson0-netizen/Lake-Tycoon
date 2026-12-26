@@ -29,9 +29,8 @@ export const over = (sim, kind) => homesOn(sim, kind) > capacity(sim, kind);
 export const full = (sim, kind) => homesOn(sim, kind) >= capacity(sim, kind);
 export const population = (sim) => occupied(sim).reduce((a, l) => a + RESIDENTS[l.home.level - 1], 0);
 
+/** What a home and its lot are worth on an uncrowded lake (see valueNow in mood.js). */
 export function homeValue(l, level = l.home?.level || 1) {
   const size = clamp(Math.pow(l.acres / 0.4, 0.4), 0.8, 1.6);
   return l.suggested + BUILD_VALUE[level - 1] * size;
 }
-/** Value of every lived-in home: what fees, assessments and loans are worked out from. */
-export const propertyValue = (sim) => occupied(sim).reduce((a, l) => a + homeValue(l), 0);

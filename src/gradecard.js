@@ -20,6 +20,8 @@ function meter(cost, grant) {
 
 const tr = (k, v, cls = '') => `<tr><th>${k}</th><td class="${cls}">${v}</td></tr>`;
 
+const river = (r) => (r.spill > 0 ? tr('River spillway', `${mil(r.spill)}, drains ${fmt(r.sqmi)} sq mi`) : '');
+
 export function gradeHtml(g) {
   const w = gradeWord(g);
   const head = `<div class="g-head"><b class="g-word ${w.tone}">${w.word}</b><span class="g-est">est.</span></div>`;
@@ -28,13 +30,14 @@ export function gradeHtml(g) {
   const s = g.starter;
   const lo = s.status === 'edge' ? '&ge;' : '';
   if (g.status === 'too-costly') {
-    return `${head}<table class="g-tab">${tr('Smallest lake', `${lo}${fmt(roughAcres(s.acres))} ac, ${fmt(s.ft)} ft dam`)}${tr('Cost', `${lo}${mil(s.total)} of ${mil(g.grant)}`, 'bad')}</table>${meter(s.total, g.grant)}`;
+    return `${head}<table class="g-tab">${tr('Smallest lake', `${lo}${fmt(roughAcres(s.acres))} ac, ${fmt(s.ft)} ft dam`)}${tr('Cost', `${lo}${mil(s.total)} of ${mil(g.grant)}`, 'bad')}${river(s)}</table>${meter(s.total, g.grant)}`;
   }
   const a = g.afford, t = g.at10;
   const rows = [
     tr('Grant buys', `${a.open ? '&ge;' : '~'}${fmt(roughAcres(a.acres))} ac, ~${fmt(roughLots(a.lots))} lots`),
     tr('Dam, shore', `&le;${fmt(Math.round(a.ft))} ft, ${fmt(a.shoreMi, 1)} mi`),
     tr('Cheapest lake', `${lo}${mil(s.total)} of ${mil(g.grant)}`),
+    river(s),
     t ? tr('10 ft dam', `${t.status === 'edge' ? '&ge;' : ''}${mil(t.total)}${t.total > g.budget ? ' over' : ''}`, t.total > g.budget ? 'bad' : '') : '',
   ].join('');
   const order = { downstream: 0, taller: 1, dig: 2 };

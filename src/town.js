@@ -11,12 +11,12 @@ import {
   GRANT_HOMES_SHARE, SETTLEMENT_GRANT, EXPANSION_GRANT_SHARE, EXPANSION_GRANTS, MARINA_GRANT, RANKS,
   DAM_START_RATING, DAM_INSPECTION_COST, DAM_UPKEEP, DAM_GRADES, DAM_ORDER_SHARE, DAM_FAILURE_SHARE, DAM_DRAINED_MONTHS, LAKE_FILL_MONTHS,
   ASKS_PER_MONTH, CHOICE_MIN_HOMES, CHOICE_MAX_OPEN, CHOICE_MONTHS, CHOICE_MOOD_MIN, CHOICE_MOOD_MAX, BROKEN_PROMISE_MOOD, REPAVE_ASK_SHARE,
-  WATER_NATURAL, WATER_RECOVERY, WATER_RUNOFF, BOAT_ACRES_GOOD,
+  WATER_NATURAL, WATER_RECOVERY, WATER_RUNOFF, WATER_WAKES, BOAT_ACRES_GOOD,
   LEAVE_SAT, LEAVE_MONTHS, FAIR_RATE_TOTAL, BANKRUPT_MONTHS, RESIDENTS,
 } from './constants.js';
-import { DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, operating, spend, earn, homes, occupied, population, propertyValue, full } from './simbase.js';
+import { DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, operating, spend, earn, homes, occupied, population, full } from './simbase.js';
 import { lotName } from './economy.js';
-import { COMPLAINTS, complaints, damGrade, roadKey, moodContext, moodParts, mod, acresPerBoat, BASE_MOOD } from './mood.js';
+import { COMPLAINTS, complaints, damGrade, roadKey, moodContext, moodParts, mod, acresPerBoat, crowdNow, crowdValue, propertyValue, BASE_MOOD } from './mood.js';
 import { CHOICES, choiceTitle, choiceOptions, effectLines } from './choices.js';
 
 const newDam = (cost) => ({ cost, condition: DAM_START_RATING, rating: DAM_START_RATING, upkeep: 'standard', order: null, drainLeft: 0, failures: 0 });
@@ -62,7 +62,7 @@ export const drained = (sim) => !!sim.town && sim.town.dam.drainLeft > 0;
 
 // ---------- what buyers want ----------
 export const lotSize = (l) => LOT_SIZES.find((s) => l.acres < s.below).id;
-export const demandFor = (sim, l) => (sim.town ? sim.town.demand[lotSize(l)] * Math.max(0.1, 1 + mod(sim, 'sales')) : 1);
+export const demandFor = (sim, l, crowd = crowdNow(sim)) => (sim.town ? sim.town.demand[lotSize(l)] * Math.max(0.1, 1 + mod(sim, 'sales')) * crowdValue(l, crowd) : 1);
 
 // ---------- services ----------
 export function buildService(sim, id) {
@@ -347,7 +347,7 @@ export function rank(sim) {
 function stepWater(sim) {
   const t = sim.town;
   if (!t.acres || t.dam.drainLeft > 0) return;
-  const load = (occupied(sim).length / t.acres) * WATER_RUNOFF * Math.max(0, 1 + mod(sim, 'runoff'));
+  const load = (occupied(sim).length / t.acres) * WATER_RUNOFF * Math.max(0, 1 + mod(sim, 'runoff')) + WATER_WAKES * crowdNow(sim);
   t.water = clamp(t.water + (WATER_NATURAL - t.water) * WATER_RECOVERY - load, 0, 100);
 }
 

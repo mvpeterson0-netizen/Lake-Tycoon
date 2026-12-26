@@ -9,14 +9,14 @@ import {
   OFFER_SINGLE_FACTOR, OFFER_BULK_FACTOR, OFFER_MONTHS, MOVE_IN_SAT, LEAVE_SAT, GROW_SAT, LEAVE_MONTHS, BANKRUPT_MONTHS,
 } from './constants.js';
 import {
-  DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, ledgerIncome, ledgerSpent, operating, spend, capacity, homes, homesOn, full, population, homeValue,
+  DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, ledgerIncome, ledgerSpent, operating, spend, capacity, homes, homesOn, full, population,
 } from './simbase.js';
 import { lotName } from './economy.js';
-import { moodContext, satisfaction, meanSatisfaction, mod } from './mood.js';
+import { moodContext, satisfaction, meanSatisfaction, mod, crowdNow, valueNow } from './mood.js';
 import { newTown, townMonth, townRequests, newTaste, drained, demandFor } from './town.js';
 
 export { DAYS_PER_MONTH, monthIndex, emptyLedger, spend, capacity, homesOn, over, full, population, homeValue } from './simbase.js';
-export { satisfaction, meanSatisfaction } from './mood.js';
+export { satisfaction, meanSatisfaction, valueNow } from './mood.js';
 
 function mulberry32(a) {
   const r = () => {
@@ -34,7 +34,7 @@ export const rngState = (sim) => sim.rng.getState();
 export const setRngState = (sim, v) => sim.rng.setState(v);
 
 /** Start a town. `lots` are the plan's lot objects; they are given the sim's fields.
- *  `rules` adds the rules in town.js (dam upkeep, incidents, loans, grants...); `damCost` is what the dam itself cost and `acres`
+ *  `rules` adds the rules in town.js (dam upkeep, incidents, loans, grants...); `damCost` is what the dam and its river spillway cost and `acres`
  *  the size of the lake. */
 export function createSim({ cash, lots, seed = 1, rules = false, damCost = 0, acres = 0 }) {
   for (const l of lots) {
@@ -71,11 +71,11 @@ export function appeal(sim) {
   return (0.6 + (meanSatisfaction(sim) / 100) * 0.8) * rateFactor;
 }
 /** Chance per month that a lot on the market finds a buyer. */
-export function saleRate(sim, l, townAppeal = appeal(sim)) {
+export function saleRate(sim, l, townAppeal = appeal(sim), crowd = crowdNow(sim)) {
   if (l.sold || !l.active || !l.roadOk || drained(sim)) return 0;
   const price = clamp(Math.pow(l.price / l.suggested, -PRICE_SENSITIVITY), 0.05, 3);
   const svc = l.water && l.power ? 1 : l.water || l.power ? 0.5 : 0.25;
-  return 1 - Math.exp(-BASE_SALE_RATE * price * svc * townAppeal * demandFor(sim, l));
+  return 1 - Math.exp(-BASE_SALE_RATE * price * svc * townAppeal * demandFor(sim, l, crowd));
 }
 
 /** Small tasks for the player, worked out from the state (nothing is stored). With the town.js rules on, the most urgent come first. */
@@ -139,10 +139,10 @@ export function monthStep(sim) {
   const r = { month: m, label: monthLabel(m), sold: 0, built: 0, movedIn: 0, movedOut: 0, grew: 0, popBefore: population(sim) };
   const rng = sim.rng;
 
-  const townAppeal = appeal(sim); // the same all through the buyers' turn: no home changes in it
+  const townAppeal = appeal(sim), crowd = crowdNow(sim); // the same all through the buyers' turn: no home changes in it
   for (const l of sim.lots) { // buyers
     if (!l.active || l.sold || !l.roadOk) continue;
-    if (rng() < saleRate(sim, l, townAppeal)) {
+    if (rng() < saleRate(sim, l, townAppeal, crowd)) {
       l.sold = true; l.soldFor = l.price; sim.cash += l.price; sim.ledger.lotSales += l.price; r.sold++;
       sim.events.push({ type: 'sold', lot: l.id });
     } else l.listedMonths++;
@@ -165,9 +165,9 @@ export function monthStep(sim) {
       else if (sat >= GROW_SAT && h.level < maxLevel(l) && rng() < GROW_CHANCE) { h.level++; r.grew++; }
     } else if (sat >= MOVE_IN_SAT && rng() < 0.3 * appeal(sim)) { h.occupied = true; r.movedIn += RESIDENTS[h.level - 1]; }
   }
-  const occ = homes(sim).filter((l) => l.home.occupied);
+  const occ = homes(sim).filter((l) => l.home.occupied), crowdedNow = crowdNow(sim);
   for (const l of occ) { // fees on property value only, no flat fee per lot
-    const v = homeValue(l);
+    const v = valueNow(sim, l, crowdedNow);
     if (l.water) sim.ledger.waterFees += (v * sim.rates.water) / 12;
     if (l.power) sim.ledger.powerFees += (v * sim.rates.power) / 12;
   }

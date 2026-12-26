@@ -4,6 +4,7 @@ import {
   DAM_SIDE_SLOPE, FREEBOARD_M, COST_PER_YD3_FILL, SPILLWAY_FRACTION,
   LAND_COST_PER_ACRE, SITE_FIXED_COST,
 } from './constants.js';
+import { riverSpillway } from './economy.js';
 
 const LEAK_WINDOW = 25; // cells: how far downstream of the wall we look for escaping water
 const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -208,6 +209,29 @@ export function damBaseElevation(dem, dam) {
   return m;
 }
 
+/** Land (square miles) that drains to the biggest river this dam holds back: one that crosses the wall or runs under the lake. 0 for small streams. */
+export function riverAt(dem, dam, water) {
+  const { n } = dem;
+  const { a, b } = dam;
+  const side = (p, q, x, y) => (q.x - p.x) * (y - p.y) - (q.y - p.y) * (x - p.x);
+  let best = 0;
+  for (const r of dem.rivers || []) {
+    if (r.sqmi <= best) continue;
+    let wet = 0, hit = false;
+    for (let i = 1; i < r.xs.length && !hit; i++) {
+      const p = { x: r.xs[i - 1], y: r.ys[i - 1] }, q = { x: r.xs[i], y: r.ys[i] };
+      if (side(a, b, p.x, p.y) * side(a, b, q.x, q.y) < 0 && side(p, q, a.x, a.y) * side(p, q, b.x, b.y) < 0) { hit = true; break; }
+      const steps = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y)));
+      for (let s = 0; s < steps; s++) {
+        const x = Math.round(p.x + ((q.x - p.x) * s) / steps), y = Math.round(p.y + ((q.y - p.y) * s) / steps);
+        if (x >= 0 && y >= 0 && x < n && y < n && water[y * n + x] && ++wet >= 5) { hit = true; break; }
+      }
+    }
+    if (hit) best = r.sqmi;
+  }
+  return best;
+}
+
 /**
  * Fill the lake upstream of the dam to (base + heightM).
  * Returns the water mask, stats and a `status` of 'ok' | 'dry' | 'leak' | 'edge'.
@@ -310,13 +334,15 @@ export function computeLake(dem, dam, heightM) {
   const damYd3 = damVolM3 / M3_PER_YD3;
   const damCost = damYd3 * COST_PER_YD3_FILL * (1 + SPILLWAY_FRACTION);
   const landCost = acres * LAND_COST_PER_ACRE;
-  const cost = heightM > 0 ? damCost + landCost + SITE_FIXED_COST : 0;
+  const river = riverAt(dem, dam, water);
+  const spillCost = heightM > 0 && count ? riverSpillway(river) : 0;
+  const cost = heightM > 0 ? damCost + spillCost + landCost + SITE_FIXED_COST : 0;
 
   const status = leak ? 'leak' : count === 0 ? 'dry' : edge ? 'edge' : 'ok';
   return {
     water, spill, spillAcres, status, level, crest, acres, shorelineMiles,
     maxDepthM: maxDepth, volumeAcreFt: volume / M3_PER_ACRE_FT,
     damLengthM: lenCells * cell, damHeightM: heightM + FREEBOARD_M,
-    damCost, landCost, cost,
+    damCost, spillCost, riverSqMi: river, landCost, cost,
   };
 }

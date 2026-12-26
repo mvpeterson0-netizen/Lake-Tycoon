@@ -13,6 +13,11 @@ export const FREEBOARD_M = 0.9; // dam crest sits this far above the water
 
 export const COST_PER_YD3_FILL = 10; // $ per cubic yard of embankment
 export const SPILLWAY_FRACTION = 0.15; // extra on top of embankment cost
+// A dam on a river needs a spillway big enough for the river's floods. Placeholder: grows with the square root of the land that drains to
+// the dam, and is nothing for the ordinary streams below RIVER_FROM_SQMI. Set RIVER_SPILLWAY_ON to false to switch the rule off.
+export const RIVER_SPILLWAY_ON = true;
+export const RIVER_FROM_SQMI = 20;
+export const RIVER_SPILLWAY_COST = 25000; // $ x (sqrt(square miles drained) - sqrt(RIVER_FROM_SQMI))
 export const LAND_COST_PER_ACRE = 12000; // $ per flooded acre
 export const SITE_FIXED_COST = 25000; // surveys, permits, etc.
 
@@ -144,10 +149,15 @@ export const CHOICE_MIN_HOMES = 3, CHOICE_MAX_OPEN = 2, CHOICE_MONTHS = 2; // mo
 export const CHOICE_MOOD_MIN = -10, CHOICE_MOOD_MAX = 8; // limits of the fading mood that answers leave behind
 export const BROKEN_PROMISE_MOOD = -8;     // raising rates after promising not to
 export const REPAVE_ASK_SHARE = 0.1;       // the to-do list asks for repaving once this share of the road length is worn
-// Boats and water quality. First guesses. B lots (across the street, row 'B') use the lake less than lakefront A lots.
-export const BOATS_OUT = { A: 0.15, B: 0.08 }; // boats on the water per home at a busy time
-export const BOAT_ACRES_GOOD = 5, BOAT_ACRES_BAD = 1.5, CROWDED_MOOD = -8; // acres per boat: no mood cost at GOOD, all of it at BAD
-export const WATER_NATURAL = 70, WATER_RECOVERY = 0.01, WATER_RUNOFF = 0.12; // quality drifts back to natural; homes per acre pull it down each month
+// Boats, crowding and water quality. ALL FIRST GUESSES. Homes across the road (B lots) go out on the water about two thirds as often as
+// lakefront homes, but add as much runoff. Crowding is what limits B lots: a big lake has room for them, a small one does not
+// (tuned on 22 measured lakes with BLOTS=1 in tools/town-run.mjs).
+export const BOATS_OUT = { A: 0.15, B: 0.1 }; // boats on the water per home at a busy time
+export const BOAT_ACRES_GOOD = 3, BOAT_ACRES_BAD = 1.25; // acres per boat: no harm at GOOD, all of it at BAD
+export const CROWDED_MOOD = { A: -50, B: -30 };  // lakefront owners bought the lake, so they mind most
+export const CROWDED_VALUE = { A: 0.4, B: 0.2 }; // share of property value and of buyer interest lost on a fully crowded lake
+export const WATER_NATURAL = 70, WATER_RECOVERY = 0.01; // quality drifts back to natural
+export const WATER_RUNOFF = 0.12, WATER_WAKES = 0.25; // points a month lost per home per acre, and to wakes on a fully crowded lake
 export const WATER_MOOD = [[20, -10], [70, 0], [95, 5]]; // quality and the mood that goes with it
 // Which lot sizes buyers want now (speeds sales up or slows them down; the range is a first guess)
 export const LOT_SIZES = [{ id: 'small', name: 'Small', below: 0.3 }, { id: 'standard', name: 'Standard', below: 1 }, { id: 'large', name: 'Large', below: Infinity }]; // acres

@@ -116,7 +116,7 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 .grid th { background:var(--head); color:var(--soft); position:sticky; top:0; z-index:1; }
 .grid td { border-right:1px solid #eaedea; } .grid td:last-child { border-right:0; }
 .grid .l { text-align:left; }
-#left .grid th, #left .grid td { padding:3px 6px; }
+#left .grid th, #left .grid td, #right .grid th, #right .grid td { padding:3px 6px; }
 .grid td.s { background:#eaf7ec; } .grid td.v { background:#fdf6df; } .grid td.neg { color:var(--bad); }
 .grid tr.on td { background:var(--pick); }
 #lots-table tbody tr { cursor:pointer; }
@@ -156,7 +156,7 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
   #kpis { justify-content:flex-end; } #kpis div { flex:0 0 auto; min-width:76px; padding:3px 12px; border-right:0; border-left:1px solid var(--rule); }
   #scout:not(.hidden) { display:grid; grid-template:auto auto minmax(0,1fr) / 340px minmax(0,1fr); }
   #scout header { grid-column:1 / -1; } #map { grid-area:2 / 2 / 4 / 3; } .saves { grid-area:2 / 1; } #sheet { grid-area:3 / 1; border-top:0; }
-  #site-body { display:grid; grid-template:minmax(0,1fr) auto / 268px minmax(0,1fr) 288px; }
+  #site-body { display:grid; grid-template:minmax(0,1fr) auto / 284px minmax(0,1fr) 312px; }
   #left { order:0; } #stage { order:1; } #right { order:2; } #bar { order:3; }
   #left, #right { display:flex; flex-direction:column; min-height:0; overflow:auto; background:var(--paper); }
   #left { border-right:1px solid var(--rule); } #right { border-left:1px solid var(--rule); }

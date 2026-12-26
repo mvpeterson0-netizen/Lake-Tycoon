@@ -5,7 +5,7 @@
 // It grades the one spot the player tapped. It never ranks or suggests places.
 import { buildDem, SITE_SIZE_M } from './terrain.js';
 import { gradeDem, GRADE_ZOOM } from './gradecalc.js';
-import { data } from './data.js';
+import { data, riversFor } from './data.js';
 import { STARTER_GRANT } from './constants.js';
 
 export * from './gradecalc.js';
@@ -23,6 +23,7 @@ function attachMapData(d) {
   d.mercY0 = latToMy(d.lat0);
   d.noBuild = null;
   d.roads = [];
+  d.rivers = riversFor(d);
   if (!data.ready) return;
   const mercPerCell = d.cell / (EARTH_C * Math.cos((d.lat * Math.PI) / 180));
   const lim = d.n * mercPerCell;

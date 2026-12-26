@@ -29,16 +29,16 @@ export const CHOICES = {
     { label: 'Panfish', cash: -per(c, 120, 10), mood: 1 },
     { label: 'Skip this year', mood: -1 }] },
   tournament: { title: 'Fishing club wants a tournament', rest: 12, weight: 3, options: (c) => [
-    { label: 'Open to all', cash: per(c, 900, 60), mood: -1.5, water: -1, mods: { sales: [0.1, 3], traffic: [0.4, 1] } },
+    { label: 'Open to all', cash: per(c, 900, 60), mood: -1.5, water: -1, mods: { sales: [0.1, 3], traffic: [0.2, 1] } },
     { label: 'Residents only', cash: -per(c, 100, 6), mood: 2 },
     { label: 'Turn it down' }] },
   daypass: { title: 'Visitors ask for day passes', rest: 18, weight: 3, when: (s) => s.homes >= 8, options: (c) => [
-    { label: 'Sell passes', mood: -2, mods: { income: [per(c, 60, 7), 12], traffic: [0.4, 12] } },
-    { label: 'Weekdays only', mood: -1, mods: { income: [per(c, 25, 3), 12], traffic: [0.12, 12] } },
+    { label: 'Sell passes', mood: -2, mods: { income: [per(c, 60, 7), 12], traffic: [0.15, 12] } },
+    { label: 'Weekdays only', mood: -1, mods: { income: [per(c, 25, 3), 12], traffic: [0.05, 12] } },
     { label: 'Keep it private', mood: 1 }] },
   wake: { title: 'Too many boats', rest: 18, weight: 5, when: (s) => s.crowded, options: (c) => [
-    { label: 'No-wake evenings', mood: -2, mods: { traffic: [-0.3, 24] } },
-    { label: 'Charge for boat stickers', mood: -3, mods: { traffic: [-0.2, 24], income: [per(c, 20, 3), 24] } },
+    { label: 'No-wake evenings', mood: -2, mods: { traffic: [-0.15, 24] } },
+    { label: 'Charge for boat stickers', mood: -3, mods: { traffic: [-0.08, 24], income: [per(c, 20, 3), 24] } },
     { label: 'Leave it open', mood: 1 }] },
   festival: { title: 'Summer lake festival', rest: 12, weight: 3, options: (c) => [
     { label: 'Fireworks and band', cash: -per(c, 900, 55), mood: 4, mods: { sales: [0.2, 3] } },
@@ -49,8 +49,8 @@ export const CHOICES = {
     { label: 'Disguise it as a pine', mood: -1, mods: { income: [per(c, 110, 0), 96], fees: [-0.01, 96], sales: [-0.03, 96] } },
     { label: 'Turn it down' }] },
   rentals: { title: 'Owners want to rent by the week', rest: 36, weight: 2, when: (s) => s.homes >= 10, options: () => [
-    { label: 'Allow, with a permit fee', mood: -3, mods: { fees: [0.05, 24], traffic: [0.25, 24], incidents: [0.3, 24] } },
-    { label: 'Four weeks a year', mood: -1, mods: { fees: [0.02, 24], traffic: [0.05, 24] } },
+    { label: 'Allow, with a permit fee', mood: -3, mods: { fees: [0.05, 24], traffic: [0.1, 24], incidents: [0.3, 24] } },
+    { label: 'Four weeks a year', mood: -1, mods: { fees: [0.02, 24], traffic: [0.02, 24] } },
     { label: 'Ban it', mood: 1 }] },
   power: { title: 'Power supplier offers a fixed price', rest: 24, weight: 2, when: (s) => s.homes >= 5, options: () => [
     { label: 'Lock it in, 4% more', mods: { powerCost: [0.04, 24] } },

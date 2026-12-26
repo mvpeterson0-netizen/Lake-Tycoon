@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import * as K from '../src/constants.js';
 import { createSim, advance, buildPlant, requests, setRate, population } from '../src/sim.js';
 import { CHOICES, choiceOptions, effectLines } from '../src/choices.js';
-import { mod, moodParts, waterMood, crowdMood, acresPerBoat } from '../src/mood.js';
+import { mod, moodParts, waterMood, crowdMood, acresPerBoat, lakeUse, valueNow } from '../src/mood.js';
 import * as T from '../src/town.js';
+import { demandFor } from '../src/town.js';
 
 const town = (n = 30, { homes = n, seed = 3, acres = 30, cash = 1e6 } = {}) => {
   const lots = Array.from({ length: n }, (_, i) => ({ id: i, seg: Math.floor(i / 4), active: true, suggested: 48000, price: 48000, acres: 0.4, roadOk: true, water: true, power: true }));
@@ -73,7 +74,7 @@ test('an answer moves money, mood and water, and its running changes end on time
   assert.equal(T.choose(sim, 900, 0), false); // already answered
   ask(sim, 'daypass');
   T.choose(sim, 900, 0);
-  assert.equal(mod(sim, 'traffic'), 0.4);
+  assert.equal(mod(sim, 'traffic'), 0.15);
   const rent = mod(sim, 'income');
   assert.ok(rent > 0);
   sim.town.choices = [];
@@ -158,4 +159,20 @@ test('water quality sinks with many homes per acre and lifts or lowers mood', ()
   for (let i = 0; i < 60; i++) { month(sim); sim.town.choices = []; }
   assert.ok(sim.town.water < 62);
   assert.ok(population(sim) > 0);
+});
+test('every B lot fits on a big lake and crowds a small one, and crowding costs mood, value and buyers', () => {
+  const lots = [...Array(30).fill({ row: 'A' }), ...Array(30).fill({ row: 'B' })];
+  assert.equal(lakeUse(60, lots).word, 'fine');
+  const s = lakeUse(15, lots);
+  assert.equal(s.word, 'crowded');
+  assert.ok(s.mood < -15 && s.roomB >= 0);
+  const fits = lakeUse(20, lots.slice(0, 30)).roomB;
+  assert.equal(lakeUse(20, [...lots.slice(0, 30), ...Array(fits).fill({ row: 'B' })]).crowd, 0);
+  assert.ok(lakeUse(20, [...lots.slice(0, 30), ...Array(fits + 1).fill({ row: 'B' })]).crowd > 0);
+  const small = town(30, { acres: 8 }), big = town(30, { acres: 80 }), l = small.lots[0];
+  assert.ok(valueNow(small, l) < valueNow(big, l) * 0.9);
+  assert.ok(demandFor(small, l) < demandFor(big, l) * 0.9);
+  assert.equal(valueNow(small, { ...l, row: 'B' }) > valueNow(small, l), true);
+  small.lots.slice(15).forEach((x) => { x.home.occupied = false; });
+  assert.equal(acresPerBoat(small), 8 / (30 * 0.15)); // empty homes still count
 });
