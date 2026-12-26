@@ -88,12 +88,15 @@ header { display:flex; align-items:stretch; background:var(--paper); border-bott
 .speeds button.on { background:var(--go); color:var(--go-ink); }
 .clock.hint-play button[data-speed="1"] { outline:2px solid #d99a1c; z-index:1; }
 .key { display:flex; align-items:center; gap:4px; font-size:11px; color:var(--soft); white-space:nowrap; }
+.key span { display:inline-flex; align-items:center; gap:4px; }
 .key.hidden { display:none; }
 #tagkey { margin-left:auto; }
 .key i { width:9px; height:9px; border:1px solid #0006; margin-left:5px; }
 .k-ask { background:#fff; } .k-sold { background:#a5f0ae; } .k-value { background:#ffe48f; }
 .k-point { background:#ffcf5a; } .k-view { background:#cda6ff; } .k-ravine { background:#5fdcbc; } .k-link { background:#a4e2ff; }
-.pane > .key { padding:0 8px 6px; }
+.k-b { background:#ffb08a; }
+.blots { display:flex; align-items:center; border-top:1px solid var(--rule); border-bottom:1px solid var(--rule); } .blots span { flex:1; padding:0 8px; } .blots .chip { flex:0 0 72px; min-height:32px; border-left:1px solid var(--rule); border-right:0; }
+.pane > .key { padding:4px 8px 6px; flex-wrap:wrap; }
 
 #tabs { order:3; display:flex; background:var(--head); border-top:1px solid var(--rule); }
 #tabs button { flex:1; border:0; border-right:1px solid var(--rule); border-radius:0; background:none; color:var(--soft); padding:0 4px; min-height:32px; }
@@ -131,7 +134,7 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 #lot-price { width:104px; height:28px; font-size:16px; text-align:right; padding:0 4px; border:1px solid #8fa197; border-radius:2px; background:#fff; color:var(--ink); } /* 16px stops iPhones zooming in on it */
 .req { display:block; width:100%; min-height:30px; text-align:left; font-weight:500; white-space:normal; background:var(--paper); color:var(--ink); border:0; border-bottom:1px solid var(--rule); border-left:3px solid #d99a1c; border-radius:0; padding:4px 8px; }
 .req.rates, .req.capacity, .req.costs, .req.unhappy { border-left-color:var(--bad); }
-.req.road, .req.plant { border-left-color:#3d7ea8; }
+.req.road, .req.blots, .req.plant { border-left-color:#3d7ea8; }
 .offer { display:flex; align-items:center; gap:6px; padding:4px 8px; border-bottom:1px solid var(--rule); border-left:3px solid var(--good); }
 .offer span { flex:1; } .offer small { display:block; font-size:11px; color:var(--soft); }
 

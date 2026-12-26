@@ -8,6 +8,7 @@ import {
   DEFAULT_RATES, MAX_RATE, BASE_SALE_RATE, PRICE_SENSITIVITY, BUILD_CHANCE, GROW_CHANCE, BUILD_VALUE, RESIDENTS,
   OFFER_SINGLE_FACTOR, OFFER_BULK_FACTOR, OFFER_MONTHS, MOVE_IN_SAT, LEAVE_SAT, GROW_SAT, LEAVE_MONTHS, BANKRUPT_MONTHS, DAYS_PER_YEAR,
 } from './constants.js';
+import { lotName } from './economy.js';
 
 export const DAYS_PER_MONTH = DAYS_PER_YEAR / 12;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -25,7 +26,7 @@ function mulberry32(a) {
 /** The random generator's position, so a saved game carries on with the same dice. */
 export const rngState = (sim) => sim.rng.getState();
 export const setRngState = (sim, v) => sim.rng.setState(v);
-export const emptyLedger = () => ({ lotSales: 0, waterFees: 0, powerFees: 0, roads: 0, lines: 0, plants: 0, waterOps: 0, powerOps: 0 });
+export const emptyLedger = () => ({ lotSales: 0, waterFees: 0, powerFees: 0, land: 0, roads: 0, lines: 0, plants: 0, waterOps: 0, powerOps: 0 });
 
 /** Start a town. `lots` are the plan's lot objects; they are given the sim's fields. */
 export function createSim({ cash, lots, seed = 1 }) {
@@ -45,7 +46,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export const monthLabel = (m) => `${MONTHS[m % 12]} Y${Math.floor(m / 12) + 1}`;
 export const dateLabel = (sim) => monthLabel(monthIndex(sim));
 
-export function spend(sim, cat, amt) { sim.cash -= amt; sim.ledger[cat] += amt; }
+export function spend(sim, cat, amt) { sim.cash -= amt; sim.ledger[cat] = (sim.ledger[cat] || 0) + amt; } // (a save from before a category existed lacks it)
 export const capacity = (sim, kind) => sim.plants[kind] * HOMES_PER_PLANT;
 const homes = (sim) => sim.lots.filter((l) => l.active && l.home);
 export const homesOn = (sim, kind) => homes(sim).filter((l) => l[kind]).length;
@@ -104,8 +105,8 @@ export function requests(sim) {
   const owners = sim.lots.filter((l) => l.active && l.sold && !l.home);
   for (const l of owners) {
     if (!l.roadOk) continue;
-    if (!l.water) out.push({ kind: 'water', lot: l.id, text: `Lot ${l.id + 1} has no water` });
-    else if (!l.power) out.push({ kind: 'power', lot: l.id, text: `Lot ${l.id + 1} has no power` });
+    if (!l.water) out.push({ kind: 'water', lot: l.id, text: `Lot ${lotName(l)} has no water` });
+    else if (!l.power) out.push({ kind: 'power', lot: l.id, text: `Lot ${lotName(l)} has no power` });
   }
   for (const k of ['water', 'power']) {
     const waiting = owners.filter((l) => l.roadOk && l.water && l.power).length;
@@ -122,8 +123,8 @@ export function requests(sim) {
   }
   const t = sim.rates.water + sim.rates.power;
   if (t > FAIR_RATE_TOTAL * 1.4 && homes(sim).length) out.push({ kind: 'rates', text: 'Residents say rates are too high' });
-  for (const l of homes(sim)) if (l.home.occupied && l.home.unhappy >= 2) out.push({ kind: 'unhappy', lot: l.id, text: `Lot ${l.id + 1} may move out` });
-  for (const l of sim.lots) if (l.active && !l.sold && l.roadOk && l.listedMonths >= 6 && l.price > l.suggested * 1.25) out.push({ kind: 'price', lot: l.id, text: `Lot ${l.id + 1} priced high, not selling` });
+  for (const l of homes(sim)) if (l.home.occupied && l.home.unhappy >= 2) out.push({ kind: 'unhappy', lot: l.id, text: `Lot ${lotName(l)} may move out` });
+  for (const l of sim.lots) if (l.active && !l.sold && l.roadOk && l.listedMonths >= 6 && l.price > l.suggested * 1.25) out.push({ kind: 'price', lot: l.id, text: `Lot ${lotName(l)} priced high, not selling` });
   return out;
 }
 
@@ -191,7 +192,7 @@ export function monthStep(sim) {
   }
   const L = sim.ledger;
   const income = L.lotSales + L.waterFees + L.powerFees;
-  const spent = L.roads + L.lines + L.plants + L.waterOps + L.powerOps;
+  const spent = (L.land || 0) + L.roads + L.lines + L.plants + L.waterOps + L.powerOps;
   sim.cash += L.waterFees + L.powerFees - L.waterOps - L.powerOps; // lot sales and builds already moved the cash
   Object.assign(r, { ledger: { ...L }, income, spent, net: income - spent, cash: sim.cash, pop: population(sim), homes: homes(sim).length });
   sim.report = r;

@@ -70,6 +70,12 @@ export const STEEP_LOT_FROM = 0.12, STEEP_LOT_FULL = 0.4, STEEP_LOT_SHARE = 0.65
 export const SHALLOW_FROM_FT = 4, SHALLOW_FULL_FT = 1, SHALLOW_SHARE = 0.6; // deepest water within SHALLOW_REACH_M of the shore: full price from 4 ft, 60% at 1 ft or less (no room for a dock or boat)
 export const SHALLOW_REACH_M = 60;
 
+// ---- B lots: across the lake road from the lakefront (A) lots. ALL PLACEHOLDERS, none researched. ----
+export const B_PRICE_FACTOR = 0.4;         // a B lot sells for this share of the ordinary lakefront price per acre
+export const B_LAND_COST_PER_ACRE = 12000; // land for B lots (the same as shore land for now)
+export const B_MAX_GRADE = 0.25;           // average slope above this is too steep for a B lot (gentler slopes from STEEP_LOT_FROM up only lower its price)
+export const B_MIN_ABOVE_LAKE_M = 0.6;     // lower ground than this above the lake stays wet
+
 // ---- Water, power and residents (milestone 3). ALL PLACEHOLDERS: none researched, all easy to tune. ----
 export const DAYS_PER_YEAR = 360;          // 12 months of 30 days
 export const REAL_SECONDS_PER_YEAR = 540;  // a game year takes about 9 minutes at normal speed (tunable)
