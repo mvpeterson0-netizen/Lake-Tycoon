@@ -176,7 +176,7 @@ export function layoutPlat(dem, lake, wallCells) {
   });
   game.noPublicRoad = net.noPublicRoad;
   game.dem = dem;
-  game.net = { cost: net.cost, pieceAt: net.pieceAt, existing, water: lake.water };
+  game.net = { cost: net.cost, pieceAt: net.pieceAt, existing, water: lake.water, wall };
   game.links = net.links.map((l) => ({
     id: l.id, pts: l.pts, run: l.run, parent: l.parent,
     lengthFt: l.lengthM / M_PER_FT_, newLengthFt: l.newLengthM / M_PER_FT_, planned: true, built: false, active: true,
@@ -366,12 +366,13 @@ function terrainOf(pts, fresh) {
     const mid = cellAt((ax + bx) / 2, (ay + by) / 2);
     const isFresh = fresh(mid);
     if (isFresh) freshLen += seg;
-    if (game.net.water && game.net.water[mid]) wetM += seg * cell; // a bridge
-    const creek = acc[mid] >= CREEK_MIN_CATCHMENT_CELLS && isFresh;
+    const onWall = game.net.wall && game.net.wall[mid];
+    if (game.net.water && game.net.water[mid] && !onWall) wetM += seg * cell; // a bridge
+    const creek = acc[mid] >= CREEK_MIN_CATCHMENT_CELLS && isFresh && !onWall;
     if (creek && !wasCreek) creeks++;
     wasCreek = creek;
     sinceSample += seg * cell;
-    if (isFresh) windowFresh += seg * cell;
+    if (isFresh && !onWall) windowFresh += seg * cell;
     if (sinceSample >= 30) {
       const e = dem.elev[cellAt(bx, by)];
       const g = Math.abs(e - sampleElev) / sinceSample;

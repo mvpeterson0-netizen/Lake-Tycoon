@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shoreLoops, layoutLots, floodedRoads, lotPrice } from '../src/lots.js';
+import { shoreLoops, shoreBend, layoutLots, floodedRoads, lotPrice } from '../src/lots.js';
 
 // A round lake of radius 60 cells (600 m) on a gently rising plain.
 function bowl(n = 240, r = 60) {
@@ -230,4 +230,41 @@ test('after the first entrance, lot groups join each other along the shore inste
   assert.equal(shore.unreachable.length, 0);
   assert.ok(joinsRoad(shore) <= 1, 'one entrance, got ' + joinsRoad(shore));
   assert.ok(joinsRoad(free) >= 2, 'without the penalty each group goes to the road');
+});
+
+test('shoreBend tells a fold from a point, whichever way the shore runs', () => {
+  const line = (f) => Array.from({ length: 9 }, (_, i) => [i, f(i)]);
+  const fold = line((i) => 2 * Math.sin((i / 8) * Math.PI)); // dips toward +y, which is inland
+  const point = line((i) => -2 * Math.sin((i / 8) * Math.PI)); // bulges toward -y, the water
+  assert.ok(shoreBend(fold, [0, 1]) > 0.05, 'fold');
+  assert.ok(shoreBend(point, [0, 1]) < -0.05, 'point');
+  assert.ok(Math.abs(shoreBend(line(() => 0), [0, 1])) < 0.01, 'straight shore is neither');
+  // the same shapes turned and mirrored give the same answer
+  const turn = (pts) => pts.map(([x, y]) => [-y, x]);
+  assert.ok(shoreBend(turn(fold), [-1, 0]) > 0.05);
+  assert.ok(shoreBend(turn(point), [-1, 0]) < -0.05);
+  assert.ok(shoreBend(fold.slice().reverse(), [0, 1]) > 0.05);
+});
+
+// Whatever gets sold whole must match its shape: a fold is a cheaper ravine lot, a point is a peninsula lot at the premium.
+test('whole-shore lots match their shape', () => {
+  const n = 240, water = new Uint8Array(n * n), elev = new Float32Array(n * n), block = new Uint8Array(n * n);
+  const c = n / 2, r = 60;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const d = Math.hypot(x - c, y - c), th = Math.atan2(y - c, x - c);
+    const east = Math.exp(-((th / 0.08) ** 2)), west = Math.exp(-(((Math.abs(th) - Math.PI) / 0.08) ** 2));
+    water[y * n + x] = d < r + 8 * east - 8 * west ? 1 : 0;
+    elev[y * n + x] = 100 + Math.max(0, d - r) * 0.05;
+    if (Math.abs(th) < 0.1 && d > r - 10) block[y * n + x] = 1;
+    if (Math.abs(Math.abs(th) - Math.PI) < 0.1 && d > r - 24) block[y * n + x] = 1;
+  }
+  const { lots } = layoutLots({
+    n, cell: 10, elev, water, level: 100, loops: shoreLoops(water, n), frontageFt: 100,
+    blocked: (i) => water[i] === 1 || block[i] === 1,
+  });
+  for (const l of lots.filter((k) => k.chord)) {
+    assert.equal(l.kind, l.bend > 0 ? 'ravine' : 'peninsula');
+    if (l.kind === 'ravine') assert.ok(l.price < lotPrice(l.acres, null));
+    else assert.ok(l.price > lotPrice(l.acres, null));
+  }
 });

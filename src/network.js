@@ -65,7 +65,7 @@ export function waterDistance(water, n) {
 
 /** Cost of building a road across each cell, as a multiplier on distance (Infinity = cannot build). Cached lazily. */
 export function makeCost(o, pieceAt) {
-  const { n, cell, elev, acc, level, water, noBuild, lotMask, existing } = o;
+  const { n, cell, elev, acc, level, water, wall, noBuild, lotMask, existing } = o;
   const N = n * n;
   // a lake road: the band where the roads behind the lots run is cheap to follow (and to cross small creeks in),
   // the strip between it and the water is kept for lots
@@ -75,6 +75,7 @@ export function makeCost(o, pieceAt) {
     let m = mulCache[i];
     if (m >= 0) return m;
     const x = i % n, y = (i - x) / n;
+    if (wall && wall[i] && !noBuild[i]) return (mulCache[i] = 0.2); // the dam top is a ready-made road bed
     if (water[i] || noBuild[i]) return (mulCache[i] = Infinity);
     if (existing[i]) return (mulCache[i] = 0.25);
     if (pieceAt[i] >= 0) return (mulCache[i] = 0.3);
@@ -102,6 +103,14 @@ export function makeCost(o, pieceAt) {
       if (xx >= 0 && yy >= 0 && xx < n && yy < n && water[yy * n + xx]) { m *= 2.5; break; }
     }
     if (lotMask[i]) m *= 12;
+    if (wall) { // ground right beside the dam is graded for the dam road, so reaching its top is cheap
+      let nearWall = false;
+      for (let dy = -2; dy <= 2 && !nearWall; dy++) for (let dx = -2; dx <= 2; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx >= 0 && yy >= 0 && xx < n && yy < n && wall[yy * n + xx]) { nearWall = true; break; }
+      }
+      if (nearWall) m = Math.min(m, 1.2);
+    }
     if (sd) {
       if (sd[i] >= r0 && sd[i] <= r1) m *= 0.55;      // follow the lake road
       else if (sd[i] < r0) m *= 2.5;                  // the lot strip
@@ -265,7 +274,8 @@ export function routeNetwork(o) {
   const wx1 = Math.min(n - 2, x1 + margin), wy1 = Math.min(n - 2, y1 + margin);
   const inWin = (x, y) => x >= wx0 && x <= wx1 && y >= wy0 && y <= wy1;
 
-  const { mulOf } = makeCost(o, pieceAt);
+  const cost = makeCost(o, pieceAt);
+  const { mulOf } = cost;
 
   // ---- grow a tree from existing public roads (or from the biggest run if there are none in range)
   const inTree = new Uint8Array(N);
@@ -291,6 +301,14 @@ export function routeNetwork(o) {
     const ra = runOfPiece.get(j.pieceA), rb = runOfPiece.get(j.pieceB);
     if (ra === undefined || rb === undefined || ra === rb) return;
     j.ji = ji;
+    if (j.from && j.to) { // beside the dam: follow the dam top
+      const path = shortestPath(cost, n, j.from[0], j.from[1], j.to[0], j.to[1], 60);
+      if (path) {
+        let len = 0; for (let k = 1; k < path.length; k++) len += Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]);
+        const direct = Math.hypot(j.to[0] - j.from[0], j.to[1] - j.from[1]);
+        if (len <= 2.5 * direct + 6) j.pts = [j.from, ...path, j.to]; // never a long swing: else the plain line
+      }
+    }
     joinsOf[ra].push(j); joinsOf[rb].push(j);
   });
   const lineLength = (pts) => { let t = 0, fresh = 0; for (let k = 1; k < pts.length; k++) {
