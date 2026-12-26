@@ -1,26 +1,39 @@
-// Site view: 4 km square of real terrain, a draggable dam, live lake stats.
-import { buildDem } from './terrain.js';
+// Site view: real terrain around a chosen spot, a draggable dam, live lake stats.
+// The surveyed square is not a hard limit: it grows (more terrain is fetched) when the
+// lake or the player's panning reaches its edge, up to SITE_MAX_M for now.
+import { buildDem, SITE_SIZE_M, SITE_STEP_M, SITE_MAX_M } from './terrain.js';
 import { placeDam, moveEndpoint, computeLake, damCells } from './flood.js';
-import { M_PER_FT, MAX_DAM_HEIGHT_FT } from './constants.js';
+import { M_PER_FT, MAX_DAM_HEIGHT_FT, M_PER_MILE } from './constants.js';
+import { loadData } from './data.js';
+import { drawOverlays } from './overlay.js';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (v, d = 0) =>
   v.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
 const money = (v) => (v >= 1e6 ? `$${fmt(v / 1e6, 2)}M` : `$${fmt(Math.round(v / 1000))}k`);
+const paint = () => new Promise((ok) => requestAnimationFrame(() => setTimeout(ok, 0)));
+const EARTH_C = 40075016.686;
+
+const stage = $('stage');
+const canvas = $('view');
+const ctx = canvas.getContext('2d');
+const slider = $('height');
+slider.max = MAX_DAM_HEIGHT_FT;
 
 let dem = null;
 let dam = null;
 let baseImg = null;
+let terr = null; // offscreen n x n canvas: terrain + water
 let wallMask = [];
-const canvas = $('terrain');
-const ctx = canvas.getContext('2d');
-const svg = $('overlay');
-const slider = $('height');
-slider.max = MAX_DAM_HEIGHT_FT;
+let lake = null;
+let view = { x: 0, y: 0, s: 1 }; // x,y = cell under the canvas centre; s = CSS px per cell
+let box = { w: 300, h: 300, px: 1 };
+let busy = false;
 
+// ---------- terrain painting ----------
 function drawBase() {
   const { n, elev, min, max } = dem;
-  const img = ctx.createImageData(n, n);
+  const img = new ImageData(n, n);
   const range = Math.max(10, max - min);
   for (let y = 0; y < n; y++) {
     for (let x = 0; x < n; x++) {
@@ -32,7 +45,7 @@ function drawBase() {
       const dzdx = ((r - l) / 20) * 3;
       const dzdy = ((d - u) / 20) * 3;
       const k = Math.max(0.5, Math.min(1.4, 0.95 + (-0.7 * dzdx - 0.7 * dzdy) * 0.5));
-      const t = (elev[i] - min) / range; // 0 low .. 1 high
+      const t = Math.min(1, Math.max(0, (elev[i] - min) / range));
       img.data[i * 4] = Math.min(255, (70 + t * 150) * k);
       img.data[i * 4 + 1] = Math.min(255, (130 + t * 60 - t * t * 40) * k);
       img.data[i * 4 + 2] = Math.min(255, (80 + t * 40) * k);
@@ -40,38 +53,134 @@ function drawBase() {
     }
   }
   baseImg = img;
+  terr = document.createElement('canvas');
+  terr.width = terr.height = n;
 }
 
-function render() {
-  const heightFt = +slider.value;
-  $('height-val').textContent = `${heightFt} ft`;
-  const lake = computeLake(dem, dam, heightFt * M_PER_FT);
+function paintTerrain() {
   const { n } = dem;
   const out = new ImageData(new Uint8ClampedArray(baseImg.data), n, n);
   const d = out.data;
+  const w = lake.water;
   for (let i = 0; i < n * n; i++) {
-    if (lake.water[i]) {
-      const depth = Math.min(1, (lake.level - dem.elev[i]) / 12);
-      const a = 0.6 + 0.3 * depth;
-      d[i * 4] = d[i * 4] * (1 - a) + 25 * a;
-      d[i * 4 + 1] = d[i * 4 + 1] * (1 - a) + (110 - 40 * depth) * a;
-      d[i * 4 + 2] = d[i * 4 + 2] * (1 - a) + (200 - 40 * depth) * a;
-    }
+    if (!w[i]) continue;
+    const depth = Math.min(1, (lake.level - dem.elev[i]) / 12);
+    const a = 0.6 + 0.3 * depth;
+    d[i * 4] = d[i * 4] * (1 - a) + 25 * a;
+    d[i * 4 + 1] = d[i * 4 + 1] * (1 - a) + (110 - 40 * depth) * a;
+    d[i * 4 + 2] = d[i * 4 + 2] * (1 - a) + (200 - 40 * depth) * a;
   }
   for (const i of wallMask) {
-    d[i * 4] = 120;
-    d[i * 4 + 1] = 80;
-    d[i * 4 + 2] = 50;
+    d[i * 4] = 120; d[i * 4 + 1] = 80; d[i * 4 + 2] = 50;
   }
-  ctx.putImageData(out, 0, 0);
+  terr.getContext('2d').putImageData(out, 0, 0);
+}
 
+// ---------- view ----------
+const minScale = () => Math.min(box.w, box.h) / (dem.n * 1.15);
+const maxScale = () => 10;
+const toScreen = (cx, cy) => [box.w / 2 + (cx - view.x) * view.s, box.h / 2 + (cy - view.y) * view.s];
+const toCell = (sx, sy) => [view.x + (sx - box.w / 2) / view.s, view.y + (sy - box.h / 2) / view.s];
+
+function clampView() {
+  view.s = Math.min(maxScale(), Math.max(minScale(), view.s));
+  view.x = Math.min(dem.n, Math.max(0, view.x));
+  view.y = Math.min(dem.n, Math.max(0, view.y));
+}
+
+function zoomAt(sx, sy, factor) {
+  const [cx, cy] = toCell(sx, sy);
+  view.s = Math.min(maxScale(), Math.max(minScale(), view.s * factor));
+  view.x = cx - (sx - box.w / 2) / view.s;
+  view.y = cy - (sy - box.h / 2) / view.s;
+  clampView();
+  draw();
+}
+
+function fitView(cx, cy, widthCells = 420) {
+  view = { x: cx, y: cy, s: Math.min(box.w, box.h) / widthCells };
+  clampView();
+}
+
+function syncSize() {
+  const r = stage.getBoundingClientRect();
+  const px = window.devicePixelRatio || 1;
+  box = { w: Math.max(100, r.width), h: Math.max(100, r.height), px };
+  canvas.width = Math.round(box.w * px);
+  canvas.height = Math.round(box.h * px);
+  if (dem) draw();
+}
+new ResizeObserver(syncSize).observe(stage);
+
+function draw() {
+  if (!dem || !terr) return;
+  const { w, h, px } = box;
+  ctx.setTransform(px, 0, 0, px, 0, 0);
+  ctx.fillStyle = '#0e2029';
+  ctx.fillRect(0, 0, w, h);
+  const [ox, oy] = toScreen(0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(terr, ox, oy, dem.n * view.s, dem.n * view.s);
+  // edge of the surveyed area
+  ctx.setLineDash([6, 5]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(ox, oy, dem.n * view.s, dem.n * view.s);
+  ctx.setLineDash([]);
+
+  // roads, existing lakes and town names for this spot
+  const mercPerCell = dem.cell / (EARTH_C * Math.cos((dem.lat * Math.PI) / 180));
+  const [cx0, cy0] = toCell(0, 0);
+  drawOverlays(ctx, {
+    mx0: dem.mercX0 + cx0 * mercPerCell,
+    my0: dem.mercY0 + cy0 * mercPerCell,
+    s: view.s / mercPerCell, w, h, px,
+  }, { lakeFill: false });
+  ctx.setTransform(px, 0, 0, px, 0, 0);
+
+  if (dam) {
+    const [ax, ay] = toScreen(dam.a.x, dam.a.y);
+    const [bx, by] = toScreen(dam.b.x, dam.b.y);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+    ctx.strokeStyle = '#7a4f2a';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+    for (const [x, y] of [[ax, ay], [bx, by]]) {
+      ctx.beginPath(); ctx.arc(x, y, 9, 0, 7);
+      ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.fill();
+      ctx.strokeStyle = '#7a4f2a'; ctx.lineWidth = 2.5; ctx.stroke();
+    }
+  }
+  // scale bar
+  const metres = [100, 200, 500, 1000, 2000, 5000].find((m) => (m / dem.cell) * view.s > 60) || 5000;
+  const len = (metres / dem.cell) * view.s;
+  ctx.fillStyle = 'rgba(14,32,41,0.7)';
+  ctx.fillRect(8, h - 30, len + 16 + 52, 22);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(16, h - 15, len, 2);
+  ctx.font = '600 11px system-ui, sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(metres >= 1000 ? `${metres / 1000} km` : `${metres} m`, 16 + len + 8, h - 19);
+}
+
+// ---------- simulation + stats ----------
+function render() {
+  const heightFt = +slider.value;
+  $('height-val').textContent = `${heightFt} ft`;
+  lake = computeLake(dem, dam, heightFt * M_PER_FT);
+  paintTerrain();
+  const atMax = dem.size >= SITE_MAX_M;
   $('warn').textContent = {
     dry: 'No lake yet. Raise the dam, or move it into a valley.',
-    edge: 'The lake would be bigger than this 4 km site (or water escapes at the edge). Lower the dam or move it.',
+    edge: atMax
+      ? 'The lake runs past the largest area I can survey right now. Lower the dam or move it.'
+      : 'The lake reaches the edge of the surveyed land. Surveying more…',
     leak: 'Water spills around the end of the dam. Lengthen the dam or lower it.',
     ok: '',
   }[lake.status];
-
   const stat = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
   $('stats').innerHTML = [
     stat('Lake', `${fmt(lake.acres, 1)} acres`),
@@ -81,76 +190,198 @@ function render() {
     stat('Dam', `${fmt(lake.damLengthM / M_PER_FT)} ft long`),
     stat('Est. cost', heightFt ? money(lake.cost) : '$0'),
   ].join('');
-  drawOverlay();
+  $('survey').textContent = `Surveyed land: ${fmt(dem.size / M_PER_MILE, 1)} mi square`;
   window.__lake = lake; // handy for tests/debugging
+  window.__site = { dem, view };
+  draw();
 }
 
-function drawOverlay() {
-  const { a, b } = dam;
-  const h = (end, p) =>
-    `<circle class="handle" data-end="${end}" cx="${p.x}" cy="${p.y}" r="5" fill="#fff" fill-opacity=".9" stroke="#7a4f2a" stroke-width="2"/>`;
-  svg.innerHTML = `${h('a', a)}${h('b', b)}
-    <text x="8" y="392" fill="#fff" fill-opacity=".85" font-size="11">N ↑ · 4 km square</text>`;
+function setBusy(msg) {
+  busy = !!msg;
+  $('loading').style.display = msg ? 'grid' : 'none';
+  if (msg) $('loading').textContent = msg;
 }
 
-function toCell(ev) {
-  const r = svg.getBoundingClientRect();
-  return {
-    x: ((ev.clientX - r.left) / r.width) * dem.n,
-    y: ((ev.clientY - r.top) / r.height) * dem.n,
-  };
-}
-
-let dragging = null;
-svg.addEventListener('pointerdown', (ev) => {
-  if (!dem) return;
-  const p = toCell(ev);
-  const hit = (e) => Math.hypot(dam[e].x - p.x, dam[e].y - p.y) < 16;
-  if (hit('a')) dragging = 'a';
-  else if (hit('b')) dragging = 'b';
-  if (dragging) {
-    svg.setPointerCapture(ev.pointerId);
-  } else {
-    dam = placeDam(dem, Math.round(p.x), Math.round(p.y));
-    wallMask = damCells(dem, dam);
-    render();
-  }
-});
-svg.addEventListener('pointermove', (ev) => {
-  if (!dragging) return;
-  const p = toCell(ev);
-  const clamp = (v) => Math.max(1, Math.min(dem.n - 2, v));
-  dam = moveEndpoint(dam, dragging, clamp(p.x), clamp(p.y));
+async function newDam(cx, cy) {
+  setBusy('Analysing terrain…');
+  await paint();
+  dam = placeDam(dem, cx, cy); // the first call also builds the drainage model
   wallMask = damCells(dem, dam);
+  setBusy(null);
   render();
-});
-const stop = () => {
-  dragging = null;
-};
-svg.addEventListener('pointerup', stop);
-svg.addEventListener('pointercancel', stop);
-slider.addEventListener('input', () => dem && render());
+}
 
-export async function openSite(lat, lon) {
-  $('site-title').textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
-  $('loading').style.display = 'grid';
-  $('loading').textContent = 'Loading terrain…';
-  dem = null;
-  svg.innerHTML = '';
+function attachGeo(d) {
+  const latToMy = (lat) => {
+    const s = Math.sin((lat * Math.PI) / 180);
+    return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+  };
+  d.mercX0 = (d.lon0 + 180) / 360;
+  d.mercY0 = latToMy(d.lat0);
+}
+
+/** Fetch more terrain around the same centre and keep everything where it is. */
+async function grow() {
+  if (busy || !dem || dem.size >= SITE_MAX_M) return;
+  setBusy('Surveying more land…');
+  await paint();
   try {
-    dem = await buildDem(lat, lon, (f) => {
-      $('loading').textContent = `Loading terrain… ${Math.round(f * 100)}%`;
+    const bigger = await buildDem(dem.lat, dem.lon, Math.min(SITE_MAX_M, dem.size + SITE_STEP_M), (f) => {
+      $('loading').textContent = `Surveying more land… ${Math.round(f * 100)}%`;
     });
+    attachGeo(bigger);
+    const off = (bigger.n - dem.n) / 2;
+    dam = { a: { x: dam.a.x + off, y: dam.a.y + off }, b: { x: dam.b.x + off, y: dam.b.y + off }, n: dam.n };
+    view.x += off;
+    view.y += off;
+    dem = bigger;
+    drawBase();
+    wallMask = damCells(dem, dam);
+    setBusy(null);
+    render();
+    if (lake.status === 'edge') growSoon();
   } catch (e) {
-    $('loading').textContent =
-      'Could not load elevation data. Check your connection, go back and try again.';
+    setBusy(null);
+    $('warn').textContent = 'Could not load more terrain. Check your connection and try again.';
+  }
+}
+const growSoon = () => setTimeout(grow, 50);
+
+function viewExceedsSurvey() {
+  const [x0, y0] = toCell(0, 0);
+  const [x1, y1] = toCell(box.w, box.h);
+  return x0 < -2 || y0 < -2 || x1 > dem.n + 2 || y1 > dem.n + 2;
+}
+
+// ---------- input ----------
+const pointers = new Map();
+let gesture = null; // { kind: 'handle', end } | { kind: 'pan', moved } | { kind: 'pinch', d, mx, my }
+const local = (ev) => {
+  const r = canvas.getBoundingClientRect();
+  return [ev.clientX - r.left, ev.clientY - r.top];
+};
+
+canvas.addEventListener('pointerdown', (ev) => {
+  if (!dem || busy) return;
+  canvas.setPointerCapture(ev.pointerId);
+  const [sx, sy] = local(ev);
+  pointers.set(ev.pointerId, { sx, sy, x0: sx, y0: sy });
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    gesture = {
+      kind: 'pinch', d: Math.hypot(a.sx - b.sx, a.sy - b.sy),
+      mx: (a.sx + b.sx) / 2, my: (a.sy + b.sy) / 2,
+    };
     return;
   }
-  canvas.width = canvas.height = dem.n;
+  gesture = { kind: 'pan', moved: false };
+  for (const end of ['a', 'b']) {
+    const [hx, hy] = toScreen(dam[end].x, dam[end].y);
+    if (Math.hypot(hx - sx, hy - sy) < 24) gesture = { kind: 'handle', end };
+  }
+});
+
+canvas.addEventListener('pointermove', (ev) => {
+  const p = pointers.get(ev.pointerId);
+  if (!p || !gesture) return;
+  const [sx, sy] = local(ev);
+  const dx = sx - p.sx, dy = sy - p.sy;
+  p.sx = sx;
+  p.sy = sy;
+  if (gesture.kind === 'pinch' && pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const d = Math.hypot(a.sx - b.sx, a.sy - b.sy);
+    const mx = (a.sx + b.sx) / 2, my = (a.sy + b.sy) / 2;
+    view.x -= (mx - gesture.mx) / view.s;
+    view.y -= (my - gesture.my) / view.s;
+    zoomAt(mx, my, d / gesture.d);
+    Object.assign(gesture, { d, mx, my });
+  } else if (gesture.kind === 'handle') {
+    const [cx, cy] = toCell(sx, sy);
+    const c = (v) => Math.max(1, Math.min(dem.n - 2, v));
+    dam = moveEndpoint(dam, gesture.end, c(cx), c(cy));
+    wallMask = damCells(dem, dam);
+    render();
+  } else if (gesture.kind === 'pan') {
+    if (Math.hypot(sx - p.x0, sy - p.y0) > 8) gesture.moved = true;
+    if (gesture.moved) {
+      view.x -= dx / view.s;
+      view.y -= dy / view.s;
+      clampView();
+      draw();
+    }
+  }
+});
+
+function endPointer(ev) {
+  const p = pointers.get(ev.pointerId);
+  pointers.delete(ev.pointerId);
+  if (!p || !gesture) return;
+  const g = gesture;
+  if (pointers.size > 0) {
+    gesture = g.kind === 'pinch' ? { kind: 'pan', moved: true } : g;
+    return;
+  }
+  gesture = null;
+  if (ev.type === 'pointercancel') return;
+  if (g.kind === 'pan' && !g.moved) {
+    const [cx, cy] = toCell(p.sx, p.sy);
+    newDam(Math.round(cx), Math.round(cy)).then(() => lake.status === 'edge' && growSoon());
+  } else if (g.kind === 'handle') {
+    if (lake.status === 'edge') growSoon();
+  } else if (viewExceedsSurvey()) {
+    growSoon();
+  }
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('wheel', (ev) => {
+  if (!dem) return;
+  ev.preventDefault();
+  const [sx, sy] = local(ev);
+  zoomAt(sx, sy, Math.exp(-ev.deltaY * 0.0015));
+  clearTimeout(canvas._wt);
+  canvas._wt = setTimeout(() => viewExceedsSurvey() && growSoon(), 300);
+}, { passive: false });
+
+slider.addEventListener('input', () => dem && !busy && render());
+slider.addEventListener('change', () => dem && !busy && lake.status === 'edge' && growSoon());
+$('zin').addEventListener('click', () => dem && zoomAt(box.w / 2, box.h / 2, 1.6));
+$('zout').addEventListener('click', () => {
+  if (!dem) return;
+  zoomAt(box.w / 2, box.h / 2, 1 / 1.6);
+  if (viewExceedsSurvey()) growSoon();
+});
+$('grow').addEventListener('click', () => grow());
+
+// ---------- entry ----------
+export async function openSite(lat, lon) {
+  $('site-title').textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+  dem = null;
+  dam = null;
+  terr = null;
+  lake = null;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  $('stats').innerHTML = '';
+  $('warn').textContent = '';
+  setBusy('Loading terrain…');
+  syncSize();
+  try {
+    const [d] = await Promise.all([
+      buildDem(lat, lon, SITE_SIZE_M, (f) => {
+        $('loading').textContent = `Loading terrain… ${Math.round(f * 100)}%`;
+      }),
+      loadData().catch(() => null), // roads/towns are a nicety; the game works without them
+    ]);
+    attachGeo(d);
+    dem = d;
+  } catch (e) {
+    $('loading').textContent = 'Could not load elevation data. Check your connection, go back and try again.';
+    return;
+  }
   drawBase();
-  dam = placeDam(dem, dem.n / 2, dem.n / 2);
-  wallMask = damCells(dem, dam);
   slider.value = 10;
-  $('loading').style.display = 'none';
-  render();
+  fitView(dem.n / 2, dem.n / 2, 420);
+  await newDam(dem.n / 2, dem.n / 2);
 }

@@ -14,13 +14,15 @@ Open a site directly with `#site=lat,lon`, e.g. `/#site=40.84,-92.88`.
 
 ## How it works
 
-- **Scouting map**: Leaflet over hillshaded AWS Terrain Tiles ("Terrarium" encoding). An optional OpenStreetMap layer helps you find your own neighbourhood. Only Iowa is selectable (coarse outline).
-- **Site**: tapping "Scout this spot" fetches the zoom-14 elevation tiles for a 4 km square around the spot and resamples them to a 10 m grid (400 x 400). Nothing else is loaded.
-- **Dam**: tapping the site snaps to the nearest stream (flow accumulation after pit filling), places a wall across the valley, and fills everything upstream that sits below the water level. Water spilling around the wall or off the site edge is flagged.
+- **Scouting map**: Leaflet over hillshaded AWS Terrain Tiles ("Terrarium" encoding), Iowa only (coarse outline). Roads, towns and existing lakes are drawn on top from bundled files in `public/data/` (about 0.8 MB gzipped), so the map needs no third-party map-tile service.
+- **Site**: "Scout this spot" fetches the zoom-14 elevation tiles for a 4 km square and resamples them to a 10 m grid. When the lake reaches the edge, or you pan/zoom past it, more terrain is fetched around the same centre (4 km more each time, up to 12 km for now; only new tiles are downloaded).
+- **Dam**: tapping snaps to the nearest stream (flow accumulation after pit filling), places a wall across the valley, and fills everything upstream below the water level. Water spilling around the wall is flagged.
 - **Numbers**: acres, shoreline (stair-step corrected), depth and volume come from the grid. Costs use placeholder prices in `src/constants.js`; they are not researched.
 
 ## Known limits
 
-- Existing reservoirs and ponds show as flat land at their water level, so they are not terrain you can "dig".
-- The elevation grid is about 10 m, so small features (levees, roads, culverts) are not modelled.
-- The Iowa outline is coarse. The OpenStreetMap layer was not testable from the build environment.
+- Existing reservoirs show as flat land at their water level in the elevation data, so they are drawn as outlines plus a name and cannot be "dug".
+- Roads shown are motorway/trunk/primary/secondary only; county and local roads are not included yet.
+- The elevation grid is about 10 m, so small features (levees, culverts) are not modelled. The Iowa outline is coarse.
+- The survey limit of 12 km square is a memory/speed choice, not a design rule.
+- Map data comes from Overture Maps (derived from OpenStreetMap); see `tools/README.md`.

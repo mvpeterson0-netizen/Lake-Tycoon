@@ -231,7 +231,7 @@ export function computeLake(dem, dam, heightM) {
   const water = new Uint8Array(n * n);
   let count = 0, leak = false, edge = false, maxDepth = 0, volume = 0;
   if (seed >= 0 && elev[seed] <= level) {
-    const q = new Int32Array(n * n);
+    const q = dem._q || (dem._q = new Int32Array(n * n));
     let h = 0, t = 0;
     q[t++] = seed; water[seed] = 1;
     while (h < t) {

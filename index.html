@@ -22,17 +22,23 @@
       <button id="back" aria-label="Back to map">&larr; Map</button>
       <span id="site-title" class="sub"></span>
     </header>
+    <div id="site-body">
     <div id="stage">
-      <canvas id="terrain" width="400" height="400"></canvas>
-      <svg id="overlay" viewBox="0 0 400 400"></svg>
+      <canvas id="view"></canvas>
+      <div id="zoomctl">
+        <button id="zin" aria-label="Zoom in">+</button>
+        <button id="zout" aria-label="Zoom out">&minus;</button>
+        <button id="grow" aria-label="Survey more land" title="Survey more land">&#10530;</button>
+      </div>
+      <div id="warn" class="warn"></div>
       <div id="loading">Loading terrain&hellip;</div>
     </div>
     <div id="panel">
       <label for="height">Dam height <b id="height-val"></b></label>
       <input id="height" type="range" min="0" max="60" step="1" value="0" />
-      <div id="warn" class="warn"></div>
       <dl id="stats"></dl>
-      <p class="hint">Tap the map to move the dam. Drag its round ends to reshape it. Costs are placeholders.</p>
+      <p class="hint"><span id="survey"></span>. Tap to move the dam, drag its round ends to reshape it, drag to pan, pinch to zoom. Costs are placeholders.</p>
+    </div>
     </div>
   </section>
   <script type="module" src="/src/main.js"></script>

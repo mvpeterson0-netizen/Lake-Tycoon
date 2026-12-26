@@ -2,6 +2,8 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import iowa from './iowa-outline.json'; // [lon, lat] ring, coarse outline
+import { loadData } from './data.js';
+import { drawOverlays } from './overlay.js';
 
 export const IOWA_BOUNDS = L.latLngBounds([40.37, -96.65], [43.51, -90.13]);
 
@@ -85,18 +87,50 @@ const TerrainLayer = L.GridLayer.extend({
   },
 });
 
+/** A canvas over the map that draws roads, lakes and town names (no pointer events). */
+const OverlayLayer = L.Layer.extend({
+  onAdd(map) {
+    this._map = map;
+    this._c = L.DomUtil.create('canvas', 'overlay-canvas');
+    map.getContainer().appendChild(this._c);
+    this._redraw = () => {
+      cancelAnimationFrame(this._raf);
+      this._raf = requestAnimationFrame(() => this._draw());
+    };
+    map.on('move zoom resize', this._redraw);
+    this._redraw();
+  },
+  onRemove(map) {
+    map.off('move zoom resize', this._redraw);
+    this._c.remove();
+  },
+  _draw() {
+    const map = this._map, c = this._c;
+    const size = map.getSize(), px = window.devicePixelRatio || 1;
+    if (c.width !== size.x * px || c.height !== size.y * px) {
+      c.width = size.x * px; c.height = size.y * px;
+      c.style.width = `${size.x}px`; c.style.height = `${size.y}px`;
+    }
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, c.width, c.height);
+    const s = 256 * 2 ** map.getZoom();
+    const tl = map.getPixelBounds().min;
+    drawOverlays(ctx, { mx0: tl.x / s, my0: tl.y / s, s, w: size.x, h: size.y, px });
+  },
+  refresh() { this._redraw(); },
+});
+
 /** Create the map. onPick(lat, lon) fires when the player taps a valid Iowa spot. */
 export function createScoutMap(el, { onPick, onInvalid }) {
   const map = L.map(el, {
-    center: [42.0, -93.4], zoom: 8, minZoom: 7, maxZoom: 14,
-    maxBounds: IOWA_BOUNDS.pad(0.15), zoomControl: true,
+    zoomSnap: 0.25, zoomAnimation: false, minZoom: 6, maxZoom: 14,
+    maxBounds: IOWA_BOUNDS.pad(0.6), zoomControl: true,
   });
-  const terrain = new TerrainLayer({ attribution: 'Elevation: USGS 3DEP et al. via AWS Terrain Tiles', maxNativeZoom: 13, maxZoom: 14 });
-  const streets = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; OpenStreetMap contributors', maxZoom: 17,
-  });
-  terrain.addTo(map);
-  L.control.layers({ Terrain: terrain, Streets: streets }, null, { position: 'topright' }).addTo(map);
+  map.fitBounds(IOWA_BOUNDS, { padding: [4, 4] });
+  new TerrainLayer({
+    attribution: 'Elevation: USGS 3DEP et al. via AWS Terrain Tiles · Roads, towns, lakes: Overture Maps (&copy; OpenStreetMap contributors)',
+    maxNativeZoom: 13, maxZoom: 14,
+  }).addTo(map);
 
   // Dim everything outside Iowa.
   const ring = iowa.map(([lon, lat]) => [lat, lon]);
@@ -104,9 +138,13 @@ export function createScoutMap(el, { onPick, onInvalid }) {
   L.polygon([world, ring], { stroke: false, fillColor: '#0e2029', fillOpacity: 0.7, interactive: false }).addTo(map);
   L.polygon(ring, { color: '#ffffff', weight: 1.5, fill: false, interactive: false }).addTo(map);
 
+  const overlay = new OverlayLayer().addTo(map);
+  loadData().then(() => overlay.refresh()).catch((e) => console.error('map data', e));
+
   let marker = null;
+  const clear = () => { marker?.remove(); marker = null; };
   const pick = (lat, lon) => {
-    if (!insideIowa(lat, lon)) { onInvalid?.(); return; }
+    if (!insideIowa(lat, lon)) { clear(); onInvalid?.(); return; }
     if (marker) marker.setLatLng([lat, lon]);
     else marker = L.circleMarker([lat, lon], { radius: 9, color: '#fff', weight: 3, fillColor: '#2fa3d6', fillOpacity: 1 }).addTo(map);
     onPick(lat, lon);

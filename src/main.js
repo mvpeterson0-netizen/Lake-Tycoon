@@ -14,10 +14,14 @@ const map = createScoutMap($('map'), {
     $('scout-btn').disabled = false;
   },
   onInvalid(msg) {
+    picked = null;
+    $('scout-btn').disabled = true;
     $('sheet-msg').textContent =
       msg || 'Version one only covers Iowa. Tap inside the outlined area.';
   },
 });
+
+window.__map = map; // for tests
 
 $('scout-btn').addEventListener('click', () => {
   if (!picked) return;

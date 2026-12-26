@@ -1,0 +1,118 @@
+// Draws roads, existing lakes and town names onto a 2D canvas.
+// View `v`: { mx0, my0 } = normalised-mercator coords of the canvas top-left,
+// `s` = canvas pixels per mercator unit, `w`,`h` = canvas size, `px` = pixel ratio.
+import { data } from './data.js';
+
+const ROAD_STYLE = [
+  { w: 2.2, c: '#ffe08a' }, // motorway
+  { w: 1.9, c: '#ffeaad' }, // trunk
+  { w: 1.6, c: '#ffffff' }, // primary
+  { w: 1.0, c: '#f1f1f1' }, // secondary
+];
+
+/** "Zoom equivalent" of a view, used to decide what detail to show. */
+export const zoomOf = (s) => Math.log2(s / 256);
+
+function minPopFor(z) {
+  return z < 7.5 ? 25000 : z < 8.5 ? 5000 : z < 9.5 ? 1500 : z < 10.5 ? 600 : z < 11.5 ? 200 : 0;
+}
+function minLakeAcresFor(z) {
+  return z < 8 ? 4000 : z < 9 ? 1200 : z < 10 ? 300 : z < 11 ? 60 : 0;
+}
+
+function strokePath(ctx, xs, ys, v) {
+  ctx.moveTo((xs[0] - v.mx0) * v.s, (ys[0] - v.my0) * v.s);
+  for (let i = 1; i < xs.length; i++) ctx.lineTo((xs[i] - v.mx0) * v.s, (ys[i] - v.my0) * v.s);
+}
+
+export function drawOverlays(ctx, v, { lakeFill = true } = {}) {
+  if (!data.ready) return;
+  const z = zoomOf(v.s);
+  const px = v.px || 1;
+  const vx0 = v.mx0, vy0 = v.my0, vx1 = v.mx0 + v.w / v.s, vy1 = v.my0 + v.h / v.s;
+  ctx.save();
+  ctx.scale(px, px);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // existing lakes
+  for (const l of data.lakes) {
+    if (l.acres < (z < 8 ? 150 : z < 9 ? 40 : 0)) continue;
+    for (const r of l.rings) {
+      ctx.beginPath();
+      strokePath(ctx, r.xs, r.ys, v);
+      ctx.closePath();
+      if (lakeFill) { ctx.fillStyle = 'rgba(70,160,230,0.85)'; ctx.fill(); }
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+
+  // roads: casing first, then fill, minor roads only when zoomed in
+  const sets = [data.major];
+  if (z >= 10) sets.push(data.minor);
+  // fewer road classes at state scale so the map stays readable
+  const maxClass = z < 8.5 ? 1 : z < 9.5 ? 2 : 3;
+  const grow = Math.max(0.7, Math.min(1.7, 0.4 + (z - 7) * 0.25));
+  for (const pass of [0, 1]) {
+    for (const set of sets) {
+      for (const l of data.query(set, vx0, vy0, vx1, vy1)) {
+        if (l.cls > maxClass) continue;
+        const st = ROAD_STYLE[l.cls];
+        ctx.beginPath();
+        strokePath(ctx, l.xs, l.ys, v);
+        if (pass === 0) { ctx.strokeStyle = 'rgba(20,30,40,0.55)'; ctx.lineWidth = st.w * grow + 1.6; }
+        else { ctx.strokeStyle = st.c; ctx.lineWidth = st.w * grow; }
+        ctx.stroke();
+      }
+    }
+  }
+
+  // labels (greedy, biggest first, no overlaps)
+  const placed = [];
+  const fits = (x, y, w, h) => {
+    for (const p of placed) if (x < p[0] + p[2] && x + w > p[0] && y < p[1] + p[3] && y + h > p[1]) return false;
+    placed.push([x, y, w, h]);
+    return true;
+  };
+  const halo = (text, x, y, color) => {
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(10,25,35,0.85)';
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+  };
+  ctx.textBaseline = 'middle';
+  const minPop = minPopFor(z);
+  for (const p of data.places) {
+    if (p.pop < minPop) break; // sorted by population, descending
+    if (p.x < vx0 || p.x > vx1 || p.y < vy0 || p.y > vy1) continue;
+    const x = (p.x - v.mx0) * v.s, y = (p.y - v.my0) * v.s;
+    const big = p.pop >= 20000;
+    ctx.font = `${big ? 700 : 600} ${big ? 14 : 12}px system-ui, sans-serif`;
+    const w = ctx.measureText(p.name).width;
+    const flip = x + 8 + w > v.w - 4; // keep labels on screen
+    if (!fits(flip ? x - 10 - w : x + 6, y - 8, w + 4, 16)) continue;
+    ctx.beginPath();
+    ctx.arc(x, y, big ? 4 : 3, 0, 7);
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+    ctx.strokeStyle = '#102431';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.textAlign = flip ? 'right' : 'start';
+    halo(p.name, flip ? x - 8 : x + 8, y, '#fff');
+    ctx.textAlign = 'start';
+  }
+  const minAcres = minLakeAcresFor(z);
+  ctx.font = 'italic 600 12px system-ui, sans-serif';
+  for (const l of data.lakes) {
+    if (!l.name || l.acres < minAcres) continue;
+    if (l.x < vx0 || l.x > vx1 || l.y < vy0 || l.y > vy1) continue;
+    const x = (l.x - v.mx0) * v.s, y = (l.y - v.my0) * v.s;
+    const w = ctx.measureText(l.name).width;
+    if (fits(x - w / 2, y - 8, w + 4, 16)) { ctx.textAlign = 'center'; halo(l.name, x, y, '#bfe4ff'); ctx.textAlign = 'start'; }
+  }
+  ctx.restore();
+}
