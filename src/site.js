@@ -11,7 +11,7 @@ import { sitePhoto, PHOTO_CREDIT } from './photo.js';
 import { drawDam } from './art.js';
 import {
   addB, dropB, setAllB, layB, bLotsHtml, dockOf, missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
-  game, applyPrices, syncServices, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat,
+  game, money, startEstimate, borrowAndBuild, applyPrices, syncServices, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat,
   budgetDam, budgetLots, kpis, lotsTable, pickCard, presetChips, frontageLabel, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
   layTo, layAll, plantBuy, rateSet, offerAct, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
@@ -645,7 +645,8 @@ function refreshPanel() {
     $('b-lots').innerHTML = bLotsHtml();
     const b = budgetLots(lake);
     $('lot-budget').innerHTML = b.html;
-    $('buy').disabled = b.left < 0;
+    $('buy').disabled = !b.ok;
+    $('buy').textContent = b.loan ? `Borrow ${money(b.loan)} and buy` : 'Buy land, build the dam';
     $('lots-table').innerHTML = lotsTable();
     showPick();
   } else if (game.phase === 'sell') {
@@ -701,6 +702,27 @@ $('b-lots').addEventListener('click', (ev) => {
   setAllB(b.dataset.b === '1');
   refreshPanel();
 });
+/** Lower the dam until what is left covers `keep`: the highest dam that fits, down to the smallest usable lake. */
+function lowerToFit(keep) {
+  const at = (ft) => {
+    const d = dam.auto ? placeDam(dem, (dam.a.x + dam.b.x) / 2, (dam.a.y + dam.b.y) / 2, Math.max(4, ft * M_PER_FT + FREEBOARD_M + 1.5), 150) : dam;
+    const l = computeLake(dem, d, ft * M_PER_FT);
+    checkFlood(dem, l);
+    return l.status === 'ok' && l.acres >= 5 && game.grant - l.cost - game.flood.moveCost >= keep(l);
+  };
+  let ft = curFt - 1;
+  while (ft > 1 && !at(ft)) ft--;
+  if (ft > 1) applyHeight(ft); else render();
+  return ft > 1;
+}
+$('site-body').addEventListener('click', (ev) => {
+  const fix = ev.target.closest('[data-fix]')?.dataset.fix;
+  if (!fix || !lake) return;
+  if (fix === 'dropB') { setAllB(false); refreshPanel(); return; }
+  const need = game.phase === 'lots' ? budgetLots(lake).need : 0; // the real plan's land and first road, once there is one
+  if (game.phase === 'lots') $('to-dam').click();
+  if (!lowerToFit((l) => need || startEstimate(l).total)) $('warn').textContent = 'No lower dam fits the grant here. Move the dam or pick another spot.';
+});
 $('buy').addEventListener('click', () => {
   if (!buy(lake)) return;
   showPhase();
@@ -715,6 +737,7 @@ function pickAction(ev) {
   if (act === 'toggle') toggleItem(sel);
   if (act === 'reset') restoreSuggested(game.links[sel.id]);
   if (act === 'build') buildTo(sel);
+  if (act === 'loanbuild') borrowAndBuild(sel);
   if (act.startsWith('lay-')) layTo(sel, act.slice(4));
   if (act.startsWith('plant-')) plantBuy(act.slice(6));
   if (act === 'addB') addB(sel);

@@ -1,7 +1,7 @@
 // Money rules for lots and roads, kept free of any screen code so a simulation can run them later.
 // Every number comes from constants.js (placeholders).
 import { FOUR_LANE_MOVE_PER_MILE, M_PER_MILE, RING_LAND_COST_PER_ACRE, B_LAND_COST_PER_ACRE, ROAD_COST_PER_FT, TERRAIN_COSTS_ON, STEEP_EXTRA_PER_FT, CREEK_CROSSING_COST, BRIDGE_EXTRA_PER_FT, PRICE_ROUND, WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, HOMES_PER_PLANT,
-  RIVER_SPILLWAY_ON, RIVER_FROM_SQMI, RIVER_SPILLWAY_COST } from './constants.js';
+  RIVER_SPILLWAY_ON, RIVER_FROM_SQMI, RIVER_SPILLWAY_COST, LOAN_MIN, FIRST_ROAD_SPARE } from './constants.js';
 
 /** What a lot is called: A lots are on the water, B lots are across the lake road. Saves from before B lots only hold A lots. */
 export const lotName = (l) => (l.row === 'B' ? `B${l.no}` : `A${l.id + 1}`);
@@ -49,6 +49,16 @@ export function openCost(t) {
   const lines = t.roadFt * (WATER_LINE_PER_FT + POWER_LINE_PER_FT);
   const works = (PLANT_COST.water + PLANT_COST.power) / HOMES_PER_PLANT;
   return { perLot: (t.landCost + t.roadCost + lines) / t.lots + works, per1000: t.roadFt ? (t.lots / t.roadFt) * 1000 : 0 };
+}
+
+/** Can the player open a first lot after buying? Every start must, from cash or with a day-one loan (`room`: the most that can be borrowed).
+ *  `left` = cash after buying, `first` = cheapest road to any lot (Infinity when there is no lot to sell). { ok, short, loan }: `loan` is what must be borrowed. */
+export function firstRoadCheck({ left, first, room = 0 }) {
+  const short = Math.max(0, first - left);
+  if (left < 0 || !Number.isFinite(first)) return { ok: false, short, loan: 0 };
+  if (!short) return { ok: true, short, loan: 0 };
+  const most = Math.floor(room / 1000) * 1000, loan = Math.min(most, Math.max(LOAN_MIN, Math.ceil((short + FIRST_ROAD_SPARE) / 1000) * 1000));
+  return loan >= LOAN_MIN && loan >= short ? { ok: true, short, loan } : { ok: false, short, loan: 0 };
 }
 
 /** What is paid on the day of purchase, and what is left of the grant. */

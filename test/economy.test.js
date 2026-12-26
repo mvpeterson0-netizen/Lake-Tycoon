@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openCost, riverSpillway } from '../src/economy.js';
+import { openCost, riverSpillway, firstRoadCheck } from '../src/economy.js';
 import { riverAt } from '../src/flood.js';
 import { RIVER_FROM_SQMI } from '../src/constants.js';
 
@@ -28,4 +28,15 @@ test('the river counts only when the dam or the lake is on it', () => {
   assert.equal(at([{ sqmi: 900, xs: [5, 5], ys: [5, 55] }]), 0, 'beside the site');
   assert.equal(at([{ sqmi: 900, xs: [5, 55], ys: [45, 45] }]), 0, 'below the dam');
   assert.equal(riverAt({ n }, dam, water), 0, 'no river data');
+});
+
+test('a purchase must leave the first road payable, from cash or a day-one loan', () => {
+  assert.deepEqual(firstRoadCheck({ left: 50000, first: 45000 }), { ok: true, short: 0, loan: 0 });
+  const tight = firstRoadCheck({ left: 20000, first: 45000, room: 400000 });
+  assert.ok(tight.ok && tight.short === 25000 && 20000 + tight.loan >= 45000);
+  assert.equal(firstRoadCheck({ left: 44000, first: 45000, room: 400000 }).loan, 11000);
+  assert.ok(firstRoadCheck({ left: 20000, first: 45000, room: 26500 }).ok, 'the spare is dropped when the bank lends less');
+  assert.equal(firstRoadCheck({ left: 20000, first: 45000, room: 24000 }).ok, false);
+  assert.equal(firstRoadCheck({ left: -1, first: 1000, room: 400000 }).ok, false);
+  assert.equal(firstRoadCheck({ left: 2000000, first: Infinity, room: 400000 }).ok, false, 'no lot to sell');
 });

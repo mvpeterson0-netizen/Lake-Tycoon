@@ -11,19 +11,20 @@ import { shoreLoops, layoutLots, floodedRoads } from './lots.js';
 import { routeNetwork, routeThrough, shortestPath, smoothPath, waterDistance } from './network.js';
 import { hydrology } from './flood.js';
 import { layoutBLots } from './blots.js';
+import { estimateLots, GRADE_FRONTAGE_FT } from './gradecalc.js';
 import {
   inPoly, distSeg, lotFrame, polyPath, linePath, smoothLine, chainRoads, drawLawn, drawStreets, drawHouse, drawDock, drawTags,
 } from './art.js';
-import { lotName, landCost, askingPrice, cleanPrice, roadCost, roadExtras, platTotals as totals, purchase, fourLaneMove, openCost } from './economy.js';
+import { lotName, landCost, askingPrice, cleanPrice, roadCost, roadExtras, platTotals as totals, purchase, fourLaneMove, openCost, firstRoadCheck } from './economy.js';
 import {
   createSim, spend, buildPlant, setRate, requests, population, capacity, homesOn, valueNow, satisfaction,
   dateLabel, monthIndex, saleRate as saleChance, acceptOffer, declineOffer,
 } from './sim.js';
-import { syncRoads } from './town.js';
+import { syncRoads, borrow, loanRoom } from './town.js';
 import { lakeUse, mod } from './mood.js';
 import { townLine, LEDGER_LINES, LEDGER_COSTS } from './townui.js';
 import {
-  WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, HOMES_PER_PLANT, FAIR_RATE_TOTAL, MAX_RATE, BANKRUPT_MONTHS, RESIDENTS, TOWN_RULES_ON, LOAN_LOT_SHARE, LOW_CASH,
+  WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, HOMES_PER_PLANT, FAIR_RATE_TOTAL, MAX_RATE, BANKRUPT_MONTHS, RESIDENTS, TOWN_RULES_ON, LOAN_LOT_SHARE, LOAN_MIN, FIRST_ROAD_WINDING,
 } from './constants.js';
 
 const EARTH_C = 40075016.686;
@@ -98,6 +99,7 @@ export function prepRoads(dem) {
 /** Roads the lake would flood, and what moving the major (4-lane) ones costs. */
 export function checkFlood(dem, lake) {
   const none = { runs: [], fourLaneMi: 0, otherMi: 0, moveCost: 0 };
+  game.dem = dem;
   if (!dem.roads?.length || !lake || lake.status !== 'ok') return (game.flood = none);
   const f = floodedRoads(dem.roads, lake.water, dem.n, dem.cell);
   // ASSUMPTION: classes motorway + trunk are the 4-lane roads Michael wants players to pay to move.
@@ -265,7 +267,7 @@ export function addB(sel) {
   const { lots, cost } = spareB(sel);
   if (!lots.length) return false;
   if (game.phase === 'sell') {
-    if (game.sim.over || game.cash < cost) return false;
+    if (game.sim.over || !canPay(cost)) return false;
     spend(game.sim, 'land', cost);
   }
   for (const l of lots) l.on = true;
@@ -324,13 +326,14 @@ export function purchaseTotal(lake) {
 }
 
 export function buy(lake) {
-  const p = purchaseTotal(lake);
-  if (p.total > game.grant) return false;
+  const p = purchaseTotal(lake), start = startCheck(p);
+  if (!start.ok) return false;
   game.cash = p.left;
   game.phase = 'sell';
   game.sel = null;
   for (const l of game.lots) { l.sold = false; l.home = null; }
   game.sim = createSim({ cash: p.left, lots: game.lots, seed: 1 + Math.floor(Math.random() * 1e6), rules: TOWN_RULES_ON, damCost: lake.damCost + (lake.spillCost || 0), acres: lake.acres });
+  if (start.loan) borrow(game.sim, start.loan);
   game.speed = 0; // starts paused so the first roads and pipes can be planned
   syncServices();
   return true;
@@ -347,7 +350,7 @@ export function missingFor(sel) {
 }
 export function buildTo(sel) {
   const m = missingFor(sel);
-  if (!m.items.length || game.cash < m.cost) return false;
+  if (!m.items.length || !canPay(m.cost, opensLot(m))) return false;
   spend(game.sim, 'roads', m.cost);
   for (const it of m.items) (it.kind === 'link' ? game.links : game.segs)[it.id].built = true;
   syncServices();
@@ -404,13 +407,41 @@ export function linesAll(kind) {
   return { items, cost: items.reduce((c, it) => c + itemFt(it) * lineRate[kind], 0), ft: items.reduce((c, it) => c + itemFt(it), 0) };
 }
 export const layAll = (kind) => { const m = linesAll(kind); return layItems(m.items, kind, m.cost, m.ft); };
-export const plantBuy = (kind) => buildPlant(game.sim, kind);
+export const plantBuy = (kind) => canPay(PLANT_COST[kind]) && buildPlant(game.sim, kind);
 export const rateSet = (kind, v) => setRate(game.sim, kind, v);
-/** Cheapest road bill before the very first lot can be sold (so the player can never be stuck with no way to earn). */
-export function firstSaleCost() {
-  let best = Infinity;
-  for (const l of activeLots()) best = Math.min(best, missingFor({ type: 'lot', id: l.id }).cost);
-  return best === Infinity ? 0 : best;
+/** The unsold lot with the cheapest road bill: { lot, cost }, cost Infinity when there is none. */
+function firstLot() {
+  let best = { lot: null, cost: Infinity };
+  for (const l of activeLots()) {
+    if (l.sold || accessOf({ type: 'lot', id: l.id }).bad) continue;
+    const { cost } = missingFor({ type: 'lot', id: l.id });
+    if (cost < best.cost) best = { lot: l, cost };
+  }
+  return best;
+}
+const loanable = () => (game.sim ? loanRoom(game.sim) : TOWN_RULES_ON ? activeLots().reduce((a, l) => a + l.suggested, 0) * LOAN_LOT_SHARE : 0);
+/** Whether the plan on screen leaves enough to open a first lot, alone or with a day-one loan. */
+export const startCheck = (p) => ({ first: firstLot().cost, ...firstRoadCheck({ left: p.left, first: firstLot().cost, room: loanable() }) });
+/** Money that must stay reachable until the first lot has a road, so no spending can leave the player with nothing to sell. */
+const roadHold = () => (game.phase !== 'sell' || activeLots().some((l) => l.roadOk || l.sold) ? 0 : firstLot().cost);
+/** Can this be paid for now, without using up the money for the first road? `opens`: the spending is that road. */
+export function canPay(cost, opens = false) {
+  if (game.cash < cost) return false;
+  const hold = opens ? 0 : roadHold(), room = loanable();
+  return !Number.isFinite(hold) || !hold || game.cash - cost + (room >= LOAN_MIN ? room : 0) >= hold;
+}
+const opensLot = (m) => {
+  const have = new Set(m.items.map((i) => `${i.kind}${i.id}`));
+  return activeLots().some((l) => !l.sold && !l.roadOk && missingFor({ type: 'lot', id: l.id }).items.every((i) => have.has(`${i.kind}${i.id}`)));
+};
+/** Borrow what is missing and build the road to `sel`. */
+export function borrowAndBuild(sel) {
+  const m = missingFor(sel), loan = roadLoan(m.cost);
+  return !!loan && borrow(game.sim, loan) && buildTo(sel);
+}
+function roadLoan(cost) {
+  const c = game.sim?.town && firstRoadCheck({ left: Math.max(0, game.cash), first: cost + Math.max(0, -game.cash), room: loanable() });
+  return c && c.ok ? c.loan : 0;
 }
 export const readyCount = () => game.lots.filter((l) => l.active && !l.sold && l.roadOk).length;
 
@@ -835,7 +866,32 @@ export function budgetDam(lake) {
   if (f.otherMi > 0.005) h += row('Small roads flooded', `${fmt(f.otherMi, 2)} mi`);
   h += row('Water held', `${fmt(lake.volumeAcreFt)} acre-ft`);
   h += row('Left', money(left), `total ${left < 0 ? 'bad' : 'good'}`);
-  return { html: table(h) + (left < 0 ? note('Over budget. Lower or move the dam.', 'bad') : ''), left };
+  const keep = startEstimate(lake), low = left < keep.total;
+  if (keep.total) h += row('Keep for the first road, roughly', money(keep.road)) + row(`Keep for the land of about ${plural(keep.lots, 'lot')}`, money(keep.land));
+  return {
+    // what is wrong and the way out come first, so they show without scrolling on a phone
+    html: (left < 0 ? note('Over budget. Lower or move the dam.', 'bad') : low ? note('Tight. A first road may need a loan, or a lower dam.', 'bad') : '') + (low ? fixes([LOWER]) : '') + table(h),
+    left, keep: keep.total,
+  };
+}
+
+const LOWER = ['lower', 'Lower the dam to fit'];
+const fixes = (list) => actions(list.map(([id, text]) => `<button data-fix="${id}" class="ghost">${text}</button>`).join(''));
+/** Rough look, before lots and roads are laid out, at what a first lot will need: a road from the nearest public road
+ *  to the lake, and the land for the lots (the site grade's own estimate). */
+export function startEstimate(lake) {
+  if (lake.status !== 'ok') return { road: 0, land: 0, lots: 0, total: 0 };
+  const e = estimateLots(lake.shorelineMiles), road = roadCost(roadGapFt(game.dem, lake) + lotDepthFt(GRADE_FRONTAGE_FT) + GRADE_FRONTAGE_FT) * FIRST_ROAD_WINDING;
+  return { road, land: e.landCost, lots: e.lots, total: road + e.landCost };
+}
+/** Straight distance from the lake to the nearest public road, in feet; 0 when none is known. */
+function roadGapFt(dem, lake) {
+  const { n, cell, roadMask } = dem;
+  if (!roadMask) return 0;
+  if (dem.roadDistFor !== roadMask) { dem.roadDist = waterDistance(roadMask, n); dem.roadDistFor = roadMask; }
+  let best = Infinity; // waterDistance counts 3 per cell
+  for (let i = 0; i < n * n; i++) if (lake.water[i] && dem.roadDist[i] < best) best = dem.roadDist[i];
+  return Number.isFinite(best) ? ((best / 3) * cell) / M_PER_FT : 0;
 }
 
 export function budgetLots(lake) {
@@ -847,8 +903,9 @@ export function budgetLots(lake) {
   h += row(`Land, ${plural(t.lots - t.bLots, 'A lot')}`, minus(t.landCost - bLand));
   if (t.bLots) h += row(`Land, ${plural(t.bLots, 'B lot')}`, minus(bLand));
   h += row('Cash after buying', money(p.left), `total ${p.left < 0 ? 'bad' : 'good'}`);
-  const first = firstSaleCost();
-  h += row('Road to the first lot', money(first), p.left < first ? 'bad' : '');
+  const start = startCheck(p), none = !Number.isFinite(start.first);
+  if (!none) h += row('Keep for the first road', money(start.first), p.left < start.first ? 'bad' : '');
+  if (start.loan) h += row('Day-one loan for it', money(start.loan));
   h += row(`Lot roads later, ${fmt(t.lotRoadFt / 5280, 2)} mi`, money(t.lotRoadCost)) + row(`Connecting roads later, ${fmt(t.linkFt / 5280, 2)} mi`, money(t.linkCost));
   if (t.lots) { // what one more lot brings in and what it takes to open it, before the dam
     const o = openCost(t);
@@ -861,11 +918,15 @@ export function budgetLots(lake) {
   if (game.unreachableLots) h += row('No way to a road', plural(game.unreachableLots, 'lot'), 'bad');
   let n = '';
   if (game.noPublicRoad) n += note('No public road known within 2 km. The link to it is free for now.');
-  const stuck = p.left >= 0 && p.left < first;
-  if (TOWN_RULES_ON && !stuck && p.left >= 0 && p.left < LOW_CASH) n += note(`Only ${money(p.left)} left. You can borrow up to ${money(t.potential * LOAN_LOT_SHARE)} after buying.`, 'bad');
-  if (stuck) n += note('Not enough left for a first road. Pick a smaller lake or fewer lots.', 'bad');
-  if (p.left < 0) n += note('Over budget. Pick fewer lots or drop roads.', 'bad');
-  return { html: table(h) + n, left: p.left - (stuck ? 1e12 : 0), total: p.total, first };
+  if (none) n += note('No lot can be sold here. Add a road back or move the dam.', 'bad');
+  else if (p.left < 0) n += note(`Over budget by ${money(-p.left)}.`, 'bad');
+  else if (!start.ok) n += note(`${money(start.short)} short for a first road, and the bank lends at most ${money(loanable())}.`, 'bad');
+  else if (start.loan) n += note(`Cash runs ${money(start.short)} short of a first road. Buying takes out a ${money(start.loan)} loan.`, 'bad');
+  if (!none && (!start.ok || start.loan)) {
+    const noB = firstRoadCheck({ left: p.left + bLand, first: start.first });
+    n += fixes([...(bLand && noB.ok ? [['dropB', 'Take out the B lots']] : []), LOWER]);
+  }
+  return { html: n + table(h), ok: start.ok, loan: start.loan, left: p.left, total: p.total, first: start.first, need: p.land + (none ? 0 : start.first) };
 }
 
 const meanMood = () => {
@@ -897,10 +958,10 @@ export function lotsTable() {
 function buildLine(sel) {
   const m = missingFor(sel);
   if (!m.items.length) return { rows: '', btn: '' };
-  const ok = game.cash >= m.cost;
+  const ok = canPay(m.cost, opensLot(m)), loan = ok ? 0 : roadLoan(m.cost);
   return {
-    rows: ok ? '' : row('Road to here', `${money(m.cost)}, not enough cash`, 'bad'),
-    btn: `<button data-act="build" ${ok ? '' : 'disabled'}>Build road ${money(m.cost)}</button>`,
+    rows: ok ? '' : row('Road to here', `${money(m.cost)}, ${game.cash < m.cost ? 'not enough cash' : 'keep it for the first road'}`, 'bad'),
+    btn: loan ? `<button data-act="loanbuild">Borrow ${money(loan)} and build road</button>` : `<button data-act="build" ${ok ? '' : 'disabled'}>Build road ${money(m.cost)}</button>`,
   };
 }
 function utilButtons(sel) {
@@ -910,7 +971,7 @@ function utilButtons(sel) {
     if (!m.items.length) continue;
     h += game.sim.plants[k]
       ? `<button data-act="lay-${k}" ${game.cash >= m.cost ? '' : 'disabled'}>Lay ${k} ${money(m.cost)}</button>`
-      : `<button class="ghost" data-act="plant-${k}" ${game.cash >= PLANT_COST[k] ? '' : 'disabled'}>Build ${k === 'water' ? 'water works' : 'power link'} ${money(PLANT_COST[k])}</button>`;
+      : `<button class="ghost" data-act="plant-${k}" ${canPay(PLANT_COST[k]) ? '' : 'disabled'}>Build ${k === 'water' ? 'water works' : 'power link'} ${money(PLANT_COST[k])}</button>`;
   }
   return h;
 }
@@ -930,7 +991,7 @@ function lotCard(l, sel) {
   const flaws = (l.flaws || []).map((f) => row(FLAW_NAME[f.why], `${Math.round((1 - f.share) * 100)}% less`)).join('');
   let t = '';
   if (!l.active) { // a B lot that is not in the plan yet
-    const c = landCost(l), ok = !sell || game.cash >= c;
+    const c = landCost(l), ok = !sell || canPay(c);
     return `${h}${table(flaws + row('Land', money(c)) + row('Suggested price', money(l.suggested)) + useAfter([l]))}${actions(`<button data-act="addB" ${ok ? '' : 'disabled'}>Add lot</button>`)}</div>`;
   }
   if (l.kind) t += row('Type', KIND_NAME[l.kind]);
@@ -981,7 +1042,7 @@ function roadCard(sel) {
   else { const b = buildLine(sel); t += b.rows; btn += b.btn; }
   const sp = spareB(sel);
   if (sp.lots.length) t += useAfter(sp.lots);
-  if (sp.lots.length) btn += `<button data-act="addB" ${game.phase === 'sell' && game.cash < sp.cost ? 'disabled' : ''}>Add ${plural(sp.lots.length, 'B lot')} ${money(sp.cost)}</button>`;
+  if (sp.lots.length) btn += `<button data-act="addB" ${game.phase === 'sell' && !canPay(sp.cost) ? 'disabled' : ''}>Add ${plural(sp.lots.length, 'B lot')} ${money(sp.cost)}</button>`;
   else if (game.phase === 'lots' && game.lots.some((l) => l.row === 'B' && l.on && l[sel.type] === sel.id)) btn += '<button data-act="dropB" class="ghost">Remove B lots</button>';
   return `${h}${table(t)}${actions(btn)}</div>`;
 }
@@ -1059,7 +1120,8 @@ export function requestsHtml() {
   const rq = requests(sim);
   const lotsReady = activeLots().some((l) => l.roadOk);
   for (const k of ['water', 'power']) if (lotsReady && !sim.plants[k]) rq.push({ kind: 'plant', text: `Build the ${k === 'water' ? 'water works' : 'power link'}, ${money(PLANT_COST[k])}` });
-  const opp = roadOpportunity();
+  const hold = roadHold(), opp = hold ? null : roadOpportunity();
+  if (hold && Number.isFinite(hold)) { const { lot } = firstLot(); rq.unshift({ kind: 'road', lot: lot.id, text: `First road, to lot ${lotName(lot)}: ${money(hold)}. Nothing sells before it.` }); }
   if (opp) rq.push({ kind: 'road', lot: opp.lot, text: `Road to lot ${lotName(game.lots[opp.lot])} opens ${plural(opp.opens, 'lot')}, ${money(opp.cost)}` });
   const more = bOpportunity();
   if (more) rq.push({ kind: 'blots', road: `${more.type}-${more.id}`, text: `Add ${plural(more.lots, 'B lot')} on a finished road, ${money(more.cost)}` });
@@ -1078,7 +1140,7 @@ export function utilsHtml() {
   h += table(row('Both rates', pct(t), t > FAIR_RATE_TOTAL * 1.05 ? 'bad' : '') + row('Residents call fair', pct(FAIR_RATE_TOTAL)) + (sim.town?.promise ? row('You promised no more than', `${pct(sim.town.promise.rate)}, ${plural(sim.town.promise.left, 'month')}`, t > sim.town.promise.rate + 1e-9 ? 'bad' : '') : '') + row('A $250k home pays', `${money((250000 * t) / 12)} a month`));
   for (const k of ['water', 'power']) {
     const la = linesAll(k), works = k === 'water' ? 'water works' : 'power link';
-    let b = `<button data-act="plant-${k}" class="ghost" ${game.cash >= PLANT_COST[k] ? '' : 'disabled'}>${sim.plants[k] ? `${NAME[k]}: +${HOMES_PER_PLANT} homes` : `Build ${works}`} ${money(PLANT_COST[k])}</button>`;
+    let b = `<button data-act="plant-${k}" class="ghost" ${canPay(PLANT_COST[k]) ? '' : 'disabled'}>${sim.plants[k] ? `${NAME[k]}: +${HOMES_PER_PLANT} homes` : `Build ${works}`} ${money(PLANT_COST[k])}</button>`;
     if (sim.plants[k] && la.items.length) b += `<button data-act="layall-${k}" class="ghost" ${game.cash >= la.cost ? '' : 'disabled'}>Lay ${k} on all roads ${money(la.cost)}</button>`;
     h += actions(b);
   }
