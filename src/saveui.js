@@ -26,6 +26,9 @@ export function saveNow() {
   if (slot == null) return 'All 3 save slots are full. Delete one on the map screen to save this game.';
   const why = writeSave(slot, pack(game, site, site.lake));
   if (!why) lastKey = keyOf();
+  btn.classList.toggle('bad', !!why);
+  if (why) btn.textContent = 'Not saved!';
+  else if (btn.textContent === 'Not saved!') btn.textContent = 'Save';
   return why;
 }
 
@@ -47,10 +50,39 @@ function showToast(msg) {
   setTimeout(() => t.classList.add('hidden'), 4000);
 }
 
+// Buying the land starts a game that gets saved, so a free slot is needed first: if all are full, ask which to replace.
+const pick = el('div', 'slotpick');
+pick.hidden = true;
+$('buy').parentElement.before(pick);
+function showPicker() {
+  pick.replaceChildren(el('div', 'saves-note', 'All 3 save slots are full. Replace one to start this game:'));
+  for (const { slot: n, save } of listSaves()) {
+    const m = save.meta || {};
+    const row = el('div', 'save-row');
+    row.append(el('span', 'save-slot', `#${n}`), el('span', 'save-main', save.broken ? `${m.label || 'Old save'} · unreadable` : `${m.label} · pop ${m.pop} · ${money(m.cash)}`));
+    const b = el('button', null, 'Replace');
+    b.type = 'button';
+    b.addEventListener('click', () => { deleteSave(n); pick.hidden = true; $('buy').click(); });
+    row.append(b);
+    pick.append(row);
+  }
+  const c = el('button', 'ghost', 'Cancel');
+  c.type = 'button';
+  c.addEventListener('click', () => { pick.hidden = true; });
+  pick.append(c);
+  pick.hidden = false;
+}
+$('buy').addEventListener('click', (ev) => {
+  if (firstFreeSlot() != null) return;
+  ev.stopImmediatePropagation();
+  showPicker();
+}, true);
+
 document.addEventListener('lt:bought', () => {
+  pick.hidden = true;
   slot = firstFreeSlot();
-  if (slot == null) showToast('All 3 save slots are full, so this game is not being saved. Delete one on the map screen.');
-  else saveNow();
+  const why = slot == null ? 'No free save slot.' : saveNow();
+  if (why) showToast(`${why} This game is not saved.`);
   btn.hidden = false;
 });
 // Autosave: every few seconds while the clock moves, and whenever the page is left or hidden.

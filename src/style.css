@@ -117,3 +117,5 @@ header #back { white-space:nowrap; }
 .saves-note { color:var(--warn); }
 .save-btn { margin-left:auto; } .save-btn + .cash { margin-left:0; }
 @media (max-width: 500px) { .save-where { display:none; } #site-title { display:none; } }
+.slotpick { margin:8px 0; display:flex; flex-direction:column; gap:3px; font-size:12px; }
+.save-btn.bad { background:var(--warn); color:#000; }

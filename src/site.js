@@ -8,13 +8,13 @@ import { loadData, data, loadLocalRoads } from './data.js';
 import { drawOverlays } from './overlay.js';
 import {
   missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
-  game, computeActive, applyPrices, syncServices, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat, readyCount,
+  game, applyPrices, syncServices, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat, readyCount,
   budgetDam, budgetLots, lotStats, sellStats, pickCard, presetChips, frontageLabel, usd, money, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
   layTo, layAll, plantBuy, rateSet, offerAct, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
 } from './plan.js';
 import { advance } from './sim.js';
-import { apply as applySave } from './save.js';
+import { apply as applySave, unrle } from './save.js';
 import { DAYS_PER_YEAR, REAL_SECONDS_PER_YEAR } from './constants.js';
 
 const $ = (id) => document.getElementById(id);
@@ -826,13 +826,16 @@ export async function resumeSite(s) {
   wallMask = damCells(dem, dam);
   fitView(dem.n / 2, dem.n / 2, 420);
   render();
-  if (lake.status !== 'ok') return fail('This save was made by an older version: the lake no longer forms the same way, so it cannot be opened.');
-  game.phase = 'lots';
-  game.loops = null;
-  game.frontageFt = s.game.frontageFt;
-  layoutPlat(dem, lake, wallMask);
-  const why = applySave(game, s, lake, { computeActive, applyPrices, syncServices });
+  const why = applySave(game, s, { applyPrices, syncServices });
   if (why) return fail(why);
+  // The lake as it was when the land was bought, whatever the flood rules say today.
+  if (s.lake.n !== dem.n * dem.n) return fail('This save does not fit the terrain data, so it cannot be opened.');
+  lake.water = unrle(s.lake.water, s.lake.n);
+  lake.level = s.lake.level;
+  lake.spill = null;
+  lake.status = 'ok';
+  checkFlood(dem, lake);
+  paintTerrain();
   showPhase();
   fitLake();
   refreshPanel();
