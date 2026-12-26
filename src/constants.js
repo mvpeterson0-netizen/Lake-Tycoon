@@ -56,3 +56,26 @@ export const BRIDGE_EXTRA_PER_FT = 250; // on top of the base road price, per fo
 export const RAVINE_MAX_UNITS = 8;     // a gap up to this many lot widths can be sold whole as a ravine lot
 export const RAVINE_PRICE_FACTOR = 0.7; // ravine lots sell for this share of the ordinary price per acre
 export const RAVINE_MIN_SIZE = 1.3;    // and must be at least this many times an ordinary lot
+
+// ---- Water, power and residents (milestone 3). ALL PLACEHOLDERS: none researched, all easy to tune. ----
+export const DAYS_PER_YEAR = 360;          // 12 months of 30 days
+export const REAL_SECONDS_PER_YEAR = 540;  // a game year takes about 9 minutes at normal speed (tunable)
+export const SPEEDS = [0, 1, 2, 4];
+export const WATER_LINE_PER_FT = 25;       // $ per foot of road laid with a water main (utilities follow built roads: an assumption)
+export const POWER_LINE_PER_FT = 20;       // $ per foot of road laid with power lines
+export const PLANT_COST = { water: 60000, power: 60000 };      // water works / grid connection: one unit
+export const HOMES_PER_PLANT = 20;         // homes one unit can serve
+export const PLANT_UPKEEP_PER_MONTH = { water: 400, power: 500 };
+export const LINE_UPKEEP_PER_FT_MONTH = { water: 0.1, power: 0.08 };
+export const HOME_COST_PER_MONTH = { water: 10, power: 40 }; // running cost per occupied home (treatment, bought power)
+export const FAIR_RATE_TOTAL = 0.012;      // water + power, share of property value per year that residents see as fair
+export const DEFAULT_RATES = { water: 0.005, power: 0.007 };
+export const MAX_RATE = 0.025;
+export const BASE_SALE_RATE = 0.1;         // chance a lot with a road, at the suggested price, with good services, finds a buyer in a month (before appeal)
+export const PRICE_SENSITIVITY = 2.2;      // sale speed goes with (asking / suggested) to minus this power
+export const BUILD_CHANCE = 0.15;          // monthly chance an owner with water and power starts a home
+export const GROW_CHANCE = 0.012;          // monthly chance a happy home gets bigger (about 14% a year)
+export const BUILD_VALUE = [110000, 180000, 280000, 420000]; // house value by size level, for a 0.4 acre lot
+export const RESIDENTS = [2, 3, 3, 4];
+export const MOVE_IN_SAT = 60, LEAVE_SAT = 45, GROW_SAT = 65, LEAVE_MONTHS = 3;
+export const BANKRUPT_MONTHS = 3;          // cash below zero this many month-ends in a row ends the game (simple rule for now)

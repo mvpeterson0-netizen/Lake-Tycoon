@@ -32,6 +32,12 @@
         <button id="grow" aria-label="Survey more land" title="Survey more land">&#10530;</button>
       </div>
       <div id="pick" class="pick hidden"></div>
+      <div id="clock" class="clock hidden">
+        <span id="clock-text"></span>
+        <span class="speeds"><button data-speed="0" aria-label="Pause">&#10074;&#10074;</button><button data-speed="1" aria-label="Normal speed">&#9654;</button><button data-speed="2" aria-label="Double speed">2x</button><button data-speed="4" aria-label="Quad speed">4x</button></span>
+      </div>
+      <div id="toast" class="toast hidden"></div>
+      <div id="gameover" class="gameover hidden"></div>
       <div id="warn" class="warn"></div>
       <div id="loading">Loading terrain&hellip;</div>
     </div>
@@ -57,8 +63,10 @@
       <div id="ph-sell" class="hidden">
         <dl id="sell-stats"></dl>
         <div id="sell-pick"></div>
-        <div class="actions"><button id="sell-all" class="ghost">Sell every lot that has a road</button></div>
-        <p class="hint">Sales are instant for now. Residents, water and power come in later milestones.</p>
+        <div id="requests"></div>
+        <details id="d-utils" open><summary>Water and power</summary><div id="utils"></div></details>
+        <details id="d-report" open><summary>Last month</summary><div id="report"></div></details>
+        <p class="hint">Time runs on its own once you press play. Lots sell over time; owners build when water and power reach them. Numbers are placeholders.</p>
       </div>
     </div>
     </div>

@@ -74,3 +74,23 @@ button.ghost { background:#ffffff22; }
 /* while dragging a road dot the card shrinks to one line and moves away from the thumb */
 .pick.drag { padding:5px 10px; }
 .pick.low { top:auto; bottom:8px; }
+
+/* clock, speed, toast (sell phase) */
+.clock { position:absolute; left:8px; bottom:8px; display:flex; align-items:center; gap:8px; background:#0e2029e6; border:1px solid #ffffff44; border-radius:12px; padding:4px 6px 4px 10px; font-size:13px; font-weight:650; z-index:5; }
+.clock .speeds { display:flex; gap:3px; }
+.clock button { padding:5px 9px; font-size:13px; min-width:34px; background:#ffffff22; }
+.clock button.on { background:var(--accent); }
+.clock.hint-play button[data-speed="1"] { box-shadow:0 0 0 3px #ffd36b; }
+.toast { position:absolute; left:8px; right:56px; bottom:52px; background:#16323ff2; border:1px solid #ffffff55; border-radius:12px; padding:7px 10px; font-size:13px; z-index:5; pointer-events:none; }
+.gameover { position:absolute; inset:0; z-index:9; display:grid; place-content:center; text-align:center; gap:8px; background:#16323fe6; padding:20px; }
+.gameover:empty { display:none; }
+.gameover h2 { margin:0; }
+details { margin:8px 0; background:#ffffff0f; border-radius:12px; padding:6px 10px; }
+summary { font-weight:650; font-size:14px; cursor:pointer; padding:4px 0; }
+.reqs { margin:8px 0; }
+.req { display:block; width:100%; text-align:left; margin:4px 0 0; padding:8px 10px; font-size:13px; font-weight:600; background:#ffb45433; color:var(--ink); border:1px solid #ffb45466; }
+.req.rates, .req.capacity { background:#ff6b6b33; border-color:#ff6b6b77; }
+.util { margin:6px 0 12px; }
+.util .actions { flex-wrap:wrap; margin:6px 0 2px; } .util .actions button { font-size:13px; padding:8px 10px; }
+label.rate { font-size:13px; margin:6px 0 0; }
+dl#sell-stats { grid-template-columns:repeat(3,1fr); }

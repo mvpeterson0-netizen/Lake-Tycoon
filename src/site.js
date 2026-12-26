@@ -8,10 +8,13 @@ import { loadData, data, loadLocalRoads } from './data.js';
 import { drawOverlays } from './overlay.js';
 import {
   missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
-  game, prepRoads, checkFlood, layoutPlat, buy, buildTo, sellLot, sellAllReady, pick, toggleItem, drawPlat, readyCount,
+  game, prepRoads, checkFlood, layoutPlat, buy, buildTo, pick, toggleItem, drawPlat, readyCount,
   budgetDam, budgetLots, lotStats, sellStats, pickCard, presetChips, frontageLabel, usd, money, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
+  layTo, layAll, plantBuy, rateSet, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
 } from './plan.js';
+import { advance } from './sim.js';
+import { DAYS_PER_YEAR, REAL_SECONDS_PER_YEAR } from './constants.js';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (v, d = 0) =>
@@ -533,6 +536,12 @@ $('grow').addEventListener('click', () => grow());
 // ---------- phases: dam -> lots -> sell ----------
 function updateHud() {
   $('cash').textContent = game.phase === 'sell' ? `Cash ${usd(game.cash)}` : `Grant ${money(game.grant)}`;
+  $('clock').classList.toggle('hidden', game.phase !== 'sell');
+  if (game.phase === 'sell') {
+    $('clock-text').innerHTML = clockText();
+    for (const b of $('clock').querySelectorAll('[data-speed]')) b.classList.toggle('on', +b.dataset.speed === game.speed);
+    $('clock').classList.toggle('hint-play', game.speed === 0 && !game.sim.report && game.sim.day === 0);
+  }
 }
 function showPhase() {
   $('pick').classList.add('hidden');
@@ -566,11 +575,12 @@ function panelSoon() {
 }
 function showPick(hintId) {
   const card = game.sel ? pickCard() : '';
-  $('pick').innerHTML = card;
-  $('pick').classList.toggle('hidden', !card);
+  const inPanel = game.phase === 'sell'; // sell phase: the card has many buttons, so it sits in the panel, not over the map
+  $('pick').innerHTML = inPanel ? '' : card;
+  $('pick').classList.toggle('hidden', !card || inPanel);
   $('pick').classList.toggle('drag', !!game.dragging);
   $('pick').classList.toggle('low', !!game.dragging?.low); // sits at the bottom when the thumb is in the top half
-  $(hintId).innerHTML = game.sel ? '' : pickCard();
+  $(hintId).innerHTML = inPanel ? card : game.sel ? '' : pickCard();
 }
 function refreshPanel() {
   updateHud();
@@ -585,7 +595,12 @@ function refreshPanel() {
   } else if (game.phase === 'sell') {
     $('sell-stats').innerHTML = sellStats();
     showPick('sell-pick');
-    $('sell-all').disabled = !readyCount();
+    $('requests').innerHTML = requestsHtml();
+    if (!sliding) {
+      $('utils').innerHTML = utilsHtml();
+    }
+    $('report').innerHTML = reportHtml();
+    showOver();
   }
   draw();
 }
@@ -630,14 +645,76 @@ function pickAction(ev) {
   if (act === 'toggle') toggleItem(sel);
   if (act === 'reset') restoreSuggested(game.links[sel.id]);
   if (act === 'build') buildTo(sel);
-  if (act === 'sell') sellLot(sel.id);
+  if (act.startsWith('lay-')) layTo(sel, act.slice(4));
   refreshPanel();
 }
 $('pick').addEventListener('click', pickAction);
+$('sell-pick').addEventListener('click', pickAction);
 $('pick').addEventListener('pointerdown', (ev) => ev.stopPropagation());
-$('sell-all').addEventListener('click', () => { sellAllReady(); refreshPanel(); });
+
+// ---------- sell phase: clock, speed, panels ----------
+let sliding = false;
+const centerOn = (l) => { view.x = l.cx; view.y = l.cy; view.s = Math.max(view.s, 6); clampView(); };
+$('ph-sell').addEventListener('click', (ev) => {
+  const rq = ev.target.closest('[data-req]');
+  if (rq) {
+    const id = rq.dataset.lot;
+    if (id !== '') { game.sel = { type: 'lot', id: +id }; centerOn(game.lots[+id]); }
+    else $('d-utils').open = true;
+    refreshPanel();
+    return;
+  }
+  const b = ev.target.closest('[data-act]');
+  if (!b || b.disabled || b.closest('#sell-pick')) return;
+  const [kind, what] = b.dataset.act.split('-');
+  if (kind === 'plant') plantBuy(what);
+  else if (kind === 'layall') layAll(what);
+  refreshPanel();
+});
+$('ph-sell').addEventListener('input', (ev) => {
+  const t = ev.target;
+  const label = t.previousElementSibling;
+  if (t.dataset.rate) { rateSet(t.dataset.rate, +t.value); label.querySelector('b').textContent = `${(+t.value * 100).toFixed(2)}%`; }
+});
+$('ph-sell').addEventListener('pointerdown', (ev) => { if (ev.target.type === 'range') sliding = true; });
+addEventListener('pointerup', () => { if (sliding) { sliding = false; refreshPanel(); } });
+$('clock').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-speed]');
+  if (!b) return;
+  game.speed = +b.dataset.speed;
+  updateHud();
+});
+$('clock').addEventListener('pointerdown', (ev) => ev.stopPropagation());
+let toastTimer = 0;
+function toast(html) {
+  const el = $('toast');
+  el.innerHTML = html;
+  el.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 6000);
+}
+function showOver() {
+  const go = $('gameover');
+  if (game.phase !== 'sell' || !game.sim?.over) { go.innerHTML = ''; go.classList.add('hidden'); return; }
+  game.speed = 0;
+  go.classList.remove('hidden');
+  go.innerHTML = '<h2>Bankrupt</h2><p>Cash stayed below zero for three months in a row, so the lake is closed. (A state bailout may come in a later version.)</p><p>Population reached its peak at ' + fmt(Math.max(0, ...game.sim.history.map((r) => r.pop))) + '. Press Map to try another spot.</p>';
+}
+let lastT = 0;
+function frame(t) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.25, (t - lastT) / 1000);
+  lastT = t;
+  if (game.phase !== 'sell' || !game.sim || !game.speed || game.sim.over || sliding) return;
+  const made = advance(game.sim, dt * game.speed * (DAYS_PER_YEAR / REAL_SECONDS_PER_YEAR));
+  if (made.length) {
+    toast(reportToast(made[made.length - 1]));
+    refreshPanel();
+  } else $('clock-text').innerHTML = clockText();
+}
+requestAnimationFrame(frame);
 window.__game = game; // tests and debugging
-window.__plan = { dragHandle, linkHandles, missingFor, buildTo, sellAllReady, refresh: () => refreshPanel() };
+window.__plan = { dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, advance: (d) => { const m = advance(game.sim, d); refreshPanel(); return m; }, refresh: () => refreshPanel() };
 
 // ---------- entry ----------
 export async function openSite(lat, lon) {
