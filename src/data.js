@@ -62,8 +62,17 @@ function query(index, x0, y0, x1, y1) {
   return out;
 }
 
+/** Rivers near a site in its cell coordinates, each with the land that drains to it (square miles). */
+export function riversFor(dem) {
+  if (!data.ready) return [];
+  const mercPerCell = dem.cell / (40075016.686 * Math.cos((dem.lat * Math.PI) / 180)), lim = dem.n * mercPerCell;
+  return data.query(data.rivers, dem.mercX0, dem.mercY0, dem.mercX0 + lim, dem.mercY0 + lim).map((l) => ({
+    sqmi: l.cls, xs: l.xs.map((x) => (x - dem.mercX0) / mercPerCell), ys: l.ys.map((y) => (y - dem.mercY0) / mercPerCell),
+  }));
+}
+
 let loading = null;
-export const data = { ready: false, major: null, minor: null, local: makeIndex(), places: [], lakes: [], query };
+export const data = { ready: false, major: null, minor: null, rivers: makeIndex(), local: makeIndex(), places: [], lakes: [], query };
 
 // ---- county and local roads: small per-tile files, fetched only around the chosen site ----
 const LOCAL_T = 0.2; // degrees per tile; matches tools/split_local.py
@@ -102,10 +111,16 @@ export function loadLocalRoads(lon0, lat0, lon1, lat1) {
 
 /** Load everything once (about 0.8 MB gzipped). Resolves to `data`. */
 export function loadData() {
-  loading ||= Promise.all(['roads-major.json', 'roads-minor.json', 'places.json', 'lakes.json'].map(getJson))
-    .then(([major, minor, places, lakes]) => {
+  loading ||= Promise.all(['roads-major.json', 'roads-minor.json', 'places.json', 'lakes.json', 'rivers.json'].map(getJson))
+    .then(([major, minor, places, lakes, rivers]) => {
       data.major = indexLines(major);
       data.minor = indexLines(minor);
+      for (const row of rivers) { // [square miles drained, lon, lat, dlon, dlat, ...], coordinates in 1e-4 degrees
+        const n = (row.length - 1) / 2, xs = new Float64Array(n), ys = new Float64Array(n);
+        let lon = 0, lat = 0;
+        for (let i = 0; i < n; i++) { lon += row[1 + 2 * i]; lat += row[2 + 2 * i]; xs[i] = mx(lon / 1e4); ys[i] = my(lat / 1e4); }
+        addLine(data.rivers, row[0], xs, ys);
+      }
       // places: [name, lon, lat, pop, class], already sorted by population
       data.places = places.map(([name, lon, lat, pop, cls]) => ({ name, x: mx(lon), y: my(lat), pop, cls }));
       // lakes: [name, acres, lon, lat, subtype, rings]

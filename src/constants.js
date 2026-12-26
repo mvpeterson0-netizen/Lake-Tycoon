@@ -13,6 +13,11 @@ export const FREEBOARD_M = 0.9; // dam crest sits this far above the water
 
 export const COST_PER_YD3_FILL = 10; // $ per cubic yard of embankment
 export const SPILLWAY_FRACTION = 0.15; // extra on top of embankment cost
+// A dam on a river needs a spillway big enough for the river's floods. Placeholder: grows with the square root of the land that drains to
+// the dam, and is nothing for the ordinary streams below RIVER_FROM_SQMI. Set RIVER_SPILLWAY_ON to false to switch the rule off.
+export const RIVER_SPILLWAY_ON = true;
+export const RIVER_FROM_SQMI = 20;
+export const RIVER_SPILLWAY_COST = 25000; // $ x (sqrt(square miles drained) - sqrt(RIVER_FROM_SQMI))
 export const LAND_COST_PER_ACRE = 12000; // $ per flooded acre
 export const SITE_FIXED_COST = 25000; // surveys, permits, etc.
 

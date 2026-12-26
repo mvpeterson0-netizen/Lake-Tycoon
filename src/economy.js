@@ -1,6 +1,7 @@
 // Money rules for lots and roads, kept free of any screen code so a simulation can run them later.
 // Every number comes from constants.js (placeholders).
-import { FOUR_LANE_MOVE_PER_MILE, M_PER_MILE, RING_LAND_COST_PER_ACRE, ROAD_COST_PER_FT, TERRAIN_COSTS_ON, STEEP_EXTRA_PER_FT, CREEK_CROSSING_COST, BRIDGE_EXTRA_PER_FT, PRICE_ROUND, WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, HOMES_PER_PLANT } from './constants.js';
+import { FOUR_LANE_MOVE_PER_MILE, M_PER_MILE, RING_LAND_COST_PER_ACRE, ROAD_COST_PER_FT, TERRAIN_COSTS_ON, STEEP_EXTRA_PER_FT, CREEK_CROSSING_COST, BRIDGE_EXTRA_PER_FT, PRICE_ROUND, WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, HOMES_PER_PLANT,
+  RIVER_SPILLWAY_ON, RIVER_FROM_SQMI, RIVER_SPILLWAY_COST } from './constants.js';
 
 export const roadCost = (feet) => feet * ROAD_COST_PER_FT;
 
@@ -29,6 +30,12 @@ export function platTotals(lots, segs, links) {
     lotRoadCost: roadCost(lotRoadFt) + lotRoadExtra, linkCost: roadCost(linkFt) + linkExtra,
     roadCost: roadCost(lotRoadFt + linkFt) + lotRoadExtra + linkExtra,
   };
+}
+
+/** Extra spillway for damming a river: `sqmi` is the land that drains to the dam. */
+export function riverSpillway(sqmi) {
+  if (!RIVER_SPILLWAY_ON || !(sqmi > RIVER_FROM_SQMI)) return 0;
+  return RIVER_SPILLWAY_COST * (Math.sqrt(sqmi) - Math.sqrt(RIVER_FROM_SQMI));
 }
 
 /** What the average lot costs to open, before the dam: its land, its share of every road and line, and of the water and power works.

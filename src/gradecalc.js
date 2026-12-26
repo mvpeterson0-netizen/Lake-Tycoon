@@ -32,7 +32,7 @@ function rowFor(dem, dam, ft) {
   if (lake.status === 'ok' && dem.roads.length) move = fourLaneMove(floodedRoads(dem.roads, lake.water, dem.n, dem.cell).byClass);
   const est = lake.status === 'ok' || lake.status === 'edge' ? estimateLots(lake.shorelineMiles) : { lots: 0, landCost: 0 };
   return {
-    ft, status: lake.status, acres: lake.acres, shoreMi: lake.shorelineMiles, damCost: lake.cost, move: move.moveCost,
+    ft, status: lake.status, acres: lake.acres, shoreMi: lake.shorelineMiles, damCost: lake.cost, spill: lake.spillCost, sqmi: lake.riverSqMi, move: move.moveCost,
     fourLaneMi: move.fourLaneMi, lots: est.lots, landCost: est.landCost, total: lake.cost + move.moveCost + est.landCost, damLenM: lake.damLengthM,
   };
 }
