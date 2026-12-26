@@ -20,6 +20,7 @@ uniform sampler2D uLand; // R,G = slope east and south, B = woods, A = height
 uniform sampler2D uLake; // R = water, G = depth, B = spill, A = 1
 uniform sampler2D uNoise;
 uniform sampler2D uPic;
+uniform float uPicN;     // photo width in its own pixels
 
 vec4 nz(vec2 p) { return texture2D(uNoise, p / 256.0); }
 // how visible detail with this many cycles per cell is at the current zoom (fades out before it would shimmer)
@@ -51,6 +52,17 @@ vec3 crowns(vec2 p) {
   }
   return vec3(clamp(0.5 - dot(best, vec2(0.55, 0.65)), 0.0, 1.0), 1.0 - clamp(bd, 0.0, 1.0), id);
 }
+// leaf mass seen from above: uneven clumps of several sizes, bent out of round, lit from the north-west. About -0.5 to 0.5
+// Each size is turned a different way, so the square grid of the noise never shows.
+float heap(vec2 p) {
+  p += (nz(p * 0.31).rg - 0.5) * 2.2 + (nz(p.yx * 0.9 + 21.0).ba - 0.5) * 1.2;
+  vec2 a = mat2(0.80, 0.60, -0.60, 0.80) * p, b = mat2(0.36, 0.93, -0.93, 0.36) * p, c = mat2(0.95, -0.31, 0.31, 0.95) * p;
+  return nz(a * 0.66).r * 0.33 + nz(b * 1.31 + 13.0).g * 0.27 + nz(c * 2.7 + 37.0).b * 0.22 + nz(a * 5.6 + 71.0).a * 0.18;
+}
+float canopy(vec2 p) {
+  float h = heap(p);
+  return (h - heap(p - vec2(0.22, 0.25))) * -1.25 + (h - 0.5) * 0.7;
+}
 vec3 field(vec2 q) { // crops in the square-mile pattern, each parcel its own colour and row direction
   vec2 warp = (nz(q * 0.045).rg - 0.5) * 1.6;
   vec2 g = (q + warp) / vec2(40.0, 40.0), i = floor(g), f = g - i;
@@ -69,6 +81,54 @@ vec3 field(vec2 q) { // crops in the square-mile pattern, each parcel its own co
   float edge = min(min(e.x, e.y), min(ex, ey));
   return mix(vec3(0.355, 0.385, 0.235), c, smoothstep(0.15, 0.75, edge));
 }
+// ---- making a photo of about 2 m a pixel hold up close to the houses. Same picture, only cleaner:
+// smooth enlarging, edges drawn together, then a little local contrast and fine grass and leaf texture on top.
+float luma(vec3 c) { return dot(c, vec3(0.25, 0.6, 0.15)); }
+vec3 cubicPic(vec2 t) { // t in photo pixels
+  vec2 st = t - 0.5, i = floor(st), f = st - i;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+  vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+  vec2 w12 = w1 + w2, a = (i - 0.5) / uPicN, b = (i + 0.5 + w2 / w12) / uPicN, c = (i + 2.5) / uPicN;
+  vec4 r = vec4(texture2D(uPic, b).rgb, 1.0) * w12.x * w12.y
+    + vec4(texture2D(uPic, vec2(b.x, a.y)).rgb, 1.0) * w12.x * w0.y + vec4(texture2D(uPic, vec2(b.x, c.y)).rgb, 1.0) * w12.x * w3.y
+    + vec4(texture2D(uPic, vec2(a.x, b.y)).rgb, 1.0) * w0.x * w12.y + vec4(texture2D(uPic, vec2(c.x, b.y)).rgb, 1.0) * w3.x * w12.y;
+  return r.rgb / r.a;
+}
+vec3 shot(vec2 t) { return texture2D(uPic, t / uPicN).rgb; }
+vec3 clearPic(vec2 t, vec2 q, float big) {
+  float close = clamp((big - 1.0) * 0.8, 0.0, 1.0), nearer = smoothstep(2.2, 4.5, big);
+  float e = mix(1.0, 1.5, nearer);
+  vec3 cxp = shot(t + vec2(e, 0.0)), cxm = shot(t - vec2(e, 0.0)), cyp = shot(t + vec2(0.0, e)), cym = shot(t - vec2(0.0, e));
+  vec3 cpp = shot(t + vec2(e, e)), cpm = shot(t + vec2(e, -e)), cmp = shot(t + vec2(-e, e)), cmm = shot(t - vec2(e, e)), c0 = shot(t);
+  float l0 = luma(c0), xp = luma(cxp), xm = luma(cxm), yp = luma(cyp), ym = luma(cym);
+  float pp = luma(cpp), pm = luma(cpm), mp = luma(cmp), mm = luma(cmm);
+  // edges: each spot takes its colour from its own side of the edge, which narrows the blur
+  vec2 g = vec2(pp + 2.0 * xp + pm - mp - 2.0 * xm - mm, pp + 2.0 * yp + mp - pm - 2.0 * ym - mm) / 8.0;
+  float lap = (xp + xm + yp + ym + 0.5 * (pp + pm + mp + mm)) / 6.0 - l0, m = length(g);
+  vec2 to = m > 0.004 ? g / m * clamp(-lap / (m + 0.02) * 1.1, -0.6, 0.6) : vec2(0.0);
+  float dark = smoothstep(0.50, 0.33, (l0 + xp + xm + yp + ym) / 5.0); // woods keep the photo's own soft shapes
+  // and their edges are frayed by leaf-sized steps, so the photo's square pixels do not show through
+  vec2 r = mat2(0.80, 0.60, -0.60, 0.80) * q;
+  vec2 fray = (nz(r * 1.9 + 3.0).rg - 0.5) * 1.7 + (nz(r.yx * 4.7 + 29.0).ba - 0.5) * 1.1;
+  vec3 c = cubicPic(t + to * close * (1.0 - dark * mix(0.45, 0.85, nearer)) + fray * close * mix(0.55, 1.0, nearer) * dark);
+  // even ground: the picture file's own blocks and specks are smoothed away before texture goes on
+  vec3 wide = (shot(t + vec2(3.2, 1.1)) + shot(t + vec2(-1.1, 3.2)) + shot(t - vec2(3.2, 1.1)) + shot(t + vec2(1.1, -3.2))) / 4.0;
+  vec3 soft = (c0 * 4.0 + (cxp + cxm + cyp + cym) * 2.0 + cpp + cpm + cmp + cmm) / 16.0;
+  float far = luma(wide), woods = smoothstep(0.40, 0.27, luma(mix(wide, soft, 0.5)));
+  float even = (1.0 - smoothstep(0.02, 0.07, m)) * (1.0 - woods);
+  c = mix(c, mix(soft, wide, 0.45), nearer * even * 0.9);
+  c = mix(c, soft, nearer * woods * 0.2);
+  float around = (xp + xm + yp + ym + pp + pm + mp + mm) / 8.0, now = luma(c);
+  float up = clamp((now - around) * mix(0.9, 0.35, nearer) + (now - far) * 0.28, -0.09, 0.09);
+  c *= 1.0 + up / max(now, 0.12);
+  // fine texture that belongs to what the photo shows: leaves where it is dark and rough, grass elsewhere, little on roads
+  float pale = smoothstep(0.52, 0.66, now);
+  float leaf = nz(q * 3.1 + 3.0).r * 0.5 + nz(q * 6.3 + 9.0).g * 0.3 + nz(q * 12.7).b * 0.2 - 0.5;
+  float blade = nz(q * 2.3 + 40.0).r * 0.2 + nz(q * 5.3 + 17.0).b * 0.3 + nz(q * 10.9 + 5.0).r * 0.3 + nz(q * 21.0).g * 0.2 - 0.5;
+  float tex = leaf * mix(0.62, 0.5, nearer) * woods + blade * mix(0.30, 0.42, nearer) * (1.0 - woods) * (1.0 - 0.75 * pale);
+  if (nearer * woods > 0.02) tex += nearer * woods * canopy(q * 1.15);
+  return c * (1.0 + close * tex);
+}
 void main() {
   vec2 px = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y);
   vec2 q = uCentre + (px - uSize * 0.5) / uScale; // from the middle
@@ -81,9 +141,8 @@ void main() {
 
   vec3 col, pic;
   if (uPhoto > 0.0) {
-    pic = texture2D(uPic, c / uN).rgb;
-    // the photo is about 2 m a pixel: a little grain keeps it from looking smeared up close
-    pic *= 1.0 + (n4 - 0.5) * 0.16 * lod(7.3 * 0.5) + (n3 - 0.5) * 0.08 * lod(2.7);
+    float big = uScale * uN / uPicN; // screen pixels per photo pixel
+    pic = big > 1.0 ? clearPic(c / uN * uPicN, q, big) : texture2D(uPic, c / uN).rgb;
   }
   if (uPhoto < 1.0) {
     vec3 crop = field(q);
@@ -238,7 +297,7 @@ export function createGround(canvas, onRestore) {
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     u = {};
-    for (const k of ['uSize', 'uCentre', 'uScale', 'uN', 'uRelief', 'uPhoto', 'uLand', 'uLake', 'uNoise', 'uPic']) u[k] = gl.getUniformLocation(prog, k);
+    for (const k of ['uSize', 'uCentre', 'uScale', 'uN', 'uRelief', 'uPhoto', 'uLand', 'uLake', 'uNoise', 'uPic', 'uPicN']) u[k] = gl.getUniformLocation(prog, k);
     tex = [0, 1, 2, 3].map(() => gl.createTexture());
     [u.uLand, u.uLake, u.uNoise, u.uPic].forEach((l, i) => gl.uniform1i(l, i));
     const blank = new Uint8Array([128, 128, 0, 0]);
@@ -266,6 +325,7 @@ export function createGround(canvas, onRestore) {
       gl.uniform2f(u.uCentre, view.x - n / 2, view.y - n / 2);
       gl.uniform1f(u.uScale, view.s * px);
       gl.uniform1f(u.uN, n);
+      gl.uniform1f(u.uPicN, kept.pic ? kept.pic.width : 1);
       gl.uniform1f(u.uRelief, relief);
       gl.uniform1f(u.uPhoto, photoOn ? mix : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);

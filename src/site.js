@@ -10,7 +10,7 @@ import { createGround } from './ground.js';
 import { sitePhoto, PHOTO_CREDIT } from './photo.js';
 import { drawDam } from './art.js';
 import {
-  addB, dropB, setAllB, layB, bLotsHtml, missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
+  addB, dropB, setAllB, layB, bLotsHtml, dockOf, missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
   game, applyPrices, syncServices, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat,
   budgetDam, budgetLots, kpis, lotsTable, pickCard, presetChips, frontageLabel, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
@@ -37,6 +37,7 @@ const stage = $('stage');
 const canvas = $('view');
 const ctx = canvas.getContext('2d');
 const ground = createGround($('ground'), () => draw());
+game.flatGround = !ground;
 let showLines = false;
 let relief = false; // hills shaded more strongly
 const slider = $('height');
@@ -822,7 +823,7 @@ function frame(t) {
 }
 requestAnimationFrame(frame);
 window.__game = game; // tests and debugging
-window.__plan = { addB, dropB, layB, dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, advance: (d) => { const m = advance(game.sim, d); refreshPanel(); return m; }, refresh: () => refreshPanel() };
+window.__plan = { dockOf, setAllB, addB, dropB, layB, dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, advance: (d) => { const m = advance(game.sim, d); refreshPanel(); return m; }, refresh: () => refreshPanel() };
 
 // ---------- entry ----------
 export async function openSite(lat, lon) {

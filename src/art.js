@@ -1,6 +1,8 @@
 // How the town looks from the air: roofs, yards, docks, streets and the price written on each lot.
 // All of it is drawn by code in cell coordinates (10 m). Houses are painted once per shape and direction, then stamped.
 
+import { dockParts } from './docks.js';
+
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const rgb = (c, k = 1, a = 1) => `rgba(${clamp(c[0] * k, 0, 255) | 0},${clamp(c[1] * k, 0, 255) | 0},${clamp(c[2] * k, 0, 255) | 0},${a})`;
 /** Repeatable random numbers from a lot's number, so a house never changes between two drawings. */
@@ -13,7 +15,7 @@ const SUN = [-0.66, -0.75]; // from the north-west, as in ground.js
 // ---------- where things sit on a lot ----------
 const frames = new WeakMap(); // kept beside the lots, not on them, so saved games stay small
 /** Facing, waterfront middle, size and house position of a lot, worked out once from its outline. */
-export function lotFrame(l, isWater) {
+export function lotFrame(l) {
   if (frames.has(l)) return frames.get(l);
   const P = l.poly, half = l.chord || P.length > 4 ? Math.max(1, Math.floor(P.length / 2) - 1) : 1;
   const a = P[0], b = P[half];
@@ -33,15 +35,17 @@ export function lotFrame(l, isWater) {
     const along = (x - l.cx) * dx + (y - l.cy) * dy, v = d - Math.abs(along + 0.5) * 0.12;
     if (v > best.v) best = { x, y, d, v };
   }
-  // the dock starts at the first water met going out from the waterfront
-  let dock = null;
-  if (isWater) {
-    for (let t = -1.5; t < 3 && !dock; t += 0.2) if (isWater(front[0] + dx * t, front[1] + dy * t)) dock = [front[0] + dx * t, front[1] + dy * t];
-    let run = 0;
-    while (dock && run < 5 && isWater(dock[0] + dx * run, dock[1] + dy * run)) run += 0.25;
-    if (run < 1.6) dock = null;
+  // waterfront points a dock may start from: x, y and how far from the middle
+  const shore = [];
+  for (let k = 0; k < half; k++) {
+    const [ax, ay] = P[k], [bx, by] = P[k + 1], n = Math.max(2, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.5));
+    for (let i = k ? 0 : 1; i < n; i++) { const x = ax + ((bx - ax) * i) / n, y = ay + ((by - ay) * i) / n; shore.push([x, y, Math.hypot(x - front[0], y - front[1])]); }
   }
-  const f = { dx, dy, ang: Math.atan2(-dx, dy), house: best, dock };
+  let back = 0, ahead = 0; // room behind (road side) and in front (water side) of the house spot
+  while (back < 8 && inPoly(best.x - dx * back, best.y - dy * back, P)) back += 0.1;
+  while (ahead < 8 && inPoly(best.x + dx * ahead, best.y + dy * ahead, P)) ahead += 0.1;
+  best.back = back; best.ahead = ahead;
+  const f = { dx, dy, ang: Math.atan2(-dx, dy), house: best, shore };
   frames.set(l, f);
   return f;
 }
@@ -85,21 +89,29 @@ function roof(x, ang, cx, cy, w, d, col, hip) {
   if (hip) { x.moveTo(L, T); x.lineTo(L + r, cy); x.lineTo(L, B); x.moveTo(R, T); x.lineTo(R - r, cy); x.lineTo(R, B); }
   x.stroke();
 }
+/** A yard tree: a few uneven clumps of leaves with ragged edges, dark on the side away from the sun. */
 function tree(x, cx, cy, r, tone) {
-  x.fillStyle = 'rgba(8,14,8,0.42)';
-  x.beginPath(); x.ellipse(cx + r * 0.42, cy + r * 0.48, r, r * 0.95, 0.7, 0, 7); x.fill();
-  const g = x.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.08, cx, cy, r);
-  g.addColorStop(0, rgb([118, 134, 74], tone)); g.addColorStop(0.55, rgb([70, 90, 46], tone)); g.addColorStop(1, rgb([38, 54, 30], tone));
-  x.fillStyle = g;
-  x.beginPath();
-  for (let i = 0; i <= 9; i++) { // a ragged crown, not a circle
-    const a = (i / 9) * Math.PI * 2, k = r * (0.86 + 0.16 * Math.sin(i * 2.4 + cx * 9 + cy * 5));
-    x[i ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * k, cy + Math.sin(a) * k);
+  const k = rng(Math.round((cx * 97 + cy * 57 + r * 31) * 100) | 1);
+  const clump = (px, py, pr, col) => {
+    x.fillStyle = col;
+    x.beginPath();
+    for (let i = 0; i <= 11; i++) {
+      const a = (i / 11) * Math.PI * 2, d = pr * (0.72 + 0.42 * k());
+      x[i ? 'lineTo' : 'moveTo'](px + Math.cos(a) * d, py + Math.sin(a) * d);
+    }
+    x.closePath(); x.fill();
+  };
+  clump(cx + r * 0.4, cy + r * 0.46, r * 1.02, 'rgba(8,14,8,0.36)');
+  clump(cx, cy, r, rgb([44, 60, 38], tone, 0.95));
+  for (let i = 0; i < 9; i++) {
+    const a = k() * 6.3, d = r * 0.62 * Math.sqrt(k()), px = Math.cos(a) * d, py = Math.sin(a) * d;
+    const lit = 0.92 - ((px + py) / r) * 0.42 + (k() - 0.5) * 0.24; // north-west side brighter
+    clump(cx + px, cy + py, r * (0.2 + k() * 0.24), rgb([66, 84, 50], tone * lit, 0.8));
   }
-  x.closePath(); x.fill();
 }
 
 const EXT = 3.4; // half size of a house picture, in cells
+const ROOF_SHARP = 18; // most picture pixels per cell: as crisp as the photo around it, no crisper
 const TURNS = 48; // directions a house can face
 const pictures = new Map();
 function housePicture(id, level, empty, turn, u) {
@@ -119,7 +131,7 @@ function housePicture(id, level, empty, turn, u) {
   if (level >= 3) parts.push([-side * (w / 2 - wingW * 0.42), d / 2 + wingD * 0.22, wingW * 0.84, wingD * 0.9]);
   x.save(); x.rotate(ang);
   // drive and terrace
-  x.fillStyle = 'rgb(168,165,156)'; x.fillRect(wx - 0.24, -d / 2 - wingD - 1.15, 0.48, 1.3);
+  x.fillStyle = 'rgb(168,165,156)'; x.fillRect(wx - 0.24, -d / 2 - wingD - 0.95, 0.48, 1.1);
   if (level >= 2) { x.fillStyle = 'rgb(176,164,142)'; x.fillRect(side * 0.1 - 0.5, d / 2, 1.0, 0.45); }
   if (level === 4 || (level === 3 && r() < 0.4)) {
     x.fillStyle = 'rgb(190,182,166)'; x.fillRect(side * 0.35 - 0.6, d / 2 + 0.42, 1.2, 0.8);
@@ -149,36 +161,42 @@ function housePicture(id, level, empty, turn, u) {
   return c;
 }
 
+/** How much a home is squeezed or stretched to suit its lot: a narrow lot gets a narrower house. */
+const houseFit = (l, f) => clamp(Math.min((f.house.d * 2) / (SIZE[l.home.level - 1][0] * 1.08), (f.house.back + f.house.ahead - 0.6) / (SIZE[l.home.level - 1][1] * 1.8)), 0.55, 1.15);
+/** Middle of the house: moved toward the water when the garage and drive would otherwise reach over the street. */
+function houseAt(l, f) {
+  const d = SIZE[l.home.level - 1][1] * houseFit(l, f), move = clamp(d * 1.25 + 0.3 - f.house.back, 0, Math.max(0, f.house.ahead - d * 0.5 - 0.3));
+  return [f.house.x + f.dx * move, f.house.y + f.dy * move];
+}
 /** Stamp a home. `s` = CSS px per cell, `px` = device pixels per CSS pixel. */
 export function drawHouse(ctx, toScreen, l, f, s, px) {
-  const level = l.home.level, room = f.house.d;
-  const fit = clamp((room * 2) / (SIZE[level - 1][0] * 1.08), 0.55, 1.15); // a narrow lot gets a narrower house
-  const want = s * fit * px, u = Math.max(4, Math.round(2 ** (Math.ceil(Math.log2(want) * 2) / 2))); // a few picture sizes, scaled between
+  const level = l.home.level;
+  const fit = houseFit(l, f);
+  const want = s * fit * px, u = clamp(Math.round(2 ** (Math.ceil(Math.log2(want) * 2) / 2)), 4, ROOF_SHARP); // a few picture sizes, scaled between
   const turn = ((Math.round((f.ang / (Math.PI * 2)) * TURNS) % TURNS) + TURNS) % TURNS;
   const pic = housePicture(l.id, level, !l.home.occupied, turn, u);
-  const size = EXT * 2 * s * fit, [x, y] = toScreen(f.house.x, f.house.y);
+  const size = EXT * 2 * s * fit, [x, y] = toScreen(...houseAt(l, f));
   ctx.drawImage(pic, x - size / 2, y - size / 2, size, size);
 }
 
-/** A plank dock, longer and with a boat for bigger homes. */
-export function drawDock(ctx, toScreen, l, f, s) {
-  if (!f.dock || s < 2.5) return;
-  const level = l.home.level, r = rng(l.id + 77), len = 1.3 + level * 0.28, side = r() < 0.5 ? -1 : 1;
-  const [x, y] = toScreen(f.dock[0], f.dock[1]);
+/** A plank dock with its boat, placed by docks.js so that all of it is on the water. */
+export function drawDock(ctx, toScreen, l, d, s) {
+  if (!d || s < 2.5) return;
+  const r = rng(l.id + 77), [x, y] = toScreen(d.x, d.y);
   ctx.save();
-  ctx.translate(x, y); ctx.rotate(f.ang); ctx.scale(s, s); // +y runs out over the water
-  const plank = (px0, py, w, h) => {
-    ctx.fillStyle = 'rgba(4,10,16,0.45)'; ctx.fillRect(px0 + 0.07, py + 0.08, w, h);
-    ctx.fillStyle = 'rgb(158,146,126)'; ctx.fillRect(px0, py, w, h);
-  };
-  plank(-0.11, -0.5, 0.22, len + 0.5);
-  if (level >= 2) plank(side > 0 ? -0.11 : -0.75, len - 0.2, 0.86, 0.24);
-  if (level >= 2 || r() < 0.4) {
-    ctx.translate(side * 0.42, len * 0.48);
-    ctx.fillStyle = 'rgba(4,10,16,0.45)'; ctx.beginPath(); ctx.ellipse(0.06, 0.07, 0.2, 0.52, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = 'rgb(232,232,226)';
-    ctx.beginPath(); ctx.moveTo(-0.18, -0.46); ctx.lineTo(0.18, -0.46); ctx.quadraticCurveTo(0.24, 0.12, 0, 0.56); ctx.quadraticCurveTo(-0.24, 0.12, -0.18, -0.46); ctx.fill();
-    ctx.fillStyle = r() < 0.5 ? 'rgb(120,96,74)' : 'rgb(58,78,104)'; ctx.fillRect(-0.11, -0.32, 0.22, 0.44);
+  ctx.translate(x, y); ctx.rotate(Math.atan2(-d.dx, d.dy)); ctx.scale(s, s); // +y runs out over the water
+  const parts = dockParts(d);
+  ctx.fillStyle = 'rgba(4,10,16,0.4)';
+  for (const { kind, box: [x0, y0, x1, y1] } of parts) if (kind !== 'boat') ctx.fillRect(x0 + 0.06, Math.max(0, y0) + 0.07, x1 - x0, y1 - Math.max(0, y0));
+  ctx.fillStyle = 'rgb(148,138,120)';
+  for (const { kind, box: [x0, y0, x1, y1] } of parts) if (kind !== 'boat') ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+  const boat = parts.find((p) => p.kind === 'boat');
+  if (boat) {
+    ctx.translate((boat.box[0] + boat.box[2]) / 2, boat.box[1] + 0.5);
+    ctx.fillStyle = 'rgba(4,10,16,0.4)'; ctx.beginPath(); ctx.ellipse(0.05, 0.05, 0.19, 0.48, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgb(218,218,210)';
+    ctx.beginPath(); ctx.moveTo(-0.17, -0.44); ctx.lineTo(0.17, -0.44); ctx.quadraticCurveTo(0.22, 0.12, 0, 0.52); ctx.quadraticCurveTo(-0.22, 0.12, -0.17, -0.44); ctx.fill();
+    ctx.fillStyle = r() < 0.5 ? 'rgb(120,96,74)' : 'rgb(58,78,104)'; ctx.fillRect(-0.1, -0.3, 0.2, 0.42);
   }
   ctx.restore();
 }
@@ -267,11 +285,25 @@ export function linePath(ctx, toScreen, pts) {
   pts.forEach((p, i) => { const [x, y] = toScreen(p[0], p[1]); (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); });
 }
 /** Finished streets: worn grey asphalt with a pale verge, no markings, as residential streets look from the air. */
-export function drawStreets(ctx, toScreen, chains, rw) {
-  for (const [w, c] of [[rw * 1.5, 'rgba(150,142,116,0.55)'], [rw, '#8d8c88']]) {
+export function drawStreets(ctx, toScreen, chains, rw, s) {
+  const p = grainPattern(ctx), [ox, oy] = toScreen(0, 0);
+  p.setTransform(new DOMMatrix([s / 12, 0, 0, s / 12, ox, oy]));
+  for (const [w, c] of [[rw * 1.6, 'rgba(150,142,116,0.28)'], [rw * 1.3, 'rgba(150,142,116,0.4)'], [rw * 1.06, 'rgba(146,144,138,0.6)'], [rw * 0.94, '#96948e'], [rw, p]]) {
     ctx.strokeStyle = c; ctx.lineWidth = w;
     for (const pts of chains) { linePath(ctx, toScreen, pts); ctx.stroke(); }
   }
+}
+let grainTile = null;
+/** Light and dark specks, see-through, for surfaces that would look too clean next to a photo. */
+function grainPattern(ctx) {
+  if (!grainTile) {
+    grainTile = document.createElement('canvas');
+    grainTile.width = grainTile.height = 64;
+    const g = grainTile.getContext('2d'), img = g.createImageData(64, 64), r = rng(9);
+    for (let i = 0; i < 4096; i++) { const v = r(); img.data.set(v < 0.5 ? [40, 38, 34, 44 * (0.5 - v)] : [225, 222, 212, 44 * (v - 0.5)], i * 4); }
+    g.putImageData(img, 0, 0);
+  }
+  return ctx.createPattern(grainTile, 'repeat');
 }
 
 /** The dam: a grassed earth bank with a gravel top. */
@@ -291,30 +323,55 @@ export function drawDam(ctx, toScreen, dam, s, handles) {
 }
 
 // ---------- the number on each lot ----------
-/** Turn an angle so text along it is never upside down. */
-const readable = (a) => (a > Math.PI / 2 + 0.01 ? a - Math.PI : a <= -Math.PI / 2 + 0.01 ? a + Math.PI : a);
-/** Write short numbers on the lots, along each lot's long side. `items`: { l, text, color, at }. Ones that do not fit are left out. */
+const hit = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+/** Upright box around a turned rectangle, in cells. */
+const around = (x, y, w, h, ang) => {
+  const c = Math.abs(Math.cos(ang)), k = Math.abs(Math.sin(ang)), hw = (w * c + h * k) / 2, hh = (w * k + h * c) / 2;
+  return [x - hw, y - hh, x + hw, y + hh];
+};
+/**
+ * Write short numbers on the lots. `items`: { l, f, text, color, dock, rank }.
+ * A home's number goes beside its roof: on the lawn, over the water, or behind the house, whichever is clear.
+ * Numbers never overlap; when the map is too far out for all of them, the higher `rank` wins and the rest wait for a closer look.
+ */
 export function drawTags(ctx, toScreen, items, s) {
-  const fs = clamp(s * 1.25, 7.5, 12);
+  const fs = clamp(s * 1.15, 7.5, 11.5), th = (fs * 1.02) / s;
   ctx.font = `600 ${fs}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  for (const { l, text, color, x, y, f } of items) {
-    const tw = ctx.measureText(text).width, P = l.poly;
-    let long = 0, wide = 0; // lot size along and across the way it faces, px
-    for (const p of P) for (const q of P) {
-      long = Math.max(long, Math.abs((p[0] - q[0]) * f.dx + (p[1] - q[1]) * f.dy) * s);
-      wide = Math.max(wide, Math.abs((p[0] - q[0]) * -f.dy + (p[1] - q[1]) * f.dx) * s);
+  const roofs = [], things = [], placed = [];
+  for (const { l, f, dock } of items) {
+    if (!l.home) continue;
+    const fit = houseFit(l, f), [w, d] = SIZE[l.home.level - 1], [hx, hy] = houseAt(l, f);
+    roofs.push(around(hx, hy, w * fit, d * fit, f.ang));
+    // garage wing, on the road side
+    roofs.push(around(hx - f.dx * d * fit * 0.75, hy - f.dy * d * fit * 0.75, w * fit * 0.5, d * fit * 0.6, f.ang));
+    if (dock) things.push(around(dock.x + dock.dx * dock.len * 0.5, dock.y + dock.dy * dock.len * 0.5, 0.9, dock.len, Math.atan2(-dock.dx, dock.dy)));
+  }
+  for (const { l, f, text, color, rank } of items.slice().sort((a, b) => b.rank - a.rank)) {
+    const tw = (ctx.measureText(text).width + 2) / s, spots = [];
+    if (!l.home) spots.push([l.cx, l.cy, 0]);
+    else {
+      const fit = houseFit(l, f), [w, d] = SIZE[l.home.level - 1], [hx, hy] = houseAt(l, f), up = Math.abs(f.dx) * tw * 0.5 + Math.abs(f.dy) * th * 0.5, across = Math.abs(f.dy) * tw * 0.5 + Math.abs(f.dx) * th * 0.5;
+      const go = (out, side, cost) => spots.push([hx + f.dx * out - f.dy * side, hy + f.dy * out + f.dx * side, cost]);
+      const near = (d * fit) / 2 + up + 0.12, beside = (w * fit) / 2 + across + 0.1;
+      for (const o of [0, 0.6, 1.2, 1.8, 2.6, 3.4]) for (const k of [0, -0.8, 0.8, -1.5, 1.5]) go(near + o, k, 0.3 + o * 0.25 + Math.abs(k) * 0.2);
+      go(0, beside, 0.7); go(0, -beside, 0.7);
+      for (const o of [0.9, 1.6, 2.4, 3.2]) go(-(near + o), 0, 1.3 + o * 0.3);
     }
-    let a = 0;
-    if (tw + 3 > Math.min(long, wide)) { // level text does not fit: turn it along the lot
-      if (tw > Math.max(long, wide) + 2 || fs > Math.min(long, wide) + 1) continue;
-      a = readable(long >= wide ? Math.atan2(f.dy, f.dx) : Math.atan2(f.dx, -f.dy));
+    let best = null;
+    for (const [x, y, cost] of spots) {
+      const b = [x - tw / 2, y - th / 2, x + tw / 2, y + th / 2], area = tw * th;
+      if (placed.some((p) => hit(p, b) > area * 0.04)) continue;
+      let c = cost;
+      for (const r of roofs) c += (hit(r, b) / area) * 9;
+      for (const r of things) c += (hit(r, b) / area) * 3;
+      if (!best || c < best.c) best = { x, y, b, c };
     }
-    const [sx, sy] = toScreen(x, y);
-    ctx.save(); ctx.translate(sx, sy); ctx.rotate(a);
-    ctx.strokeStyle = 'rgba(8,12,10,0.8)'; ctx.lineWidth = fs * 0.24; ctx.strokeText(text, 0, 0);
-    ctx.fillStyle = color; ctx.fillText(text, 0, 0);
-    ctx.restore();
+    if (!best || (best.c > 4 && rank !== Infinity)) continue; // no clear spot at this zoom
+    placed.push(best.b);
+    const [sx, sy] = toScreen(best.x, best.y);
+    ctx.strokeStyle = 'rgba(8,12,10,0.62)'; ctx.lineWidth = fs * 0.22; ctx.strokeText(text, sx, sy);
+    ctx.fillStyle = color; ctx.fillText(text, sx, sy);
   }
   ctx.textAlign = 'start';
 }
