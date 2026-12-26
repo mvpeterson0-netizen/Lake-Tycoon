@@ -91,3 +91,4 @@ button.ghost { background:#ffffff22; }
 .g-fill { height:100%; background:#7fe3a1; }
 .g-meter.ok .g-fill { background:#ffd36b; } .g-meter.bad .g-fill { background:#ffb454; }
 @media (min-width: 900px) { #sheet { flex-direction:row; align-items:center; } #grade { flex:1; } .sheet-row { flex:1; } }
+.g-tab tr.g-sec th { padding-top:4px; opacity:.9; font-weight:600; }

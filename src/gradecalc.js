@@ -3,7 +3,7 @@
 import { placeDam, computeLake, hydrology, damBaseElevation, flowDirection } from './flood.js';
 import { floodedRoads } from './lots.js';
 import { fourLaneMove } from './economy.js';
-import { STARTER_GRANT, M_PER_FT, FREEBOARD_M, RING_LAND_COST_PER_ACRE, lotDepthFt } from './constants.js';
+import { STARTER_GRANT, M_PER_FT, FREEBOARD_M, RING_LAND_COST_PER_ACRE, LAND_COST_PER_ACRE, SQM_PER_ACRE, M3_PER_YD3, lotDepthFt } from './constants.js';
 
 // ---- grading placeholders (tune freely; none are researched) ----
 export const GRADE_ZOOM = 13;            // elevation tile zoom for the estimate (the site view uses 14): 4 tiles, about 400 KB
@@ -29,7 +29,7 @@ function rowFor(dem, dam, ft) {
   const lake = computeLake(dem, dam, ft * M_PER_FT);
   let move = { fourLaneMi: 0, otherMi: 0, moveCost: 0 };
   if (lake.status === 'ok' && dem.roads.length) move = fourLaneMove(floodedRoads(dem.roads, lake.water, dem.n, dem.cell).byClass);
-  const est = lake.status === 'ok' ? estimateLots(lake.shorelineMiles) : { lots: 0, landCost: 0 };
+  const est = lake.status === 'ok' || lake.status === 'edge' ? estimateLots(lake.shorelineMiles) : { lots: 0, landCost: 0 };
   return {
     ft, status: lake.status, acres: lake.acres, shoreMi: lake.shorelineMiles, damCost: lake.cost, move: move.moveCost,
     fourLaneMi: move.fourLaneMi, lots: est.lots, landCost: est.landCost, total: lake.cost + move.moveCost + est.landCost, damLenM: lake.damLengthM,
@@ -54,6 +54,47 @@ function downstreamRows(dem, from) {
     }
   }
   return out;
+}
+
+export const DIG_COST_PER_YD3 = 8;       // PLACEHOLDER: $ per cubic yard dug from the shore (the game has no digging price yet)
+export const DIG_BAND_M = 80;            // dig this far back from the water
+export const DIG_MAX_RISE_M = 3;         // only ground this far above the water level (about 10 ft) is worth digging out
+export const DIG_DEPTH_M = 1.5;          // dug out to this far below the water level
+
+/** Rough look at digging out low shore ground to widen the lake: acres gained, dirt moved, lots, cost. Rough on purpose. */
+function digEstimate(dem, afford) {
+  const dam = placeDam(dem, dem.n / 2, dem.n / 2, Math.max(4, afford.ft * M_PER_FT + FREEBOARD_M + 1.5), 150);
+  const ft = afford.ft;
+  const lake = computeLake(dem, dam, ft * M_PER_FT);
+  if (lake.status !== 'ok' || lake.acres < 1) return null;
+  const { n, elev, cell } = dem;
+  const R = Math.max(1, Math.round(DIG_BAND_M / cell));
+  const seen = new Uint8Array(n * n);
+  let cells = 0, volM3 = 0;
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      if (!lake.water[y * n + x]) continue;
+      for (let dy = -R; dy <= R; dy++) {
+        for (let dx = -R; dx <= R; dx++) {
+          const xx = x + dx, yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= n || yy >= n || dx * dx + dy * dy > R * R) continue;
+          const i = yy * n + xx;
+          if (seen[i] || lake.water[i] || (dem.noBuild && dem.noBuild[i])) continue;
+          seen[i] = 1;
+          const rise = elev[i] - lake.level;
+          if (rise > DIG_MAX_RISE_M) continue;
+          cells++;
+          volM3 += Math.max(0, rise + DIG_DEPTH_M) * cell * cell;
+        }
+      }
+    }
+  }
+  const gained = (cells * cell * cell) / SQM_PER_ACRE;
+  if (gained < lake.acres * 0.1) return null;
+  const acres = lake.acres + gained;
+  const shoreMi = lake.shorelineMiles * Math.sqrt(acres / lake.acres); // rough: shoreline grows with the square root of area
+  const cost = (volM3 / M3_PER_YD3) * DIG_COST_PER_YD3 + gained * LAND_COST_PER_ACRE;
+  return { acres, lots: estimateLots(shoreMi).lots, cost };
 }
 
 /**
@@ -81,8 +122,9 @@ export function gradeDem(dem, grant = STARTER_GRANT) {
   if (g.afford) {
     // Growth by moving the dam downstream. Only tried where the grant already buys a lake.
     const extra = downstreamRows(dem, Math.max(8, Math.round(g.afford.ft)));
-    const again = summarise(rows, grant, extra);
+    const again = summarise(rows, grant, extra, digEstimate(dem, g.afford));
     g.grow = again.grow;
+    g.options = again.options;
   }
   return g;
 }
@@ -90,7 +132,7 @@ export function gradeDem(dem, grant = STARTER_GRANT) {
 /** Pick the interesting rows out of the sweep and say what the spot is good for.
  *  `afford` is what the grant buys on the cost curve: the biggest lake it pays for, between two heights worked out
  *  from the nearest rows, so one step of the sweep does not move the answer much. */
-export function summarise(rows, grant = STARTER_GRANT, extra = []) {
+export function summarise(rows, grant = STARTER_GRANT, extra = [], dig = null) {
   const budget = grant * (1 - START_RESERVE);
   const real = rows.filter((r) => (r.status === 'ok' || r.status === 'edge') && r.acres > 0);
   const starter = real.find((r) => r.acres >= MIN_LAKE_ACRES) || null;
@@ -109,14 +151,23 @@ export function summarise(rows, grant = STARTER_GRANT, extra = []) {
       };
     }
   } else best = null;
-  // Growth potential: the biggest lake a taller dam could make later, whatever it costs today.
+  // Growth options: ways the lake could get bigger later, each with the lake it makes and what it adds to the bill.
   let grow = null;
+  const options = [];
   if (afford) {
-    const tall = [...real.filter((r) => r.ft <= GROWTH_MAX_FT && r.ft > afford.ft), ...extra.filter((r) => r.ft <= GROWTH_MAX_FT)];
-    const top = tall.length ? tall.reduce((a, r) => (r.acres >= a.acres ? r : a)) : null;
-    if (top && top.acres > afford.acres * 1.1) {
-      const tier = GROWTH_TIERS.filter((t) => top.acres >= t).length;
-      grow = { tier, how: top.how || 'taller', ft: top.ft, acres: top.acres, lots: top.lots, total: top.total, open: top.status === 'edge', factor: top.acres / afford.acres };
+    const base = afford.total;
+    const bestOf = (list) => (list.length ? list.reduce((a, r) => (r.acres >= a.acres ? r : a)) : null);
+    const add = (how, r) => {
+      if (!r || r.acres <= afford.acres * 1.1) return;
+      options.push({ how, ft: r.ft, acres: r.acres, lots: r.lots, cost: Math.max(0, r.total - base), open: r.status === 'edge' });
+    };
+    add('taller', bestOf(real.filter((r) => r.ft <= GROWTH_MAX_FT && r.ft > afford.ft)));
+    add('downstream', bestOf(extra.filter((r) => r.ft <= GROWTH_MAX_FT)));
+    if (dig) options.push({ how: 'dig', ft: afford.ft, acres: dig.acres, lots: dig.lots, cost: dig.cost, open: false });
+    options.sort((x, y) => y.acres - x.acres);
+    if (options.length) {
+      const top = options[0];
+      grow = { ...top, tier: GROWTH_TIERS.filter((t) => top.acres >= t).length, factor: top.acres / afford.acres };
     }
   }
   const open = real.some((r) => r.status === 'edge'); // some lake reaches the edge of the surveyed square
@@ -125,7 +176,7 @@ export function summarise(rows, grant = STARTER_GRANT, extra = []) {
   else if (!afford) status = 'too-costly';
   else status = 'ok';
   const at10 = rows.find((r) => r.ft === 10 && (r.status === 'ok' || r.status === 'edge')) || null; // the game's default starter dam
-  return { status, rows, starter, best, afford, grow, open, at10, grant, budget };
+  return { status, rows, starter, best, afford, grow, options, open, at10, grant, budget };
 }
 
 /** A word for how good the site is for the starter grant. Based on lots the grant can pay for. */
