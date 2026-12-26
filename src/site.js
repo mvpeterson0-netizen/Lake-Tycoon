@@ -551,7 +551,7 @@ $('grow').addEventListener('click', () => grow());
 // ---------- phases: dam -> lots -> sell ----------
 const tabOf = {}; // open tab per phase on phones; null = closed, so the map fills the screen
 const FIRST_TAB = { dam: 'Dam', lots: 'Lot size', sell: 'To do' };
-let sideTab = 'Town'; // wide screens show one of these panels at a time, above the monthly table
+let sideTab = 'People'; // wide screens show one of these panels at a time, above the monthly table
 const sides = () => panes.filter((p) => p.classList.contains('side') && p.dataset.phase === game.phase && (game.sim?.town || p.dataset.tab === 'Utilities'));
 const panes = [...document.querySelectorAll('.pane')];
 function showTabs() {

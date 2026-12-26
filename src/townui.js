@@ -48,20 +48,20 @@ export function townLine(sim, q) {
 }
 
 // ---------- town ----------
-const REASON = { ...COMPLAINTS, rates: 'Rates', taste: 'Personal taste', assess: 'Special charge', dam: 'Dam rating', drained: 'Lake drained', services: 'Shared places', road: 'Road wear', petition: 'Petitions', crowded: 'Boats', lakeWater: 'Water quality', choices: 'Your answers', incident: 'Repairs waiting' };
+const REASON = { ...COMPLAINTS, rates: 'Rates', taste: 'Easy or hard to please', assess: 'Special charge', dam: 'Dam rating', drained: 'Lake drained', services: 'Beach, ramp, trail, dock', road: 'Road wear', petition: 'Petitions', crowded: 'Boats', lakeWater: 'Water quality', choices: 'Your to-do answers', incident: 'Repairs waiting' };
 export function townPane() {
   const sim = game.sim, t = sim.town, occ = occupied(sim).length;
   const r = T.rank(sim), near = T.nearLeaving(sim);
-  let h = table(row('Rank', r.name) + (r.next ? row(`${r.next.name} at`, `${r.next.pop} people`) : '') +
+  let h = table(row('Community size', r.name.toLowerCase()) + (r.next ? row('Next size', `${r.next.name.toLowerCase()}, ${r.next.pop} people`) : '') +
     (near ? row('Close to leaving', plural(near, 'home'), 'bad') : ''));
   if (occ) {
     const sum = moodSummary(sim).filter((p) => Math.abs(p.value) >= 0.05);
     const total = 75 + sum.reduce((a, p) => a + p.value, 0);
-    h += head('Why mood is what it is') + table(row('Starts at', 75) + sum.map((p) => row(REASON[p.key] || p.key, signed(p.value), p.value <= -5 ? 'bad' : '')).join('') + row('Average mood', Math.round(Math.max(0, Math.min(100, total))), 'total'));
+    h += head('Mood, out of 100') + table(row('Everyone starts at', 75) + sum.map((p) => row(REASON[p.key] || p.key, signed(p.value), p.value <= -5 ? 'bad' : '')).join('') + row('Average mood', Math.round(Math.max(0, Math.min(100, total))), 'total'));
     const top = complaints(sim).slice(0, 3);
     if (top.length) h += head('Complaints', 'homes') + table(top.map((c) => row(c.text, `${c.homes} of ${occ}`)).join(''));
   }
-  h += head('Shared places') + '<table class="grid"><tbody>' + Object.entries(K.SERVICES).map(([id, s]) =>
+  h += head('Build for residents') + '<table class="grid"><tbody>' + Object.entries(K.SERVICES).map(([id, s]) =>
     `<tr><td class="l">${s.name}</td><td>mood +${s.mood}</td><td>${money(s.upkeep)}/mo</td><td>${t.services[id] ? 'Built' : btn(`place:${id}`, money(s.cost), { small: true, off: sim.cash < s.cost })}</td></tr>`).join('') + '</tbody></table>';
   return h;
 }
@@ -124,7 +124,7 @@ export function moneyPane() {
 
   // Expansion and marina grants wait until those can be built on the map.
   const g = T.grants(sim).find((x) => x.id === 'settlement');
-  h += head(`${g.name} grant`, money(g.total)) + '<table class="grid"><tbody>' + g.parts.map((x) =>
+  h += head('Community grant', money(g.total)) + '<table class="grid"><tbody>' + g.parts.map((x) =>
     `<tr><td class="l wrap">${x.goal}</td><td>${money(x.amount)}</td><td class="${x.paid ? 's' : ''}">${x.paid ? 'Paid' : `${Math.floor(x.progress * 100)}%`}</td></tr>`).join('') + '</tbody></table>';
   return h;
 }
@@ -136,7 +136,7 @@ export const LEDGER_LINES = [
 ];
 export const LEDGER_COSTS = [
   ['Dam upkeep', ['damUpkeep', 'inspections'], -1], ['Dam repairs', ['damOrders', 'damRepair'], -1], ['Crews', ['crews'], -1], ['Repaving', ['repave'], -1],
-  ['Shared places', ['services', 'serviceUpkeep'], -1], ['Your answers', ['choiceOut'], -1], ['Loan payments', ['loanPay', 'loanPayoff'], -1], ['Expansion', ['expansion'], -1],
+  ['Beach, ramp, trail', ['services', 'serviceUpkeep'], -1], ['Your answers', ['choiceOut'], -1], ['Loan payments', ['loanPay', 'loanPayoff'], -1], ['Expansion', ['expansion'], -1],
 ];
 
 // ---------- news ----------
