@@ -33,6 +33,7 @@ export function gradeHtml(g) {
   const rows = [
     tr('Grant buys', `${a.open ? '&ge;' : '~'}${fmt(roughAcres(a.acres))} ac, ~${fmt(roughLots(a.lots))} lots`),
     tr('Dam, shore', `&le;${fmt(Math.round(a.ft))} ft, ${fmt(a.shoreMi, 1)} mi`),
+    tr('Growth later', g.grow ? `${['Limited', 'Some', 'High'][g.grow.tier]}, ${g.grow.open || g.grow.tier === 2 ? '&ge;' : '~'}${fmt(g.grow.acres < 200 ? roughAcres(g.grow.acres) : Math.round(g.grow.acres / 100) * 100)} ac` : 'Limited'),
     tr('Cheapest lake', `${lo}${mil(s.total)} of ${mil(g.grant)}`),
     t ? tr('10 ft dam', `${t.status === 'edge' ? '&ge;' : ''}${mil(t.total)}${t.total > g.budget ? ' over' : ''}`, t.total > g.budget ? 'bad' : '') : '',
   ].join('');

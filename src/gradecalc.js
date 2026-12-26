@@ -1,6 +1,6 @@
 // The rules of the quick site grade, free of screen and download code so tests (and later simulations) can run them.
 // See grade.js for how a tapped spot gets its terrain, and README for how close the estimate comes to the full result.
-import { placeDam, computeLake, hydrology, damBaseElevation } from './flood.js';
+import { placeDam, computeLake, hydrology, damBaseElevation, flowDirection } from './flood.js';
 import { floodedRoads } from './lots.js';
 import { fourLaneMove } from './economy.js';
 import { STARTER_GRANT, M_PER_FT, FREEBOARD_M, RING_LAND_COST_PER_ACRE, lotDepthFt } from './constants.js';
@@ -11,6 +11,10 @@ export const MIN_LAKE_ACRES = 10;        // smallest lake worth starting
 export const GRADE_FRONTAGE_FT = 100;    // lot size used to estimate lots
 export const LOTS_PER_SHORE_FT = 0.5;    // share of the shoreline that ends up as lot frontage (calibrated against the real lot layouts)
 export const START_RESERVE = 0.1;        // keep this share of the grant for the first road
+export const GROWTH_MAX_FT = 60;        // future growth looks at dams up to this tall (a taller dam later, paid from income)
+export const GROWTH_TIERS = [200, 800];  // biggest lake (acres) a taller or moved dam could make later: below the first = Limited, below the second = Some, else High
+export const GROWTH_BONUS = 0.25;        // each growth tier raises the lots counted for the grade by this share (growth numbers are rough)
+export const DOWNSTREAM_M = [600, 1200, 1800]; // where a second, lower dam is tried (a later 'move the dam downstream' expansion)
 const HEIGHTS_FT = [2, 3, 4, 5, 6, 8, 10, 12, 15, 18, 22, 26, 30, 36, 42, 50, 60, 72, 85, 100, 120, 145, 175, 210, 250];
 
 const acresOfLot = (frontageFt) => (frontageFt * lotDepthFt(frontageFt)) / 43560;
@@ -19,6 +23,37 @@ const acresOfLot = (frontageFt) => (frontageFt * lotDepthFt(frontageFt)) / 43560
 export function estimateLots(shorelineMiles) {
   const lots = Math.floor((shorelineMiles * 5280 * LOTS_PER_SHORE_FT) / GRADE_FRONTAGE_FT);
   return { lots, landCost: lots * acresOfLot(GRADE_FRONTAGE_FT) * RING_LAND_COST_PER_ACRE };
+}
+
+function rowFor(dem, dam, ft) {
+  const lake = computeLake(dem, dam, ft * M_PER_FT);
+  let move = { fourLaneMi: 0, otherMi: 0, moveCost: 0 };
+  if (lake.status === 'ok' && dem.roads.length) move = fourLaneMove(floodedRoads(dem.roads, lake.water, dem.n, dem.cell).byClass);
+  const est = lake.status === 'ok' ? estimateLots(lake.shorelineMiles) : { lots: 0, landCost: 0 };
+  return {
+    ft, status: lake.status, acres: lake.acres, shoreMi: lake.shorelineMiles, damCost: lake.cost, move: move.moveCost,
+    fourLaneMi: move.fourLaneMi, lots: est.lots, landCost: est.landCost, total: lake.cost + move.moveCost + est.landCost, damLenM: lake.damLengthM,
+  };
+}
+
+/** Lakes a second dam further down the valley could make later (a rough look: no earthwork, no exact dam spot). */
+function downstreamRows(dem, from) {
+  const cx = dem.n / 2, cy = dem.n / 2;
+  const d0 = placeDam(dem, cx, cy, 6, 150);
+  const mx = (d0.a.x + d0.b.x) / 2, my = (d0.a.y + d0.b.y) / 2;
+  const [fx, fy] = flowDirection(dem, Math.round(mx), Math.round(my));
+  const out = [];
+  for (const dist of DOWNSTREAM_M) {
+    const tx = mx + (fx * dist) / dem.cell, ty = my + (fy * dist) / dem.cell;
+    if (tx < 5 || ty < 5 || tx > dem.n - 5 || ty > dem.n - 5) break;
+    if (dem.noBuild && dem.noBuild[Math.round(ty) * dem.n + Math.round(tx)]) continue;
+    for (const ft of [from, 15, 22, 30, 40, 50, GROWTH_MAX_FT].filter((f) => f >= from && f <= GROWTH_MAX_FT)) {
+      const dam = placeDam(dem, tx, ty, Math.max(4, ft * M_PER_FT + FREEBOARD_M + 1.5), 150);
+      const r = rowFor(dem, dam, ft);
+      if (r.status === 'ok' || r.status === 'edge') out.push({ ...r, how: 'downstream', distM: dist });
+    }
+  }
+  return out;
 }
 
 /**
@@ -32,33 +67,30 @@ export function gradeDem(dem, grant = STARTER_GRANT) {
   if (dem.noBuild && dem.noBuild[iy * dem.n + ix]) return { status: 'existing-lake', rows: [] };
   hydrology(dem); // built once, shared by every height
   const rows = [];
-  let maxFt = 0;
   for (const ft of HEIGHTS_FT) {
     // Same dam rules as the site view: the wall runs across the valley, long enough for this height.
     const reach = ft * M_PER_FT + FREEBOARD_M + 1.5;
     const dam = placeDam(dem, cx, cy, Math.max(4, reach), 150);
     const base = damBaseElevation(dem, dam);
     if ((dem.max - base) / M_PER_FT < ft * 0.5 && ft > 6) break; // far more dam than the terrain has relief for
-    maxFt = Math.max(maxFt, ft);
-    const lake = computeLake(dem, dam, ft * M_PER_FT);
-    let move = { fourLaneMi: 0, otherMi: 0, moveCost: 0 };
-    if (lake.status === 'ok' && dem.roads.length) move = fourLaneMove(floodedRoads(dem.roads, lake.water, dem.n, dem.cell).byClass);
-    const est = lake.status === 'ok' ? estimateLots(lake.shorelineMiles) : { lots: 0, landCost: 0 };
-    const total = lake.cost + move.moveCost + est.landCost;
-    rows.push({
-      ft, status: lake.status, acres: lake.acres, shoreMi: lake.shorelineMiles, damCost: lake.cost, move: move.moveCost,
-      fourLaneMi: move.fourLaneMi, lots: est.lots, landCost: est.landCost, total, damLenM: lake.damLengthM,
-    });
-    if (lake.status === 'edge') break; // the lake has grown past the surveyed square: bigger than we can say
+    rows.push(rowFor(dem, dam, ft));
+    if (rows[rows.length - 1].status === 'edge') break; // the lake has grown past the surveyed square: bigger than we can say
     if (rows.length >= 4 && rows.slice(-4).every((r) => r.status !== 'ok')) break; // water just escapes here
   }
-  return summarise(rows, grant);
+  const g = summarise(rows, grant);
+  if (g.afford) {
+    // Growth by moving the dam downstream. Only tried where the grant already buys a lake.
+    const extra = downstreamRows(dem, Math.max(8, Math.round(g.afford.ft)));
+    const again = summarise(rows, grant, extra);
+    g.grow = again.grow;
+  }
+  return g;
 }
 
 /** Pick the interesting rows out of the sweep and say what the spot is good for.
  *  `afford` is what the grant buys on the cost curve: the biggest lake it pays for, between two heights worked out
  *  from the nearest rows, so one step of the sweep does not move the answer much. */
-export function summarise(rows, grant = STARTER_GRANT) {
+export function summarise(rows, grant = STARTER_GRANT, extra = []) {
   const budget = grant * (1 - START_RESERVE);
   const real = rows.filter((r) => (r.status === 'ok' || r.status === 'edge') && r.acres > 0);
   const starter = real.find((r) => r.acres >= MIN_LAKE_ACRES) || null;
@@ -77,13 +109,23 @@ export function summarise(rows, grant = STARTER_GRANT) {
       };
     }
   } else best = null;
+  // Growth potential: the biggest lake a taller dam could make later, whatever it costs today.
+  let grow = null;
+  if (afford) {
+    const tall = [...real.filter((r) => r.ft <= GROWTH_MAX_FT && r.ft > afford.ft), ...extra.filter((r) => r.ft <= GROWTH_MAX_FT)];
+    const top = tall.length ? tall.reduce((a, r) => (r.acres >= a.acres ? r : a)) : null;
+    if (top && top.acres > afford.acres * 1.1) {
+      const tier = GROWTH_TIERS.filter((t) => top.acres >= t).length;
+      grow = { tier, how: top.how || 'taller', ft: top.ft, acres: top.acres, lots: top.lots, total: top.total, open: top.status === 'edge', factor: top.acres / afford.acres };
+    }
+  }
   const open = real.some((r) => r.status === 'edge'); // some lake reaches the edge of the surveyed square
   let status;
   if (!starter) status = 'no-lake';
   else if (!afford) status = 'too-costly';
   else status = 'ok';
   const at10 = rows.find((r) => r.ft === 10 && (r.status === 'ok' || r.status === 'edge')) || null; // the game's default starter dam
-  return { status, rows, starter, best, afford, open, at10, grant, budget };
+  return { status, rows, starter, best, afford, grow, open, at10, grant, budget };
 }
 
 /** A word for how good the site is for the starter grant. Based on lots the grant can pay for. */
@@ -91,7 +133,8 @@ export function gradeWord(g) {
   if (g.status === 'existing-lake') return { word: 'Existing lake', tone: 'bad' };
   if (g.status === 'no-lake') return { word: 'Not a lake site', tone: 'bad' };
   if (g.status === 'too-costly') return { word: 'Too costly to start', tone: 'bad' };
-  const lots = g.afford.lots;
+  // Lots the grant buys today, raised a little when the site has room to grow later.
+  const lots = g.afford.lots * (1 + GROWTH_BONUS * (g.grow ? g.grow.tier : 0));
   if (lots >= 120) return { word: 'Excellent', tone: 'good' };
   if (lots >= 60) return { word: 'Good', tone: 'good' };
   if (lots >= 25) return { word: 'Fair', tone: 'ok' };
