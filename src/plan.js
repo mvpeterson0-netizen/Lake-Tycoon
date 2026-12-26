@@ -4,7 +4,7 @@
 import { data } from './data.js';
 import {
   STARTER_GRANT, FOUR_LANE_MOVE_PER_MILE, M_PER_MILE,
-  LOT_PRESETS, LOT_MIN_FT, LOT_MAX_FT, lotDepthFt, PREMIUM_PENINSULA, PREMIUM_VIEW, M_PER_FT,
+  LOT_PRESETS, LOT_MIN_FT, LOT_MAX_FT, lotDepthFt, PREMIUM_PENINSULA, PREMIUM_VIEW, M_PER_FT, LEAVE_OUT_COST_RATIO,
 } from './constants.js';
 import { shoreLoops, layoutLots, floodedRoads } from './lots.js';
 import { routeNetwork, shortestPath, smoothPath } from './network.js';
@@ -191,6 +191,32 @@ export function layoutPlat(dem, lake, wallCells) {
   }
   game.unreachableLots = game.lots.filter((l) => game.runs[game.segs[l.seg].run].unreachable).length;
   computeActive();
+  leaveOutCostly();
+}
+
+/** The suggested plan skips a connecting road that costs more than the lots it alone opens would sell for.
+ *  The player can add it back; nothing about prices changes. */
+function leaveOutCostly() {
+  game.leftOut = { links: 0, lots: 0, value: 0, cost: 0 };
+  for (let guard = 0; guard < 50; guard++) {
+    let worst = null;
+    for (const l of game.links) {
+      if (l.stub || !l.planned || !l.active) continue;
+      const cut = game.lots.filter((x) => x.active && accessSeg(x.seg, newAccess()).links.has(l.id));
+      const value = cut.reduce((a, x) => a + x.price, 0);
+      const gap = linkCost(l) - value * LEAVE_OUT_COST_RATIO;
+      if (gap > 0 && (!worst || gap > worst.gap)) worst = { l, gap, cut, value };
+    }
+    if (!worst) break;
+    worst.l.planned = false;
+    worst.l.autoDropped = { cost: linkCost(worst.l), lots: worst.cut.length, value: worst.value };
+    computeActive();
+  }
+  for (const l of game.links) if (l.autoDropped) {
+    game.leftOut.links++; game.leftOut.cost += l.autoDropped.cost;
+  }
+  game.leftOut.lots = game.lots.filter((x) => !x.active && !game.runs[game.segs[x.seg].run].unreachable).length;
+  game.leftOut.value = game.lots.filter((x) => !x.active && !game.runs[game.segs[x.seg].run].unreachable).reduce((a, x) => a + x.price, 0);
 }
 
 const activeSegs = () => game.segs.filter((s) => s.active);
@@ -378,7 +404,7 @@ const isOpenCell = (x, y) => {
 
 /** Handles to draw/drag on a selected link: where it joins, the player's bend points, and "+" ghosts between them. */
 export function linkHandles(link) {
-  if (!link || game.phase !== 'lots') return [];
+  if (!link || game.phase !== 'lots' || !link.planned) return [];
   const out = [{ kind: 'join', pt: link.pts[0] }];
   link.via.forEach((pt, i) => out.push({ kind: 'via', i, pt }));
   for (let i = 0; i + 1 < link.ctrlIdx.length; i++) {
@@ -459,7 +485,9 @@ export function pick(cx, cy, tol) {
 const itemOf = (sel) => (sel.type === 'link' ? game.links[sel.id] : game.segs[sel.id]);
 export function toggleItem(sel) {
   if (game.phase !== 'lots' || sel.type === 'lot') return;
-  itemOf(sel).planned = !itemOf(sel).planned;
+  const it = itemOf(sel);
+  it.planned = !it.planned;
+  if (it.planned) it.autoDropped = null;
   computeActive();
 }
 /** How many lots would be cut off from the public road if this piece were dropped. */
@@ -635,6 +663,7 @@ export function budgetLots(lake) {
   h += `<p class="hint">Roads are paid for as you build them, not today: ${fmt(t.lotRoadFt / 5280, 2)} mi behind the lots (${money(t.lotRoadCost)}) plus ${fmt(t.linkFt / 5280, 2)} mi of connecting road (${money(t.linkCost)}). A lot sells once a road links it to a public road.</p>`;
   if (game.noPublicRoad) h += '<p class="hint bad">No public road is known within about 2 km (the map only holds larger roads). Assumption: the network joins the outside world at its largest road group, and that link costs nothing.</p>';
   if (game.unreachableLots) h += `<p class="hint bad">${fmt(game.unreachableLots)} lots have no sensible way to a road (the lake or steep ground is in the way) and were left out.</p>`;
+  if (game.leftOut?.lots) h += `<p class="hint">${plural(game.leftOut.lots, 'lot')} (${money(game.leftOut.value)}) left out of the suggested plan: ${game.leftOut.links === 1 ? 'the road' : 'the roads'} to ${game.leftOut.lots === 1 ? 'it costs' : 'them cost'} more than ${LEAVE_OUT_COST_RATIO} times what ${game.leftOut.lots === 1 ? "it" : "they"} would sell for. Tap its dashed road to add it back.</p>`;
   const first = firstSaleCost();
   h += row('Road bill for the first sale', usd(first), p.left < first ? 'bad' : '');
   const stuck = p.left >= 0 && p.left < first;
@@ -694,11 +723,17 @@ export function pickCard() {
   }
   const it = itemOf(sel);
   const isLink = sel.type === 'link';
+  if (isLink && game.dragging) { // while a thumb is on a dot: one short line, so the dot and road stay visible
+    let c = `<div class="card"><b>${usd(linkCost(it))}</b> &middot; ${fmt(it.newLengthFt)} ft new`;
+    if (game.editWhy) c += ` &middot; <span class="bad">${game.editWhy}</span>`;
+    else if (it.warn.length) c += ` &middot; <span class="bad">&#9888; ${it.warn.join(' &middot; ')}</span>`;
+    return c + '</div>';
+  }
   let h;
   if (isLink) {
     const opens = game.lots.filter((l) => l.active && accessSeg(l.seg, newAccess()).links.has(it.id));
     h = `<div class="card"><b>Connecting road</b> &middot; ${fmt(it.newLengthFt)} ft new &middot; ${usd(linkCost(it))}`;
-    h += `<div class="sub">Opens ${plural(opens.length, 'lot')} (${money(opens.reduce((a, l) => a + l.price, 0))})${linkChanged(it) ? ' &middot; <b class="tagc">changed by you</b>' : ''}</div>`;
+    if (it.planned) h += `<div class="sub">Opens ${plural(opens.length, 'lot')} (${money(opens.reduce((a, l) => a + l.price, 0))})${linkChanged(it) ? ' &middot; <b class="tagc">changed by you</b>' : ''}</div>`;
     if (it.warn.length) h += `<div class="sub bad">&#9888; ${it.warn.join(' &middot; ')}</div>`;
   } else {
     const val = it.lots.reduce((a, id) => a + game.lots[id].price, 0);
@@ -708,7 +743,12 @@ export function pickCard() {
   if (game.phase === 'lots') {
     const cut = lotsCutBy(sel);
     if (isLink && it.planned) h += `<div class="sub ${game.editWhy ? 'bad' : ''}">${game.editWhy || 'Drag the dots to bend it or move its join.'}</div>`;
-    if (!it.planned) h += '<div class="sub">Dropped. Add it back to get its lots.</div>';
+    if (!it.planned) {
+      const a = it.autoDropped;
+      h += a
+        ? `<div class="sub">Left out of the suggested plan: this road costs ${money(a.cost)} and opens only ${plural(a.lots, 'lot')} worth ${money(a.value)}. Add it back if you want ${a.lots === 1 ? 'that lot' : 'those lots'}.</div>`
+        : '<div class="sub">Dropped. Add it back to get its lots.</div>';
+    }
     h += `<div class="actions"><button data-act="toggle" class="ghost">${it.planned ? `Drop${cut ? ` (cuts off ${plural(cut, 'lot')})` : ''}` : 'Add it back'}</button>`;
     if (isLink && linkChanged(it)) h += '<button data-act="reset" class="ghost">Back to suggested</button>';
     h += '</div>';

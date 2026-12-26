@@ -150,8 +150,20 @@ function syncSize() {
 }
 new ResizeObserver(syncSize).observe(stage);
 
+/** Keep the selection card off the road dots: it sits at the top, or the bottom if that covers fewer dots.
+ *  It stays put while a thumb is dragging. */
+function placePick() {
+  const el = $('pick');
+  if (game.dragging || el.classList.contains('hidden')) return;
+  if (game.phase !== 'lots' || game.sel?.type !== 'link') { el.classList.remove('low'); return; }
+  const hs = linkHandles(game.links[game.sel.id]).map((h) => toScreen(h.pt[0], h.pt[1]));
+  const ch = el.offsetHeight + 14, H = canvas.clientHeight;
+  const top = hs.filter(([, y]) => y < ch + 14).length, bottom = hs.filter(([, y]) => y > H - ch - 14).length;
+  el.classList.toggle('low', top > bottom);
+}
 function draw() {
   if (!dem || !terr) return;
+  placePick();
   const { w, h, px } = box;
   ctx.setTransform(px, 0, 0, px, 0, 0);
   ctx.fillStyle = '#0e2029';
@@ -431,6 +443,7 @@ canvas.addEventListener('pointermove', (ev) => {
   } else if (gesture.kind === 'lhandle') {
     if (Math.hypot(sx - p.x0, sy - p.y0) > 6) gesture.moved = true;
     if (!gesture.moved) return;
+    game.dragging = { low: sy < canvas.clientHeight / 2 };
     const [cx, cy] = toCell(sx, sy);
     const r = dragHandle(gesture.link, gesture.h, cx, cy);
     game.editWhy = r.ok ? '' : r.why;
@@ -463,10 +476,12 @@ function endPointer(ev) {
     return;
   }
   gesture = null;
-  if (ev.type === 'pointercancel') return;
+  if (g.kind === 'lhandle') game.dragging = null;
+  if (ev.type === 'pointercancel') { if (g.kind === 'lhandle') refreshPanel(); return; }
   if (g.kind === 'lhandle') {
     if (!g.moved && g.h.kind === 'via') removeVia(g.link, g.h.i); // a tap on a bend point removes it
     game.editWhy = '';
+    game.dragging = null;
     refreshPanel();
     return;
   }
@@ -553,6 +568,8 @@ function showPick(hintId) {
   const card = game.sel ? pickCard() : '';
   $('pick').innerHTML = card;
   $('pick').classList.toggle('hidden', !card);
+  $('pick').classList.toggle('drag', !!game.dragging);
+  $('pick').classList.toggle('low', !!game.dragging?.low); // sits at the bottom when the thumb is in the top half
   $(hintId).innerHTML = game.sel ? '' : pickCard();
 }
 function refreshPanel() {
