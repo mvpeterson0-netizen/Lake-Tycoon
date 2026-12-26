@@ -116,7 +116,8 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 .grid th { background:var(--head); color:var(--soft); position:sticky; top:0; z-index:1; }
 .grid td { border-right:1px solid #eaedea; } .grid td:last-child { border-right:0; }
 .grid .l { text-align:left; }
-#left .grid th, #left .grid td, #right .grid th, #right .grid td { padding:3px 6px; }
+#left .grid th, #left .grid td { padding:3px 4px; }
+#right .grid th, #right .grid td { padding:3px 6px; }
 .grid td.s { background:#eaf7ec; } .grid td.v { background:#fdf6df; } .grid td.neg { color:var(--bad); }
 .grid tr.on td { background:var(--pick); }
 #lots-table tbody tr { cursor:pointer; }
@@ -187,7 +188,7 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 #dam-pane .chip small, #money .chip small { font-size:10px; }
 #rtabs { display:none; }
 #tabs { overflow-x:auto; scrollbar-width:none; } #tabs::-webkit-scrollbar { display:none; }
-#site[data-phase=sell] #tabs button { flex:1 0 auto; padding:0 6px; font-size:11.5px; }
+#site[data-phase=sell] #tabs button { flex:1 0 auto; padding:0 4px; font-size:11.5px; }
 @media (min-width: 900px) {
   #site[data-phase=sell] #rtabs { display:flex; flex:none; position:sticky; top:0; z-index:3; background:var(--head); border-bottom:1px solid var(--rule); }
   #rtabs button { flex:1; border:0; border-right:1px solid var(--rule); border-radius:0; background:none; color:var(--soft); padding:0 4px; }

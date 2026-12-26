@@ -1,5 +1,6 @@
 // Draws roads, existing lakes and town names onto a 2D canvas.
 // View `v`: { mx0, my0 } = normalised-mercator coords of the canvas top-left,
+// `dry()` returns a path (even-odd) of everything on screen that is not under the player's lake; roads are drawn only there.
 // `s` = canvas pixels per mercator unit, `w`,`h` = canvas size, `px` = pixel ratio.
 import { data } from './data.js';
 
@@ -29,7 +30,7 @@ function strokePath(ctx, xs, ys, v) {
   for (let i = 1; i < xs.length; i++) ctx.lineTo((xs[i] - v.mx0) * v.s, (ys[i] - v.my0) * v.s);
 }
 
-export function drawOverlays(ctx, v, { site = false, photo = false } = {}) {
+export function drawOverlays(ctx, v, { site = false, photo = false, dry = null } = {}) {
   const pxPerM = v.s / (40075016.686 * Math.cos((42 * Math.PI) / 180));
   if (!data.ready) return;
   const z = zoomOf(v.s);
@@ -61,6 +62,8 @@ export function drawOverlays(ctx, v, { site = false, photo = false } = {}) {
   // fewer road classes at state scale so the map stays readable
   const maxClass = z < 8.5 ? 1 : z < 9.5 ? 2 : 3;
   const grow = Math.max(0.7, Math.min(1.7, 0.4 + (z - 7) * 0.25));
+  ctx.save();
+  if (dry) ctx.clip(dry(), 'evenodd'); // the player's lake covers the roads it flooded
   ctx.globalAlpha = photo ? 0.4 : 1; // the photo already shows these roads: only a light tint marks them
   for (const pass of photo ? [1] : [0, 1]) {
     for (const set of sets) {
@@ -83,7 +86,7 @@ export function drawOverlays(ctx, v, { site = false, photo = false } = {}) {
     }
   }
 
-  ctx.globalAlpha = 1;
+  ctx.restore();
 
   // labels (greedy, biggest first, no overlaps)
   const placed = [];

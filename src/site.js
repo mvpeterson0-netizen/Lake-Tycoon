@@ -9,8 +9,9 @@ import { drawOverlays } from './overlay.js';
 import { createGround } from './ground.js';
 import { sitePhoto, PHOTO_CREDIT } from './photo.js';
 import { drawDam } from './art.js';
+import { shoreLoops } from './lots.js';
 import {
-  addB, dropB, setAllB, layB, bLotsHtml, missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
+  addB, dropB, setAllB, layB, bLotsHtml, dockOf, missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
   game, money, startEstimate, borrowAndBuild, applyPrices, syncServices, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat,
   budgetDam, budgetLots, kpis, lotsTable, pickCard, presetChips, frontageLabel, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
@@ -37,6 +38,7 @@ const stage = $('stage');
 const canvas = $('view');
 const ctx = canvas.getContext('2d');
 const ground = createGround($('ground'), () => draw());
+game.flatGround = !ground;
 let showLines = false;
 let relief = false; // hills shaded more strongly
 const slider = $('height');
@@ -196,6 +198,14 @@ function placePick() {
   const top = hs.filter(([, y]) => y < ch + 14).length, bottom = hs.filter(([, y]) => y > H - ch - 14).length;
   el.classList.toggle('low', top > bottom);
 }
+/** The view minus the lake, for drawing roads that stop at the water. */
+function dryPath() {
+  if (lake.shoreFor !== lake.water) { lake.shore = shoreLoops(lake.water, dem.n); lake.shoreFor = lake.water; }
+  const p = new Path2D();
+  p.rect(0, 0, box.w, box.h);
+  for (const l of lake.shore) { l.forEach(([x, y], i) => p[i ? 'lineTo' : 'moveTo'](...toScreen(x, y))); p.closePath(); }
+  return p;
+}
 function draw() {
   if (!dem || !(terr || ground)) return;
   placePick();
@@ -220,7 +230,7 @@ function draw() {
     mx0: dem.mercX0 + cx0 * mercPerCell,
     my0: dem.mercY0 + cy0 * mercPerCell,
     s: view.s / mercPerCell, w, h, px,
-  }, { site: true, photo: !!ground?.photo });
+  }, { site: true, photo: !!ground?.photo, dry: game.flood?.runs.length ? dryPath : null });
   ctx.setTransform(px, 0, 0, px, 0, 0);
 
   if (dam) drawDam(ctx, toScreen, dam, view.s, false);
@@ -551,7 +561,7 @@ $('grow').addEventListener('click', () => grow());
 // ---------- phases: dam -> lots -> sell ----------
 const tabOf = {}; // open tab per phase on phones; null = closed, so the map fills the screen
 const FIRST_TAB = { dam: 'Dam', lots: 'Lot size', sell: 'To do' };
-let sideTab = 'Town'; // wide screens show one of these panels at a time, above the monthly table
+let sideTab = 'People'; // wide screens show one of these panels at a time, above the monthly table
 const sides = () => panes.filter((p) => p.classList.contains('side') && p.dataset.phase === game.phase && (game.sim?.town || p.dataset.tab === 'Utilities'));
 const panes = [...document.querySelectorAll('.pane')];
 function showTabs() {
@@ -845,7 +855,7 @@ function frame(t) {
 }
 requestAnimationFrame(frame);
 window.__game = game; // tests and debugging
-window.__plan = { addB, dropB, layB, dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, advance: (d) => { const m = advance(game.sim, d); refreshPanel(); return m; }, refresh: () => refreshPanel() };
+window.__plan = { dockOf, setAllB, addB, dropB, layB, dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, advance: (d) => { const m = advance(game.sim, d); refreshPanel(); return m; }, refresh: () => refreshPanel() };
 
 // ---------- entry ----------
 export async function openSite(lat, lon) {

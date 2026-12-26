@@ -152,7 +152,7 @@ export function assessProjects(sim) {
     { id: 'dam', name: 'Dam repair', needed: !!t.dam.order || t.dam.drainLeft > 0 },
     { id: 'roads', name: 'Repaving', needed: wornRoads(sim).length > 0 },
     { id: 'works', name: 'Water and power', needed: waiting && (full(sim, 'water') || full(sim, 'power')) },
-    { id: 'lakefront', name: 'Shared lakefront', needed: false },
+    { id: 'lakefront', name: 'Beach and dock', needed: false },
   ];
 }
 /** What a charge would do, before the player agrees to it: { raised, mood, needed, repeat, leaving }. Null when it is not allowed. */
