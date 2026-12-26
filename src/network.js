@@ -1,0 +1,218 @@
+// Road network planner: joins the road pieces behind the lots into one network that reaches an existing
+// public road, routing over the terrain (a least-cost path on the DEM grid).
+// Pure functions on typed arrays so they can be tested in node. Coordinates are DEM cell units.
+//
+// What the router prefers: gentle ground, high ground, staying clear of the shore, creeks and ravines
+// (depressions), and staying out of the lots. It never crosses open water or an existing lake.
+// It can run over the dam crest, and it reuses existing public roads at a fraction of the cost.
+
+export const ROUTE_MARGIN_M = 2000; // how far beyond the lots we look for an existing public road
+
+class Heap {
+  constructor(cap) { this.k = new Float64Array(cap); this.v = new Int32Array(cap); this.n = 0; }
+  push(key, val) {
+    if (this.n === this.k.length) { // grow
+      const k = new Float64Array(this.n * 2), v = new Int32Array(this.n * 2);
+      k.set(this.k); v.set(this.v); this.k = k; this.v = v;
+    }
+    let i = this.n++;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (this.k[p] <= key) break;
+      this.k[i] = this.k[p]; this.v[i] = this.v[p]; i = p;
+    }
+    this.k[i] = key; this.v[i] = val;
+  }
+  pop() {
+    const topV = this.v[0], topK = this.k[0];
+    const key = this.k[--this.n], val = this.v[this.n];
+    let i = 0;
+    for (;;) {
+      let c = 2 * i + 1;
+      if (c >= this.n) break;
+      if (c + 1 < this.n && this.k[c + 1] < this.k[c]) c++;
+      if (this.k[c] >= key) break;
+      this.k[i] = this.k[c]; this.v[i] = this.v[c]; i = c;
+    }
+    this.k[i] = key; this.v[i] = val;
+    this.popped = topK;
+    return topV;
+  }
+}
+
+/**
+ * @param {object} o
+ *  n, cell, elev (Float32Array), acc (flow accumulation, per cell), level (lake surface elevation)
+ *  water, wall, noBuild, lotMask, existing: Uint8Array(n*n) (existing = cells of existing public roads, not under water)
+ *  runs: [{ pieces: [{ id, pts: [[x,y],...] }] }]  road pieces grouped into runs (a run = pieces joined end to end)
+ * @returns { links, unreachable: run indexes, noPublicRoad, attach: per-run piece index where its link joins }
+ */
+export function routeNetwork(o) {
+  const { n, cell, elev, acc, level, water, wall, noBuild, lotMask, existing, runs } = o;
+  const N = n * n;
+  // ---- raster of the pieces: which piece / run owns a cell
+  const pieceAt = new Int32Array(N).fill(-1);
+  const runOfPiece = new Map();
+  const idxOfPiece = new Map();
+  let x0 = n, y0 = n, x1 = 0, y1 = 0;
+  runs.forEach((r, ri) => r.pieces.forEach((p, pi) => {
+    runOfPiece.set(p.id, ri); idxOfPiece.set(p.id, pi);
+    for (let i = 1; i < p.pts.length; i++) {
+      const [ax, ay] = p.pts[i - 1], [bx, by] = p.pts[i];
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.5));
+      for (let s = 0; s <= steps; s++) {
+        const x = Math.round(ax + ((bx - ax) * s) / steps), y = Math.round(ay + ((by - ay) * s) / steps);
+        if (x < 0 || y < 0 || x >= n || y >= n) continue;
+        pieceAt[y * n + x] = p.id;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }));
+  const margin = Math.round(ROUTE_MARGIN_M / cell);
+  const wx0 = Math.max(1, x0 - margin), wy0 = Math.max(1, y0 - margin);
+  const wx1 = Math.min(n - 2, x1 + margin), wy1 = Math.min(n - 2, y1 + margin);
+  const inWin = (x, y) => x >= wx0 && x <= wx1 && y >= wy0 && y <= wy1;
+
+  // ---- terrain multipliers, computed on demand
+  const mulCache = new Float32Array(N).fill(-1);
+  const mulOf = (i) => {
+    let m = mulCache[i];
+    if (m >= 0) return m;
+    const x = i % n, y = (i - x) / n;
+    if (water[i] || noBuild[i]) return (mulCache[i] = Infinity);
+    if (existing[i]) return (mulCache[i] = 0.25);
+    if (pieceAt[i] >= 0) return (mulCache[i] = 0.3);
+    const dzdx = (elev[i + 1] - elev[i - 1]) / (2 * cell), dzdy = (elev[i + n] - elev[i - n]) / (2 * cell);
+    const s = Math.hypot(dzdx, dzdy);
+    m = 1 + (s / 0.05) ** 2;
+    if (s > 0.15) m *= 40;
+    // depressions: lower than the ground around it (7 x 7 average)
+    let sum = 0, cnt = 0;
+    for (let dy = -3; dy <= 3; dy += 2) {
+      for (let dx = -3; dx <= 3; dx += 2) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= n || yy >= n) continue;
+        sum += elev[yy * n + xx]; cnt++;
+      }
+    }
+    const dep = sum / cnt - elev[i];
+    if (dep > 1) m *= 1 + Math.min(5, dep * 0.8);
+    if (acc[i] >= 100) m *= 4;
+    else if (acc[i] >= 25) m *= 1.5;
+    if (elev[i] < level + 1.0) m *= 3; // floodplain, the lake edge in a wet year
+    for (const [dx, dy] of [[3, 0], [-3, 0], [0, 3], [0, -3], [2, 2], [-2, 2], [2, -2], [-2, -2]]) {
+      const xx = x + dx, yy = y + dy;
+      if (xx >= 0 && yy >= 0 && xx < n && yy < n && water[yy * n + xx]) { m *= 2.5; break; }
+    }
+    if (lotMask[i]) m *= 12;
+    return (mulCache[i] = m);
+  };
+
+  // ---- grow a tree from existing public roads (or from the biggest run if there are none in range)
+  const inTree = new Uint8Array(N);
+  const owner = new Int32Array(N).fill(-1); // piece id (>=0), link id (<= -2 encoded as -2-id), -1 existing/none
+  let havePublic = false;
+  for (let y = wy0; y <= wy1; y++) for (let x = wx0; x <= wx1; x++) {
+    const i = y * n + x;
+    if (existing[i] && !water[i]) { inTree[i] = 1; havePublic = true; }
+  }
+  const connected = new Array(runs.length).fill(false);
+  const attach = new Array(runs.length).fill(0);
+  const cellsOfRun = runs.map(() => []);
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const pid = pieceAt[y * n + x];
+    if (pid >= 0) cellsOfRun[runOfPiece.get(pid)].push(y * n + x);
+  }
+  let noPublicRoad = false;
+  if (!havePublic && runs.length) {
+    noPublicRoad = true;
+    let best = 0;
+    runs.forEach((r, ri) => { if (r.pieces.length > runs[best].pieces.length) best = ri; });
+    for (const i of cellsOfRun[best]) { inTree[i] = 1; owner[i] = pieceAt[i]; }
+    connected[best] = true;
+  }
+
+  const links = [];
+  const unreachable = [];
+  const dist = new Float64Array(N);
+  const prev = new Int32Array(N);
+  const stamp = new Int32Array(N);
+  let round = 0;
+  const D8 = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]];
+
+  const todo = () => runs.map((_, i) => i).filter((i) => !connected[i] && !unreachable.includes(i));
+  for (let left = todo(); left.length; left = todo()) {
+    round++;
+    const heap = new Heap(4096);
+    for (let y = wy0; y <= wy1; y++) for (let x = wx0; x <= wx1; x++) {
+      const i = y * n + x;
+      if (!inTree[i]) continue;
+      stamp[i] = round; dist[i] = 0; prev[i] = -1;
+      heap.push(0, i);
+    }
+    let hit = -1;
+    while (heap.n) {
+      const i = heap.pop();
+      const d = heap.popped;
+      if (stamp[i] !== round || d > dist[i]) continue;
+      const pid = pieceAt[i];
+      if (pid >= 0 && !connected[runOfPiece.get(pid)] && !unreachable.includes(runOfPiece.get(pid))) { hit = i; break; }
+      const x = i % n, y = (i - x) / n;
+      const mi = mulOf(i);
+      for (const [dx, dy, w] of D8) {
+        const xx = x + dx, yy = y + dy;
+        if (!inWin(xx, yy)) continue;
+        const j = yy * n + xx;
+        const mj = mulOf(j);
+        if (!Number.isFinite(mj)) continue;
+        if (dx && dy && (!Number.isFinite(mulOf(y * n + xx)) || !Number.isFinite(mulOf(yy * n + x)))) continue; // no corner cutting past water
+        const nd = d + w * 0.5 * (mi + mj);
+        if (stamp[j] !== round || nd < dist[j]) { stamp[j] = round; dist[j] = nd; prev[j] = i; heap.push(nd, j); }
+      }
+    }
+    if (hit < 0) {
+      // nothing left can be reached: all remaining runs are unreachable
+      for (const r of left) unreachable.push(r);
+      break;
+    }
+    const path = [];
+    for (let c = hit; c !== -1; c = prev[c]) path.push(c);
+    path.reverse(); // from the tree to the run
+    const src = path[0];
+    const ri = runOfPiece.get(pieceAt[hit]);
+    // where does it start? on an existing road, on a piece of a connected run, or on an earlier link
+    let parent = null;
+    if (owner[src] >= 0) parent = { type: 'seg', id: owner[src] };
+    else if (owner[src] <= -2) parent = { type: 'link', id: -2 - owner[src] };
+    // smooth the path (average of neighbours), keep the ends
+    let pts = path.map((c) => [c % n, (c - (c % n)) / n]);
+    for (let pass = 0; pass < 3; pass++) {
+      pts = pts.map((p, k) => {
+        if (k === 0 || k === pts.length - 1) return p;
+        let sx = 0, sy = 0, c = 0;
+        for (let q = Math.max(0, k - 2); q <= Math.min(pts.length - 1, k + 2); q++) { sx += pts[q][0]; sy += pts[q][1]; c++; }
+        return [sx / c, sy / c];
+      });
+    }
+    let total = 0, fresh = 0;
+    for (let k = 1; k < path.length; k++) {
+      const seg = Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
+      total += seg;
+      const c = path[k];
+      if (!existing[c] && pieceAt[c] < 0) fresh += seg;
+    }
+    const link = {
+      id: links.length, pts, run: ri, parent, attachPiece: pieceAt[hit],
+      lengthM: total * cell, newLengthM: fresh * cell,
+    };
+    links.push(link);
+    attach[ri] = idxOfPiece.get(pieceAt[hit]);
+    connected[ri] = true;
+    for (const c of path) if (!inTree[c]) { inTree[c] = 1; owner[c] = -2 - link.id; }
+    for (const c of cellsOfRun[ri]) { inTree[c] = 1; owner[c] = pieceAt[c]; }
+  }
+  return { links, unreachable, noPublicRoad, attach, connected };
+}

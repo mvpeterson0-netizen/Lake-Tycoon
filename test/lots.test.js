@@ -64,3 +64,72 @@ test('flooded road length by class', () => {
   assert.ok(Math.abs(f.byClass[1] - 1200) < 30, `${f.byClass[1]}`);
   assert.equal(f.runs.length, 1);
 });
+
+import { routeNetwork } from '../src/network.js';
+
+function plain(n = 200) {
+  const o = {
+    n, cell: 10, elev: new Float32Array(n * n).fill(100), acc: new Float32Array(n * n), level: 90,
+    water: new Uint8Array(n * n), wall: new Uint8Array(n * n), noBuild: new Uint8Array(n * n),
+    lotMask: new Uint8Array(n * n), existing: new Uint8Array(n * n),
+  };
+  return o;
+}
+const piece = (id, pts) => ({ id, pts });
+
+test('runs join an existing road and go around a lake', () => {
+  const o = plain();
+  for (let y = 0; y < 200; y++) for (let x = 0; x < 200; x++) if (Math.hypot(x - 100, y - 100) < 30) o.water[y * 200 + x] = 1;
+  for (let x = 0; x < 200; x++) o.existing[20 * 200 + x] = 1; // public road along the north
+  const runs = [
+    { pieces: [piece(0, [[90, 60], [110, 60]])] }, // north shore
+    { pieces: [piece(1, [[90, 140], [110, 140]])] }, // south shore, across the lake from the road
+  ];
+  const r = routeNetwork({ ...o, runs });
+  assert.equal(r.unreachable.length, 0);
+  assert.equal(r.links.length, 2);
+  for (const l of r.links) {
+    assert.ok(l.newLengthM > 0);
+    for (const [x, y] of l.pts) assert.ok(Math.hypot(x - 100, y - 100) > 29, 'no road across water');
+  }
+  const south = r.links.find((l) => l.run === 1);
+  assert.ok(south.lengthM > 500, 'the long way around');
+});
+
+test('a run cut off by water is reported unreachable', () => {
+  const o = plain(100);
+  for (let y = 0; y < 100; y++) for (let x = 0; x < 100; x++) if (Math.abs(x - 50) < 3) o.water[y * 100 + x] = 1; // river across the whole grid
+  for (let x = 0; x < 40; x++) o.existing[10 * 100 + x] = 1;
+  const runs = [{ pieces: [piece(0, [[70, 60], [80, 60]])] }];
+  const r = routeNetwork({ ...o, runs });
+  assert.deepEqual(r.unreachable, [0]);
+});
+
+test('with no public road the biggest run is the root', () => {
+  const o = plain(100);
+  const runs = [{ pieces: [piece(0, [[20, 20], [30, 20]])] }, { pieces: [piece(1, [[70, 70], [80, 70]]), piece(2, [[80, 70], [85, 75]])] }];
+  const r = routeNetwork({ ...o, runs });
+  assert.ok(r.noPublicRoad);
+  assert.equal(r.links.length, 1);
+  assert.equal(r.links[0].run, 0);
+});
+
+test('routes prefer gentle ground over a steep ridge', () => {
+  const o = plain(160);
+  for (let y = 0; y < 160; y++) for (let x = 70; x < 90; x++) o.elev[y * 160 + x] = 100 + 30; // plateau wall...
+  for (let y = 70; y < 90; y++) for (let x = 70; x < 90; x++) o.elev[y * 160 + x] = 100; // ...with a low pass
+  for (let y = 0; y < 160; y++) o.existing[y * 160 + 10] = 1;
+  const r = routeNetwork({ ...o, runs: [{ pieces: [piece(0, [[130, 80], [140, 80]])] }] });
+  assert.equal(r.links.length, 1);
+  const through = r.links[0].pts.filter(([x]) => x > 71 && x < 89);
+  assert.ok(through.length > 0 && through.every(([, y]) => y > 66 && y < 94), 'goes through the pass');
+});
+
+import { purchase, platTotals } from '../src/economy.js';
+test('economy: purchase and totals are plain functions', () => {
+  const p = purchase({ grant: 1000, damCost: 400, moveCost: 100, landCost: 200 });
+  assert.equal(p.left, 300);
+  const t = platTotals([{ acres: 1, price: 500, kind: null }], [{ lengthFt: 100 }], [{ newLengthFt: 50 }]);
+  assert.equal(t.roadFt, 150);
+  assert.equal(t.potential, 500);
+});

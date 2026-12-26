@@ -7,7 +7,8 @@ import { M_PER_FT, MAX_DAM_HEIGHT_FT, M_PER_MILE, FREEBOARD_M } from './constant
 import { loadData, data } from './data.js';
 import { drawOverlays } from './overlay.js';
 import {
-  game, prepRoads, checkFlood, layoutPlat, buy, buildRoad, sellLot, sellAllReady, pick, toggleSeg, drawPlat,
+  missingFor,
+  game, prepRoads, checkFlood, layoutPlat, buy, buildTo, sellLot, sellAllReady, pick, toggleItem, drawPlat, readyCount,
   budgetDam, budgetLots, lotStats, sellStats, pickCard, presetChips, frontageLabel, usd, money, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
 } from './plan.js';
@@ -531,7 +532,7 @@ function refreshPanel() {
   } else if (game.phase === 'sell') {
     $('sell-stats').innerHTML = sellStats();
     showPick('sell-pick');
-    $('sell-all').disabled = !game.lots.some((l) => !l.sold && game.segs[l.seg].built);
+    $('sell-all').disabled = !readyCount();
   }
   draw();
 }
@@ -573,9 +574,8 @@ function pickAction(ev) {
   if (!b || b.disabled || !game.sel) return;
   const sel = game.sel;
   const act = b.dataset.act;
-  if (act === 'toggle') toggleSeg(sel.id);
-  const segId = sel.type === 'lot' ? game.lots[sel.id].seg : sel.id;
-  if (act === 'build') buildRoad(segId);
+  if (act === 'toggle') toggleItem(sel);
+  if (act === 'build') buildTo(sel);
   if (act === 'sell') sellLot(sel.id);
   refreshPanel();
 }
@@ -583,7 +583,7 @@ $('pick').addEventListener('click', pickAction);
 $('pick').addEventListener('pointerdown', (ev) => ev.stopPropagation());
 $('sell-all').addEventListener('click', () => { sellAllReady(); refreshPanel(); });
 window.__game = game; // tests and debugging
-window.__plan = { buildRoad, sellAllReady, refresh: () => refreshPanel() };
+window.__plan = { missingFor, buildTo, sellAllReady, refresh: () => refreshPanel() };
 
 // ---------- entry ----------
 export async function openSite(lat, lon) {

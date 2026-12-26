@@ -229,6 +229,7 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
 
   // Suggested roads: runs of neighbouring lots on the same shoreline, cut into pieces of ~ROAD_SEGMENT_M.
   const segs = [];
+  let runId = 0;
   const perSeg = Math.max(2, Math.round(ROAD_SEGMENT_M / (frontageFt * M_PER_FT)));
   const byRing = new Map();
   for (const l of lots) (byRing.get(l.ring) || byRing.set(l.ring, []).get(l.ring)).push(l);
@@ -247,6 +248,7 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
       runs[0] = runs.pop().concat(runs[0]);
     }
     for (const r of runs) {
+      const run = runId++;
       for (let s = 0; s < r.length; s += perSeg) {
         const part = r.slice(s, s + perSeg);
         const pts = [];
@@ -255,7 +257,7 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
         for (const k of ks) pts.push([Q[k][0] + N[k][0] * roadOff, Q[k][1] + N[k][1] * roadOff]);
         let len = 0;
         for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-        const seg = { id: segs.length, pts, lengthFt: (len * cell) / M_PER_FT, lots: part.map((l) => l.id), planned: true, built: false };
+        const seg = { id: segs.length, pts, lengthFt: (len * cell) / M_PER_FT, lots: part.map((l) => l.id), planned: true, built: false, run, idx: s / perSeg };
         for (const l of part) l.seg = seg.id;
         segs.push(seg);
       }
