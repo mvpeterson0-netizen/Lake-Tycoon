@@ -47,3 +47,10 @@ These growth numbers are rough (the same site can land one tier apart between qu
 matched). Earthwork (digging) growth is not estimated.
 
 Growth options on the card: taller dam (up to 60 ft), up to three stages of a new dam downstream that holds the same water level (so each is built taller than the first, as the ground is lower), and digging out low shore ground (rough, placeholder price $8/yd3). Each stage's cost is what it adds over the stage before.
+
+## Town rules (happiness, tasks, loans, grants, dam upkeep)
+
+- `src/simbase.js` shared readers and the ledger, `src/mood.js` why households are happy or not, `src/town.js` everything else (dam, road wear, incidents, petitions, demand, assessments, loans, grants, expansions). `src/sim.js` runs the month and calls them. All state is plain data in `sim.town` and is saved with the game.
+- `TOWN_RULES_ON` in `src/constants.js` is `false` until the screens for these rules exist. With it off the town plays exactly as before. Turning it on also upgrades older saves.
+- Every price and rate is in `src/constants.js`.
+- `node tools/town-run.mjs lakes.json [games] [years]` plays measured lakes for many years under different choices.

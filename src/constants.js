@@ -95,13 +95,14 @@ export const TASTE_SPREAD = 10;            // each household's own taste: -10 to
 export const MOOD_FADE = 0.9;              // assessment and petition moods keep this share each month
 export const DRAINED_MOOD = -25;           // while the lake is empty after a dam failure
 export const SERVICES = {                  // moods add up to the plan's +10; the costs are first guesses, not in the plan
-  beach: { name: 'Beach', cost: 40000, upkeep: 150, mood: 3 },
-  ramp: { name: 'Boat ramp', cost: 60000, upkeep: 150, mood: 3 },
-  trail: { name: 'Trail', cost: 25000, upkeep: 100, mood: 2 },
-  dock: { name: 'Community dock', cost: 35000, upkeep: 100, mood: 2 },
+  beach: { name: 'Beach', cost: 20000, upkeep: 75, mood: 3 },
+  ramp: { name: 'Boat ramp', cost: 30000, upkeep: 75, mood: 3 },
+  trail: { name: 'Trail', cost: 12000, upkeep: 50, mood: 2 },
+  dock: { name: 'Community dock', cost: 18000, upkeep: 50, mood: 2 },
 };
 // Road wear (the plan gives only the mood range, 0 to -10; the rest are first guesses)
 export const ROAD_WEAR_PER_YEAR = 6;       // condition points, from 100 when new or repaved
+export const ROAD_WEAR_SPREAD = 0.35;     // each stretch wears this much faster or slower, so they do not all need repaving at once
 export const ROAD_GOOD = 70, ROAD_BAD = 20; // no mood cost at ROAD_GOOD or better, the full cost at ROAD_BAD or worse
 export const ROAD_MOOD = -10;
 export const ROAD_TODO_BELOW = 60;         // a stretch worse than this joins the to-do list

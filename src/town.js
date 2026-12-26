@@ -2,7 +2,7 @@
 // special assessments, loans, grants paid in parts, and lake expansions. No screen code; every number is in constants.js.
 // All of it lives in `sim.town`, plain data that can be saved as it is. A sim without `town` plays by the older rules.
 import {
-  TASTE_SPREAD, MOOD_FADE, SERVICES, ROAD_WEAR_PER_YEAR, ROAD_TODO_BELOW, REPAVE_PER_FT,
+  TASTE_SPREAD, MOOD_FADE, SERVICES, ROAD_WEAR_PER_YEAR, ROAD_WEAR_SPREAD, ROAD_TODO_BELOW, REPAVE_PER_FT,
   PETITION_SHARE, PETITION_MIN_HOMES, PETITION_MONTHS, PETITION_MOOD, PETITION_REST_MONTHS,
   INCIDENTS, INCIDENT_HOMES, INCIDENT_MAX_CHANCE, INCIDENT_MAX_OPEN, CREW_COST_MIN, CREW_COST_MAX,
   LOT_SIZES, DEMAND_MIN, DEMAND_MAX, DEMAND_MONTHS,
@@ -72,7 +72,7 @@ export function syncRoads(sim, list) {
   if (!sim.town) return;
   for (const { key, ft } of list) {
     const r = sim.town.roads[key];
-    if (r) r.ft = ft; else sim.town.roads[key] = { ft, cond: 100 };
+    if (r) r.ft = ft; else sim.town.roads[key] = { ft, cond: 100, wear: 1 + (roll(sim.town) * 2 - 1) * ROAD_WEAR_SPREAD };
   }
 }
 export const repaveCost = (sim, key) => (sim.town?.roads[key]?.ft || 0) * REPAVE_PER_FT;
@@ -334,7 +334,7 @@ export function rank(sim) {
 export function townMonth(sim, m) {
   const t = sim.town;
   t.assessMood = Math.abs(t.assessMood) < 0.05 ? 0 : t.assessMood * MOOD_FADE;
-  for (const r of Object.values(t.roads)) r.cond = Math.max(0, r.cond - ROAD_WEAR_PER_YEAR / 12);
+  for (const r of Object.values(t.roads)) r.cond = Math.max(0, r.cond - (ROAD_WEAR_PER_YEAR * r.wear) / 12);
   for (const k of Object.keys(t.services)) if (SERVICES[k]) spend(sim, 'serviceUpkeep', SERVICES[k].upkeep);
   stepPetitions(sim, m);
   stepExpansion(sim);
