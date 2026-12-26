@@ -282,6 +282,65 @@ export function routeNetwork(o) {
     const pid = pieceAt[y * n + x];
     if (pid >= 0) cellsOfRun[runOfPiece.get(pid)].push(y * n + x);
   }
+  const links = [];
+  // ---- lake-road joins: ready-made roads between neighbouring runs on the same shore. A run joined to others is
+  // connected together with them, and each join becomes a link hanging off the side that is already connected.
+  const joinsOf = runs.map(() => []);
+  const joinUsed = new Set();
+  (o.joins || []).forEach((j, ji) => {
+    const ra = runOfPiece.get(j.pieceA), rb = runOfPiece.get(j.pieceB);
+    if (ra === undefined || rb === undefined || ra === rb) return;
+    j.ji = ji;
+    joinsOf[ra].push(j); joinsOf[rb].push(j);
+  });
+  const lineLength = (pts) => { let t = 0, fresh = 0; for (let k = 1; k < pts.length; k++) {
+    const seg = Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
+    t += seg;
+    const mx = Math.round((pts[k][0] + pts[k - 1][0]) / 2), my = Math.round((pts[k][1] + pts[k - 1][1]) / 2);
+    const c = my * n + mx;
+    if (!(c >= 0 && c < N) || (!existing[c] && pieceAt[c] < 0)) fresh += seg;
+  } return [t * cell, fresh * cell]; };
+  const addToTree = (pts, ownerCode) => {
+    for (let k = 1; k < pts.length; k++) {
+      const [ax, ay] = pts[k - 1], [bx, by] = pts[k];
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.5));
+      for (let sx = 0; sx <= steps; sx++) {
+        const x = Math.round(ax + ((bx - ax) * sx) / steps), y = Math.round(ay + ((by - ay) * sx) / steps);
+        if (x < 0 || y < 0 || x >= n || y >= n) continue;
+        const c = y * n + x;
+        if (!inTree[c]) { inTree[c] = 1; owner[c] = ownerCode; }
+      }
+    }
+  };
+  const connectComponent = (start) => {
+    const queue = [start];
+    while (queue.length) {
+      const cur = queue.shift();
+      for (const j of joinsOf[cur]) {
+        if (joinUsed.has(j.ji)) continue;
+        joinUsed.add(j.ji);
+        const ra = runOfPiece.get(j.pieceA), rb = runOfPiece.get(j.pieceB);
+        const fromA = ra === cur;
+        const other = fromA ? rb : ra;
+        const pts = (fromA ? j.pts : j.pts.slice().reverse()).map((p) => [p[0], p[1]]);
+        const [lengthM, newLengthM] = lineLength(pts);
+        const redundant = connected[other];
+        const link = {
+          id: links.length, pts, run: redundant ? -1 : other, parent: { type: 'seg', id: fromA ? j.pieceA : j.pieceB },
+          attachPiece: fromA ? j.pieceB : j.pieceA, lengthM, newLengthM, ring: true, loop: redundant,
+        };
+        links.push(link);
+        addToTree(pts, -2 - link.id);
+        if (!redundant) {
+          connected[other] = true;
+          attach[other] = idxOfPiece.get(link.attachPiece);
+          for (const c of cellsOfRun[other]) { inTree[c] = 1; owner[c] = pieceAt[c]; }
+          queue.push(other);
+        }
+      }
+    }
+  };
+
   let noPublicRoad = false;
   if (!havePublic && runs.length) {
     noPublicRoad = true;
@@ -289,9 +348,9 @@ export function routeNetwork(o) {
     runs.forEach((r, ri) => { if (r.pieces.length > runs[best].pieces.length) best = ri; });
     for (const i of cellsOfRun[best]) { inTree[i] = 1; owner[i] = pieceAt[i]; }
     connected[best] = true;
+    connectComponent(best);
   }
 
-  const links = [];
   const unreachable = [];
   const dist = new Float64Array(N);
   const prev = new Int32Array(N);
@@ -366,6 +425,7 @@ export function routeNetwork(o) {
     connected[ri] = true;
     for (const c of path) if (!inTree[c]) { inTree[c] = 1; owner[c] = -2 - link.id; }
     for (const c of cellsOfRun[ri]) { inTree[c] = 1; owner[c] = pieceAt[c]; }
+    connectComponent(ri);
   }
   return { links, unreachable, noPublicRoad, attach, connected, cost: { mulOf }, pieceAt };
 }

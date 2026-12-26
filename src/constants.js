@@ -46,3 +46,13 @@ export const STEEP_GRADE = 0.1;           // a road on ground steeper than this 
 export const STEEP_EXTRA_PER_FT = 45;     // cuts and fill on steep ground: half again on top of the base price per foot
 export const CREEK_MIN_CATCHMENT_CELLS = 400; // water from at least this many 10 m cells (about 10 acres) drains through a crossing
 export const CREEK_CROSSING_COST = 25000; // a culvert or small bridge, per creek crossed
+
+// Lake road: the roads behind the lots are joined into one road along the shore. Where lots cannot go (a ravine, a narrow inlet,
+// steep ground) the road crosses the gap in a gentle line instead of swinging far inland. All placeholders.
+export const RING_GAP_MAX_UNITS = 16;  // longest gap (in lot widths) the lake road will cross directly
+export const CHORD_MAX_M = 500;        // longest direct crossing
+export const BRIDGE_MAX_M = 80;        // most open water a direct crossing may bridge (a narrow inlet, not an arm of the lake)
+export const BRIDGE_EXTRA_PER_FT = 250; // on top of the base road price, per foot over water
+export const RAVINE_MAX_UNITS = 8;     // a gap up to this many lot widths can be sold whole as a ravine lot
+export const RAVINE_PRICE_FACTOR = 0.7; // ravine lots sell for this share of the ordinary price per acre
+export const RAVINE_MIN_SIZE = 1.3;    // and must be at least this many times an ordinary lot

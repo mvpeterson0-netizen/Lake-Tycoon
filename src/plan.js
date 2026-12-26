@@ -4,7 +4,7 @@
 import { data } from './data.js';
 import {
   STARTER_GRANT, FOUR_LANE_MOVE_PER_MILE, M_PER_MILE,
-  LOT_PRESETS, LOT_MIN_FT, LOT_MAX_FT, lotDepthFt, PREMIUM_PENINSULA, PREMIUM_VIEW, M_PER_FT, LEAVE_OUT_COST_RATIO, STEEP_GRADE, CREEK_MIN_CATCHMENT_CELLS, ROAD_WIDTH_M,
+  LOT_PRESETS, LOT_MIN_FT, LOT_MAX_FT, lotDepthFt, PREMIUM_PENINSULA, PREMIUM_VIEW, M_PER_FT, LEAVE_OUT_COST_RATIO, RAVINE_PRICE_FACTOR, STEEP_GRADE, CREEK_MIN_CATCHMENT_CELLS, ROAD_WIDTH_M,
 } from './constants.js';
 import { shoreLoops, layoutLots, floodedRoads } from './lots.js';
 import { routeNetwork, routeThrough, shortestPath, smoothPath, waterDistance } from './network.js';
@@ -154,6 +154,7 @@ export function layoutPlat(dem, lake, wallCells) {
   const r = layoutLots({
     n, cell: dem.cell, elev: dem.elev, water: lake.water, level: lake.level,
     blocked, loops: game.loops, frontageFt: game.frontageFt,
+    hard: (i) => (dem.noBuild && dem.noBuild[i] === 1) || (dem.roadMask && dem.roadMask[i] === 1), wall,
   });
   game.lots = r.lots; game.segs = r.segs; game.depthFt = r.depthFt;
   game.sel = null;
@@ -170,15 +171,17 @@ export function layoutPlat(dem, lake, wallCells) {
     shoreDist: waterDistance(lake.water, n), ringFrom: ringC - 2.5, ringTo: ringC + 2.5,
     n, cell: dem.cell, elev: dem.elev, acc: hydrology(dem).acc, level: lake.level,
     water: lake.water, wall, noBuild: dem.noBuild || new Uint8Array(n * n), lotMask, existing,
+    joins: r.joins,
     runs: runList.map((segs) => ({ pieces: segs.map((s) => ({ id: s.id, pts: s.pts })) })),
   });
   game.noPublicRoad = net.noPublicRoad;
   game.dem = dem;
-  game.net = { cost: net.cost, pieceAt: net.pieceAt, existing };
+  game.net = { cost: net.cost, pieceAt: net.pieceAt, existing, water: lake.water };
   game.links = net.links.map((l) => ({
     id: l.id, pts: l.pts, run: l.run, parent: l.parent,
     lengthFt: l.lengthM / M_PER_FT_, newLengthFt: l.newLengthM / M_PER_FT_, planned: true, built: false, active: true,
-    stub: l.newLengthM < 3 && l.lengthM < 18, // roads that merely touch: kept in the network, not drawn or pickable
+    stub: !l.ring && l.newLengthM < 3 && l.lengthM < 18, // roads that merely touch: kept in the network, not drawn or pickable
+    ring: !!l.ring, loop: !!l.loop, // a stretch of the lake road across a gap between lots
   }));
   game.runs = runList.map((segs, ri) => ({
     segs: segs.map((s) => s.id), attach: net.attach[ri] || 0, unreachable: net.unreachable.includes(ri),
@@ -193,7 +196,7 @@ export function layoutPlat(dem, lake, wallCells) {
   }
   for (const sg of game.segs) { // road pieces behind the lots: the same difficult-ground extras
     const t = terrainOf(sg.pts, () => true);
-    sg.steepFt = t.steepFt; sg.creeks = t.creeks; sg.extras = roadExtras(t); sg.extra = sg.extras.total;
+    sg.steepFt = t.steepFt; sg.creeks = t.creeks; sg.bridgeFt = t.bridgeFt; sg.extras = roadExtras(t); sg.extra = sg.extras.total;
   }
   game.unreachableLots = game.lots.filter((l) => game.runs[game.segs[l.seg].run].unreachable).length;
   computeActive();
@@ -207,7 +210,7 @@ function leaveOutCostly() {
   for (let guard = 0; guard < 50; guard++) {
     let worst = null;
     for (const l of game.links) {
-      if (l.stub || !l.planned || !l.active) continue;
+      if (l.stub || l.ring || !l.planned || !l.active) continue; // the lake road itself is never left out
       const cut = game.lots.filter((x) => x.active && accessSeg(x.seg, newAccess()).links.has(l.id));
       const value = cut.reduce((a, x) => a + x.price, 0);
       const gap = linkCost(l) - value * LEAVE_OUT_COST_RATIO;
@@ -352,7 +355,7 @@ function snapEnds(link) {
 /** Length, new-build length and difficult ground along a path (cell units). `fresh(mid)` says whether a stretch is built new. */
 function terrainOf(pts, fresh) {
   const { dem } = game, { n, cell } = dem;
-  let total = 0, freshLen = 0, steepM = 0, grade = 0, creeks = 0, wasCreek = false;
+  let total = 0, freshLen = 0, steepM = 0, grade = 0, creeks = 0, wasCreek = false, wetM = 0;
   const acc = hydrology(dem).acc;
   const cellAt = (x, y) => Math.min(n - 1, Math.max(0, Math.round(y))) * n + Math.min(n - 1, Math.max(0, Math.round(x)));
   let sinceSample = 0, sampleElev = dem.elev[cellAt(pts[0][0], pts[0][1])], windowFresh = 0;
@@ -363,6 +366,7 @@ function terrainOf(pts, fresh) {
     const mid = cellAt((ax + bx) / 2, (ay + by) / 2);
     const isFresh = fresh(mid);
     if (isFresh) freshLen += seg;
+    if (game.net.water && game.net.water[mid]) wetM += seg * cell; // a bridge
     const creek = acc[mid] >= CREEK_MIN_CATCHMENT_CELLS && isFresh;
     if (creek && !wasCreek) creeks++;
     wasCreek = creek;
@@ -376,19 +380,20 @@ function terrainOf(pts, fresh) {
       sampleElev = e; sinceSample = 0; windowFresh = 0;
     }
   }
-  return { lengthFt: (total * cell) / M_PER_FT_, newLengthFt: (freshLen * cell) / M_PER_FT_, steepFt: steepM / M_PER_FT_, creeks, grade };
+  return { lengthFt: (total * cell) / M_PER_FT_, newLengthFt: (freshLen * cell) / M_PER_FT_, steepFt: steepM / M_PER_FT_, bridgeFt: wetM / M_PER_FT_, creeks, grade };
 }
 /** Length, new-build length, difficult ground, extra cost and warnings for a link's current path. */
 function measure(link) {
   const t = terrainOf(link.pts, (c) => !game.net.existing[c] && game.net.pieceAt[c] < 0);
   link.lengthFt = t.lengthFt;
   link.newLengthFt = t.newLengthFt;
-  link.stub = link.newLengthFt < 10 && link.lengthFt < 60; // roads that merely touch; anything longer is drawn
-  link.steepFt = t.steepFt; link.creeks = t.creeks;
+  link.stub = !link.ring && link.newLengthFt < 10 && link.lengthFt < 60; // roads that merely touch; anything longer is drawn
+  link.steepFt = t.steepFt; link.creeks = t.creeks; link.bridgeFt = t.bridgeFt;
   link.extras = roadExtras(t);
   link.extra = link.extras.total;
   link.warn = [];
   if (t.grade >= STEEP_GRADE) link.warn.push(`Steep, about ${Math.round(t.grade * 100)}% grade`);
+  if (t.bridgeFt > 5) link.warn.push(`Bridge, about ${Math.round(t.bridgeFt)} ft`);
   if (t.creeks) link.warn.push(`Crosses ${t.creeks === 1 ? 'a creek' : `${t.creeks} creeks`}`);
 }
 const snapshot = (l) => ({ pts: l.pts.map((p) => [...p]), parent: l.parent ? { ...l.parent } : null, via: l.via.map((p) => [...p]), ctrlIdx: [...l.ctrlIdx] });
@@ -523,7 +528,7 @@ function lotsCutBy(sel) {
 }
 
 // ---------- drawing (on top of terrain; `s` = CSS px per cell) ----------
-const KIND_FILL = { peninsula: 'rgba(255,196,64,0.8)', view: 'rgba(196,140,255,0.8)' };
+const KIND_FILL = { peninsula: 'rgba(255,196,64,0.8)', view: 'rgba(196,140,255,0.8)', ravine: 'rgba(60,200,170,0.75)' };
 function pathOf(ctx, toScreen, pts) {
   ctx.beginPath();
   pts.forEach((p, i) => { const [x, y] = toScreen(p[0], p[1]); (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); });
@@ -706,7 +711,7 @@ export function sellStats() {
   ].join('');
 }
 
-const KIND_NAME = { peninsula: `Peninsula lot (+${Math.round((PREMIUM_PENINSULA - 1) * 100)}%)`, view: `Hilltop view (+${Math.round((PREMIUM_VIEW - 1) * 100)}%)` };
+const KIND_NAME = { peninsula: `Peninsula lot (+${Math.round((PREMIUM_PENINSULA - 1) * 100)}%)`, view: `Hilltop view (+${Math.round((PREMIUM_VIEW - 1) * 100)}%)`, ravine: `Ravine lot (${Math.round((1 - RAVINE_PRICE_FACTOR) * 100)}% cheaper per acre)` };
 /** One line on what difficult ground adds to a road's price (empty when nothing). */
 function extrasLine(it) {
   const x = it.extras;
@@ -714,6 +719,7 @@ function extrasLine(it) {
   const parts = [];
   if (x.steep) parts.push(`${money(x.steep)} for ${fmt(it.steepFt)} ft of steep ground`);
   if (x.creek) parts.push(`${money(x.creek)} for ${plural(it.creeks, 'creek crossing')}`);
+  if (x.bridge) parts.push(`${money(x.bridge)} for a ${fmt(it.bridgeFt)} ft bridge`);
   return `<div class="sub">Includes ${parts.join(' and ')}.</div>`;
 }
 const plural = (n, w) => `${fmt(n)} ${w}${n === 1 ? '' : 's'}`;
@@ -740,8 +746,11 @@ export function pickCard() {
   }
   if (sel.type === 'lot') {
     const l = game.lots[sel.id];
-    let h = `<div class="card"><b>${usd(l.price)}</b> &middot; ${fmt(l.acres, 2)} acres &middot; ${fmt(game.frontageFt)} ft on the water`;
-    if (l.kind) h += `<div class="tag">&#9733; ${KIND_NAME[l.kind]}</div>`;
+    let h = l.kind === 'ravine'
+      ? `<div class="card"><b>${usd(l.price)}</b> &middot; ${fmt(l.acres, 2)} acres of land`
+      : `<div class="card"><b>${usd(l.price)}</b> &middot; ${fmt(l.acres, 2)} acres &middot; ${fmt(game.frontageFt)} ft on the water`;
+    if (l.kind) h += `<div class="tag">${l.kind === 'ravine' ? '' : '&#9733; '}${KIND_NAME[l.kind]}</div>`;
+    if (l.kind === 'ravine') h += '<div class="sub">The whole ravine where the shore folds inland, sold as one big lot. It is steep and awkward, so it sells for less per acre than ordinary lots.</div>';
     if (game.phase === 'sell') {
       if (l.sold) h += '<div class="sub">Sold. A family is moving in soon (later milestone).</div>';
       else {
@@ -762,7 +771,7 @@ export function pickCard() {
   let h;
   if (isLink) {
     const opens = game.lots.filter((l) => l.active && accessSeg(l.seg, newAccess()).links.has(it.id));
-    h = `<div class="card"><b>Connecting road</b> &middot; ${fmt(it.newLengthFt)} ft new &middot; ${usd(linkCost(it))}`;
+    h = `<div class="card"><b>${it.loop ? 'Lake road, closing the loop' : it.ring ? 'Lake road across a gap' : 'Connecting road'}</b> &middot; ${fmt(it.newLengthFt)} ft new &middot; ${usd(linkCost(it))}`;
     if (it.planned) h += `<div class="sub">Opens ${plural(opens.length, 'lot')} (${money(opens.reduce((a, l) => a + l.price, 0))})${linkChanged(it) ? ' &middot; <b class="tagc">changed by you</b>' : ''}</div>`;
     if (it.warn.length) h += `<div class="sub bad">&#9888; ${it.warn.join(' &middot; ')}</div>`;
     h += extrasLine(it);

@@ -3,7 +3,7 @@
 // (1 cell = dem.cell metres, x right, y down) unless a name says otherwise.
 import {
   M_PER_FT, SQM_PER_ACRE, LOT_PRICE_PER_ACRE, PREMIUM_PENINSULA, PREMIUM_VIEW, ROAD_SEGMENT_M, ROAD_WIDTH_M,
-  lotDepthFt,
+  lotDepthFt, RING_GAP_MAX_UNITS, CHORD_MAX_M, BRIDGE_MAX_M, RAVINE_MAX_UNITS, RAVINE_PRICE_FACTOR, RAVINE_MIN_SIZE,
 } from './constants.js';
 
 /** Closed shoreline loops of a 0/1 water mask (marching squares on a lightly blurred mask). */
@@ -163,7 +163,7 @@ const polyArea = (q) => {
  * segments behind them. `blocked(x, y)` says whether a cell cannot hold a lot (water, dam, existing lake, road).
  * Returns { lots, segs }.
  */
-export function layoutLots({ n, cell, elev, water, level, blocked, loops, frontageFt }) {
+export function layoutLots({ n, cell, elev, water, level, blocked, loops, frontageFt, hard = () => false, wall = null }) {
   const F = (frontageFt * M_PER_FT) / cell;
   const depthFt = lotDepthFt(frontageFt);
   const D = (depthFt * M_PER_FT) / cell;
@@ -191,6 +191,7 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
   };
 
   const lots = [];
+  const joins = []; // gaps in the lake road that are bridged by a plain road (lot a, lot b, points from the end of a's road to the start of b's)
   const taken = new Map(); // spatial hash of accepted lot centres
   const hk = (x, y) => `${Math.floor(x / F)},${Math.floor(y / F)}`;
   const crowded = (cx, cy) => {
@@ -245,7 +246,7 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
       const ar = polyArea(poly);
       if (ar < 0.55 * F * D || ar > 2.2 * F * D) continue;
       // a wedge (the back edge much shorter than the frontage, as at the head of an inlet) has no room for a road of its own
-      if (Math.hypot(Q[k1][0] - Q[k][0], Q[k1][1] - Q[k][1]) < 0.4 * F) continue;
+      if (Math.hypot(Q[k1][0] - Q[k][0], Q[k1][1] - Q[k][1]) < 0.5 * F) continue;
       let bad = false;
       for (const v of [0.12, 0.5, 0.88]) {
         for (const u of [0.15, 0.5, 0.85]) {
@@ -293,6 +294,81 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
         sold: false, seg: -1,
       });
     }
+
+    // ---- gaps along this shoreline: the lake road crosses them in a gentle line instead of swinging inland
+    const accepted = new Map();
+    for (const l of lots) if (l.ring === ring) accepted.set(l.k, l);
+    const ks = [...accepted.keys()].sort((a, b) => a - b);
+    if (ks.length >= 2) {
+      const typical = F * D; // area of an ordinary lot, in cells
+      for (let i = 0; i < ks.length; i++) {
+        const a = ks[i], b = ks[(i + 1) % ks.length];
+        const g = (((b - a - 1) % m) + m) % m; // rejected lots between them
+        if (g === 0 || g > RING_GAP_MAX_UNITS) continue;
+        const g0 = (a + 1) % m;
+        const A = R[g0], B = R[b];
+        const Lc = Math.hypot(B[0] - A[0], B[1] - A[1]);
+        if (Lc * cell > CHORD_MAX_M) continue;
+        // a gentle curve, bowed a little inland
+        const nx = N[g0][0] + N[b][0], ny = N[g0][1] + N[b][1], nl = Math.hypot(nx, ny) || 1;
+        const bulge = Math.min(0.08 * Lc, 2.5);
+        const C = [(A[0] + B[0]) / 2 + (nx / nl) * bulge, (A[1] + B[1]) / 2 + (ny / nl) * bulge];
+        const steps = Math.max(2, Math.ceil(Lc / 1.2));
+        const chord = [];
+        for (let t = 0; t <= steps; t++) {
+          const u = t / steps, v = 1 - u;
+          chord.push([v * v * A[0] + 2 * v * u * C[0] + u * u * B[0], v * v * A[1] + 2 * v * u * C[1] + u * u * B[1]]);
+        }
+        // can the road go there? (no existing lake or road, no more than a narrow inlet of water, nothing in the way)
+        let ok = true, wet = 0;
+        for (let t = 0; t < chord.length && ok; t++) {
+          const ci = at(chord[t][0], chord[t][1]);
+          if (ci === null || hard(ci)) { ok = false; break; }
+          if (water[ci]) wet += Lc / steps;
+          if (t) {
+            const p0 = chord[t - 1], p1 = chord[t];
+            for (const o of nearby(placedEdges, [p0, p1])) if (segsCross(p0, p1, o.a, o.b)) { ok = false; break; }
+            if (!ok) break;
+            for (const o of nearby(placedLots, [p0, p1])) if (segHitsQuad(p0, p1, o.shrunk)) { ok = false; break; }
+          }
+        }
+        if (!ok || wet * cell > BRIDGE_MAX_M || wet > 0.6 * Lc) continue;
+        for (let t = 1; t < chord.length; t++) register(placedEdges, [chord[t - 1], chord[t]], { a: chord[t - 1], b: chord[t] });
+        // sell the whole fold of the shore as one ravine lot when it fits
+        let made = false;
+        if (g <= RAVINE_MAX_UNITS) {
+          const front = [];
+          for (let t = 0; t <= g; t++) front.push(P[(g0 + t) % m]);
+          const poly = [...front, ...chord.slice().reverse()];
+          let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+          for (const [x, y] of poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+          let land = 0, clash = false;
+          for (let y = Math.floor(y0); y <= Math.ceil(y1) && !clash; y++) {
+            for (let x = Math.floor(x0); x <= Math.ceil(x1); x++) {
+              if (!pointInQuad(x, y, poly)) continue;
+              const ci = at(x, y);
+              if (ci === null || hard(ci) || (wall && wall[ci])) { clash = true; break; }
+              if (!water[ci]) land++;
+              for (const o of nearby(placedLots, [[x, y]])) if (pointInQuad(x, y, o.shrunk)) { clash = true; break; }
+              if (clash) break;
+            }
+          }
+          const acres = (land * cell * cell) / SQM_PER_ACRE;
+          const ordinary = (typical * cell * cell) / SQM_PER_ACRE;
+          if (!clash && acres >= RAVINE_MIN_SIZE * ordinary) {
+            const cx = poly.reduce((s2, q) => s2 + q[0], 0) / poly.length, cy = poly.reduce((s2, q) => s2 + q[1], 0) / poly.length;
+            register(placedLots, poly, { shrunk: shrink(poly, 0.9) });
+            lots.push({
+              id: lots.length, ring, k: g0, k2: g0 + g - 1, m, poly, cx, cy, acres, kind: 'ravine', viewM: -99, rise: 0,
+              price: Math.max(500, Math.round((lotPrice(acres, null) * RAVINE_PRICE_FACTOR) / 500) * 500),
+              sold: false, seg: -1, chord,
+            });
+            made = true;
+          }
+        }
+        if (!made) joins.push({ a: accepted.get(a).id, b: accepted.get(b).id, pts: chord });
+      }
+    }
     lots.__rings ||= [];
     lots.__rings[ring] = { P, N, Q, m, roadOff };
   });
@@ -311,35 +387,48 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
   for (const [ring, list] of byRing) {
     const { Q, N, m } = lots.__rings[ring];
     list.sort((a, b) => a.k - b.k);
+    const last = (l) => l.k2 ?? l.k; // a ravine lot covers several lot widths
     // runs of consecutive k (also across the wrap-around)
     const runs = [];
     let run = [];
     for (const l of list) {
-      if (run.length && l.k !== run[run.length - 1].k + 1) { runs.push(run); run = []; }
+      if (run.length && l.k !== last(run[run.length - 1]) + 1) { runs.push(run); run = []; }
       run.push(l);
     }
     if (run.length) runs.push(run);
-    if (runs.length > 1 && runs[0][0].k === 0 && runs[runs.length - 1].at(-1).k === m - 1) {
+    if (runs.length > 1 && runs[0][0].k === 0 && last(runs[runs.length - 1].at(-1)) % m === m - 1) {
       runs[0] = runs.pop().concat(runs[0]);
     }
     for (const r of runs) {
       const run = runId++;
-      for (let s = 0; s < r.length; s += perSeg) {
-        const part = r.slice(s, s + perSeg);
+      let idx = 0;
+      const push = (part, pts) => {
+        let len = 0;
+        for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+        const seg = { id: segs.length, pts, lengthFt: (len * cell) / M_PER_FT, lots: part.map((l) => l.id), planned: true, built: false, run, idx: idx++ };
+        for (const l of part) l.seg = seg.id;
+        segs.push(seg);
+      };
+      let part = [];
+      const flush = () => {
+        if (!part.length) return;
         const pts = [];
         const ks = part.map((l) => l.k);
         ks.push((ks[ks.length - 1] + 1) % m);
         for (const k of ks) pts.push([Q[k][0] + N[k][0] * roadOff, Q[k][1] + N[k][1] * roadOff]);
-        let len = 0;
-        for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-        const seg = { id: segs.length, pts, lengthFt: (len * cell) / M_PER_FT, lots: part.map((l) => l.id), planned: true, built: false, run, idx: s / perSeg };
-        for (const l of part) l.seg = seg.id;
-        segs.push(seg);
+        push(part, pts);
+        part = [];
+      };
+      for (const l of r) {
+        if (l.kind === 'ravine') { flush(); push([l], l.chord); continue; } // the road across a ravine is its own piece
+        part.push(l);
+        if (part.length >= perSeg) flush();
       }
+      flush();
     }
   }
   delete lots.__rings;
-  return { lots, segs, depthFt };
+  return { lots, segs, depthFt, joins: joins.map((j) => ({ pieceA: lots[j.a].seg, pieceB: lots[j.b].seg, pts: j.pts })) };
 }
 
 export function lotPrice(acres, kind) {
