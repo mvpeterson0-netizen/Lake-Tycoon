@@ -8,12 +8,13 @@ import { loadData, data, loadLocalRoads } from './data.js';
 import { drawOverlays } from './overlay.js';
 import {
   missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
-  game, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat, readyCount,
+  game, computeActive, applyPrices, syncServices, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat, readyCount,
   budgetDam, budgetLots, lotStats, sellStats, pickCard, presetChips, frontageLabel, usd, money, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
   layTo, layAll, plantBuy, rateSet, offerAct, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
 } from './plan.js';
 import { advance } from './sim.js';
+import { apply as applySave } from './save.js';
 import { DAYS_PER_YEAR, REAL_SECONDS_PER_YEAR } from './constants.js';
 
 const $ = (id) => document.getElementById(id);
@@ -647,6 +648,7 @@ $('buy').addEventListener('click', () => {
   if (!buy(lake)) return;
   showPhase();
   refreshPanel();
+  document.dispatchEvent(new CustomEvent('lt:bought'));
 });
 function pickAction(ev) {
   const b = ev.target.closest('[data-act]');
@@ -781,4 +783,59 @@ export async function openSite(lat, lon) {
     return;
   }
   await newDam(dem.n / 2, dem.n / 2);
+}
+
+// ---------- saving: what save.js / saveui.js need from the site view ----------
+/** Where the dam is and how high, for a save. Null until a lake has been bought. */
+export function siteState() {
+  if (!dem || !dam || !lake || game.phase !== 'sell') return null;
+  return { lat: dem.lat, lon: dem.lon, size: dem.size, ft: curFt, dam: { a: dam.a, b: dam.b, n: dam.n, auto: dam.auto }, lake };
+}
+
+/** Reopen a saved game: rebuild terrain, lake and lots from the saved spot and dam, then lay the saved state on top.
+ *  Returns { ok: true } or { ok: false, why }. */
+export async function resumeSite(s) {
+  $('site-title').textContent = `${s.site.lat.toFixed(4)}, ${s.site.lon.toFixed(4)}`;
+  resetGame();
+  showPhase();
+  dem = dam = terr = lake = null;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  $('stats').innerHTML = '';
+  $('warn').textContent = '';
+  setBusy('Opening saved game…');
+  syncSize();
+  const fail = (why) => { setBusy(null); dem = dam = lake = null; resetGame(); return { ok: false, why }; };
+  try {
+    const { lat, lon, size } = s.site;
+    const [d] = await Promise.all([
+      buildDem(lat, lon, size, (f) => { $('loading').textContent = `Opening saved game… ${Math.round(f * 100)}%`; }),
+      loadData().then(() => loadLocalFor(lat, lon, size)).catch(() => null),
+    ]);
+    attachGeo(d);
+    applyLakeMask(d);
+    prepRoads(d);
+    dem = d;
+  } catch (e) {
+    return fail('Could not load elevation data. Check your connection and try again.');
+  }
+  drawBase();
+  curFt = s.site.ft;
+  maxFt = 60;
+  dam = { a: { ...s.site.dam.a }, b: { ...s.site.dam.b }, n: { ...s.site.dam.n }, auto: s.site.dam.auto };
+  wallMask = damCells(dem, dam);
+  fitView(dem.n / 2, dem.n / 2, 420);
+  render();
+  if (lake.status !== 'ok') return fail('This save was made by an older version: the lake no longer forms the same way, so it cannot be opened.');
+  game.phase = 'lots';
+  game.loops = null;
+  game.frontageFt = s.game.frontageFt;
+  layoutPlat(dem, lake, wallMask);
+  const why = applySave(game, s, lake, { computeActive, applyPrices, syncServices });
+  if (why) return fail(why);
+  showPhase();
+  fitLake();
+  refreshPanel();
+  setBusy(null);
+  return { ok: true };
 }

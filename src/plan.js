@@ -123,7 +123,7 @@ export function accessOf(sel) {
   else accessLink(sel.id, out);
   return out;
 }
-function computeActive() {
+export function computeActive() {
   for (const s of game.segs) {
     const a = accessSeg(s.id, newAccess());
     s.active = !a.bad && [...a.segs].every((i) => game.segs[i].planned) && [...a.links].every((i) => game.links[i].planned);

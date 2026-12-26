@@ -105,3 +105,15 @@ header #back { white-space:nowrap; }
 #site-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .req.road, .req.plant { background:#2fa3d633; border-color:#2fa3d688; }
 .card.offer { border:1px solid #7fe3a188; }
+
+/* saved games */
+.saves { padding:4px 14px; font-size:12px; display:flex; flex-direction:column; gap:3px; }
+.save-row { display:flex; align-items:center; gap:8px; background:#ffffff14; border-radius:6px; padding:3px 6px; }
+.save-slot { opacity:.6; }
+.save-main { flex:1; min-width:0; font-variant-numeric:tabular-nums; }
+.save-where { opacity:.55; }
+.save-row button, .save-btn { padding:3px 9px; font-size:12px; border-radius:6px; }
+.save-row button.ghost, .save-btn { background:#ffffff22; }
+.saves-note { color:var(--warn); }
+.save-btn { margin-left:auto; } .save-btn + .cash { margin-left:0; }
+@media (max-width: 500px) { .save-where { display:none; } #site-title { display:none; } }
