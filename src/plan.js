@@ -2,7 +2,7 @@
 // Terrain/lake/view state stays in site.js; this module holds the money, the plat (lots + roads),
 // what is drawn on top of the terrain, and the panel text.
 import { wetness, planDock, dockPoints, waterLoops } from './docks.js';
-import { data } from './data.js';
+import { data, riversFor } from './data.js';
 import { PRICE_FACTOR_MIN, PRICE_FACTOR_MAX, PRICE_FACTOR_STEP,
   STARTER_GRANT,
   LOT_PRESETS, LOT_MIN_FT, LOT_MAX_FT, lotDepthFt, PREMIUM_PENINSULA, PREMIUM_VIEW, M_PER_FT, LEAVE_OUT_COST_RATIO, RAVINE_PRICE_FACTOR, STEEP_GRADE, CREEK_MIN_CATCHMENT_CELLS, ROAD_WIDTH_M,
@@ -59,6 +59,7 @@ export function resetGame() {
 export function prepRoads(dem) {
   dem.roads = [];
   dem.roadMask = null;
+  dem.rivers = riversFor(dem);
   if (!data.ready) return;
   const mercPerCell = dem.cell / (EARTH_C * Math.cos((dem.lat * Math.PI) / 180));
   const x1 = dem.mercX0 + dem.n * mercPerCell, y1 = dem.mercY0 + dem.n * mercPerCell;
@@ -755,10 +756,12 @@ export function kpis(lake) {
     cell('Deepest', ok ? `${fmt(lake.maxDepthM / M_PER_FT)} ft` : '–') + cell('Dam', ok ? `${fmt(lake.damLengthM / M_PER_FT)} ft` : '–') + cell('Left', money(left), left < 0 ? 'bad' : 'good');
 }
 
+const spillRow = (lake) => (lake.spillCost > 0 ? row(`River spillway, drains ${fmt(lake.riverSqMi)} sq mi`, minus(lake.spillCost)) : '');
+
 export function budgetDam(lake) {
   const f = game.flood || { moveCost: 0, fourLaneMi: 0, otherMi: 0 };
   const left = game.grant - lake.cost - f.moveCost;
-  let h = row('Grant', money(game.grant)) + row('Dam and flooded land', minus(lake.cost));
+  let h = row('Grant', money(game.grant)) + row('Dam and flooded land', minus(lake.cost - (lake.spillCost || 0))) + spillRow(lake);
   if (f.fourLaneMi > 0.005) h += row(`Move ${fmt(f.fourLaneMi, 2)} mi of 4-lane road`, minus(f.moveCost));
   if (f.otherMi > 0.005) h += row('Small roads flooded', `${fmt(f.otherMi, 2)} mi`);
   h += row('Water held', `${fmt(lake.volumeAcreFt)} acre-ft`);
@@ -769,7 +772,7 @@ export function budgetDam(lake) {
 export function budgetLots(lake) {
   const t = platTotals();
   const p = purchaseTotal(lake);
-  let h = row('Grant', money(game.grant)) + row('Dam and flooded land', minus(p.dam));
+  let h = row('Grant', money(game.grant)) + row('Dam and flooded land', minus(p.dam - (lake.spillCost || 0))) + spillRow(lake);
   if (p.move > 0) h += row('Move 4-lane road', minus(p.move));
   h += row(`Shore land, ${fmt(t.acres, 1)} ac`, minus(t.landCost));
   h += row('Cash after buying', money(p.left), `total ${p.left < 0 ? 'bad' : 'good'}`);
