@@ -1,6 +1,6 @@
 // Money rules for lots and roads, kept free of any screen code so a simulation can run them later.
 // Every number comes from constants.js (placeholders).
-import { RING_LAND_COST_PER_ACRE, ROAD_COST_PER_FT, TERRAIN_COSTS_ON, STEEP_EXTRA_PER_FT, CREEK_CROSSING_COST, BRIDGE_EXTRA_PER_FT } from './constants.js';
+import { FOUR_LANE_MOVE_PER_MILE, M_PER_MILE, RING_LAND_COST_PER_ACRE, ROAD_COST_PER_FT, TERRAIN_COSTS_ON, STEEP_EXTRA_PER_FT, CREEK_CROSSING_COST, BRIDGE_EXTRA_PER_FT } from './constants.js';
 
 export const roadCost = (feet) => feet * ROAD_COST_PER_FT;
 
@@ -35,4 +35,12 @@ export function platTotals(lots, segs, links) {
 export function purchase({ grant, damCost, moveCost, landCost }) {
   const total = damCost + moveCost + landCost;
   return { dam: damCost, move: moveCost, land: landCost, total, left: grant - total };
+}
+
+/** Cost of moving the major (4-lane) roads a lake floods. `byClass` = metres flooded per road class (0..5);
+ *  classes 0 and 1 (motorway, trunk) are the 4-lane roads. Smaller flooded roads are lost at no cost for now. */
+export function fourLaneMove(byClass) {
+  const fourLaneMi = (byClass[0] + byClass[1]) / M_PER_MILE;
+  const otherMi = (byClass[2] + byClass[3] + byClass[4] + byClass[5]) / M_PER_MILE;
+  return { fourLaneMi, otherMi, moveCost: fourLaneMi * FOUR_LANE_MOVE_PER_MILE };
 }

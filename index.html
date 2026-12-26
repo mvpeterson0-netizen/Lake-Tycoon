@@ -12,8 +12,11 @@
     <header><h1>Lake Tycoon</h1><span class="sub">Scout a site in Iowa</span></header>
     <div id="map"></div>
     <div id="sheet">
-      <p id="sheet-msg">Tap anywhere in Iowa to scout a site. Look for valleys (low, narrow, green).</p>
-      <button id="scout-btn" disabled>Scout this spot</button>
+      <div id="grade" class="grade hidden" aria-live="polite"></div>
+      <div class="sheet-row">
+        <p id="sheet-msg">Tap anywhere in Iowa to scout a site. Look for valleys (low, narrow, green).</p>
+        <button id="scout-btn" disabled>Scout this spot</button>
+      </div>
     </div>
   </section>
 

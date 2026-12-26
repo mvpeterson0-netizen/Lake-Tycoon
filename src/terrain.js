@@ -59,8 +59,9 @@ export function lonLatToPixel(lon, lat, z) {
  * Returns { n, cell, elev (row 0 = north), lat, lon, size, lat0, lon0, mPerLat, mPerLon, min, max }.
  * Tiles are cached, so growing a survey only downloads the new ring.
  */
-export async function buildDem(lat, lon, sizeM = SITE_SIZE_M, onProgress) {
-  const n = Math.round(sizeM / CELL_M);
+export async function buildDem(lat, lon, sizeM = SITE_SIZE_M, onProgress, { zoom = SITE_ZOOM, cell = CELL_M, tight = false } = {}) {
+  const CELL_M_ = cell; // the quick site grade uses coarser tiles and cells (grade.js)
+  const n = Math.round(sizeM / CELL_M_);
   const mPerLat = 111320;
   const mPerLon = 111320 * Math.cos((lat * Math.PI) / 180);
   const half = sizeM / 2;
@@ -71,18 +72,19 @@ export async function buildDem(lat, lon, sizeM = SITE_SIZE_M, onProgress) {
   const fx = new Float64Array(n);
   const fy = new Float64Array(n);
   for (let k = 0; k < n; k++) {
-    fx[k] = lonLatToPixel(lon0 + ((k + 0.5) * CELL_M) / mPerLon, lat, SITE_ZOOM)[0] - 0.5;
-    fy[k] = lonLatToPixel(lon, lat0 - ((k + 0.5) * CELL_M) / mPerLat, SITE_ZOOM)[1] - 0.5;
+    fx[k] = lonLatToPixel(lon0 + ((k + 0.5) * CELL_M_) / mPerLon, lat, zoom)[0] - 0.5;
+    fy[k] = lonLatToPixel(lon, lat0 - ((k + 0.5) * CELL_M_) / mPerLat, zoom)[1] - 0.5;
   }
-  const tx0 = Math.floor(fx[0] / 256) - 1, tx1 = Math.floor(fx[n - 1] / 256) + 1;
-  const ty0 = Math.floor(fy[0] / 256) - 1, ty1 = Math.floor(fy[n - 1] / 256) + 1;
+  const pad = tight ? 0 : 1; // tight: fetch only the tiles the grid touches (the quick grade wants few downloads)
+  const tx0 = Math.floor(fx[0] / 256) - pad, tx1 = Math.floor((fx[n - 1] + (tight ? 1 : 0)) / 256) + pad;
+  const ty0 = Math.floor(fy[0] / 256) - pad, ty1 = Math.floor((fy[n - 1] + (tight ? 1 : 0)) / 256) + pad;
   const tiles = new Map();
   const total = (tx1 - tx0 + 1) * (ty1 - ty0 + 1);
   let done = 0;
   const jobs = [];
   for (let ty = ty0; ty <= ty1; ty++) {
     for (let tx = tx0; tx <= tx1; tx++) {
-      jobs.push(loadTileElevations(SITE_ZOOM, tx, ty).then((d) => {
+      jobs.push(loadTileElevations(zoom, tx, ty).then((d) => {
         tiles.set(`${tx},${ty}`, d);
         onProgress?.(++done / total);
       }));
@@ -108,5 +110,5 @@ export async function buildDem(lat, lon, sizeM = SITE_SIZE_M, onProgress) {
       if (v > max) max = v;
     }
   }
-  return { n, cell: CELL_M, elev, lat, lon, size: sizeM, lat0, lon0, mPerLat, mPerLon, min, max };
+  return { n, cell: CELL_M_, elev, lat, lon, size: sizeM, lat0, lon0, mPerLat, mPerLon, min, max };
 }

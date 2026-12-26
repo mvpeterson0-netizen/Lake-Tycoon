@@ -9,7 +9,7 @@ import {
 import { shoreLoops, layoutLots, floodedRoads } from './lots.js';
 import { routeNetwork, routeThrough, shortestPath, smoothPath, waterDistance } from './network.js';
 import { hydrology } from './flood.js';
-import { roadCost, roadExtras, platTotals as totals, purchase } from './economy.js';
+import { roadCost, roadExtras, platTotals as totals, purchase, fourLaneMove } from './economy.js';
 
 const EARTH_C = 40075016.686;
 export const fmt = (v, d = 0) => v.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -79,9 +79,7 @@ export function checkFlood(dem, lake) {
   const f = floodedRoads(dem.roads, lake.water, dem.n, dem.cell);
   // ASSUMPTION: classes motorway + trunk are the 4-lane roads Michael wants players to pay to move.
   // Primary and secondary roads (2-lane) that get flooded are simply lost for now, at no cost.
-  const fourLaneMi = (f.byClass[0] + f.byClass[1]) / M_PER_MILE;
-  const otherMi = (f.byClass[2] + f.byClass[3] + f.byClass[4] + f.byClass[5]) / M_PER_MILE;
-  game.flood = { runs: f.runs, fourLaneMi, otherMi, moveCost: fourLaneMi * FOUR_LANE_MOVE_PER_MILE };
+  game.flood = { runs: f.runs, ...fourLaneMove(f.byClass) };
   return game.flood;
 }
 

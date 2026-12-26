@@ -26,3 +26,13 @@ Open a site directly with `#site=lat,lon`, e.g. `/#site=40.84,-92.88`.
 - The elevation grid is about 10 m, so small features (levees, culverts) are not modelled. The Iowa outline is coarse.
 - The survey limit of 12 km square is a memory/speed choice, not a design rule.
 - Map data comes from Overture Maps (derived from OpenStreetMap); see `tools/README.md`.
+
+## Site grade (Iowa map)
+
+Tapping a spot shows a quick grade card (src/grade.js, gradecalc.js, gradecard.js). It uses the game's own dam, flood,
+cost and 4-lane-road rules on zoom-13 elevation tiles (4 tiles, about 400 KB; a lake that outgrows the 4 km square is
+looked at again in an 8 km one). Checked against the same rules on full-detail (zoom 14) terrain at 27 random Iowa
+spots plus 3 known ones: verdict agreed at 25 of 27, acres the grant buys were within 25% at 14 of 16 lake sites
+(median error +2%), lots about -7%. Against the real site screen at the grade's dam height: lots about -5% median,
+cost of the real purchase about 10% under the estimate. Misses happen where a coarse valley floor sits in a slightly
+different place. All grade numbers (minimum 10 acres, 10% reserve, lot share of shoreline) are placeholders in gradecalc.js.
