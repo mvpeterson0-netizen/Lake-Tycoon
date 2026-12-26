@@ -39,3 +39,10 @@ export const lotDepthFt = (frontageFt) => Math.max(120, Math.min(450, Math.round
 
 /** The suggested plan leaves out a connecting road that costs more than this many times what the lots it alone opens would sell for (placeholder; the player can add it back). */
 export const LEAVE_OUT_COST_RATIO = 2;
+
+// Extra road costs on difficult ground (placeholders, kept apart from ROAD_COST_PER_FT so they are easy to tune or switch off).
+export const TERRAIN_COSTS_ON = true;     // false = steep ground and creeks only warn, as in the first version
+export const STEEP_GRADE = 0.1;           // a road on ground steeper than this (10%, measured over 30 m) is "steep"
+export const STEEP_EXTRA_PER_FT = 45;     // cuts and fill on steep ground: half again on top of the base price per foot
+export const CREEK_MIN_CATCHMENT_CELLS = 400; // water from at least this many 10 m cells (about 10 acres) drains through a crossing
+export const CREEK_CROSSING_COST = 25000; // a culvert or small bridge, per creek crossed

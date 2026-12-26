@@ -4,12 +4,12 @@
 import { data } from './data.js';
 import {
   STARTER_GRANT, FOUR_LANE_MOVE_PER_MILE, M_PER_MILE,
-  LOT_PRESETS, LOT_MIN_FT, LOT_MAX_FT, lotDepthFt, PREMIUM_PENINSULA, PREMIUM_VIEW, M_PER_FT, LEAVE_OUT_COST_RATIO,
+  LOT_PRESETS, LOT_MIN_FT, LOT_MAX_FT, lotDepthFt, PREMIUM_PENINSULA, PREMIUM_VIEW, M_PER_FT, LEAVE_OUT_COST_RATIO, STEEP_GRADE, CREEK_MIN_CATCHMENT_CELLS,
 } from './constants.js';
 import { shoreLoops, layoutLots, floodedRoads } from './lots.js';
 import { routeNetwork, routeThrough, shortestPath, smoothPath } from './network.js';
 import { hydrology } from './flood.js';
-import { roadCost, platTotals as totals, purchase } from './economy.js';
+import { roadCost, roadExtras, platTotals as totals, purchase } from './economy.js';
 
 const EARTH_C = 40075016.686;
 export const fmt = (v, d = 0) => v.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -189,6 +189,10 @@ export function layoutPlat(dem, lake, wallCells) {
     measure(l);
     l.suggested = snapshot(l);
   }
+  for (const sg of game.segs) { // road pieces behind the lots: the same difficult-ground extras
+    const t = terrainOf(sg.pts, () => true);
+    sg.steepFt = t.steepFt; sg.creeks = t.creeks; sg.extras = roadExtras(t); sg.extra = sg.extras.total;
+  }
   game.unreachableLots = game.lots.filter((l) => game.runs[game.segs[l.seg].run].unreachable).length;
   computeActive();
   leaveOutCostly();
@@ -223,8 +227,8 @@ const activeSegs = () => game.segs.filter((s) => s.active);
 const activeLinks = () => game.links.filter((l) => l.active);
 export const activeLots = () => game.lots.filter((l) => l.active);
 
-export const segCost = (s) => roadCost(s.lengthFt);
-export const linkCost = (l) => roadCost(l.newLengthFt);
+export const segCost = (s) => roadCost(s.lengthFt) + (s.extra || 0);
+export const linkCost = (l) => roadCost(l.newLengthFt) + (l.extra || 0);
 export const platTotals = () => totals(activeLots(), activeSegs(), activeLinks());
 
 /** Cost of everything bought up front (land under the lake + dam + moving 4-lane roads + shore land). */
@@ -343,35 +347,47 @@ function snapEnds(link) {
     if (b.d < 4) link.pts[link.pts.length - 1] = [b.x, b.y];
   }
 }
-/** Length, new-build length and warnings for a link's current path. */
-function measure(link) {
+/** Length, new-build length and difficult ground along a path (cell units). `fresh(mid)` says whether a stretch is built new. */
+function terrainOf(pts, fresh) {
   const { dem } = game, { n, cell } = dem;
-  let total = 0, fresh = 0, steep = 0, creeks = 0, wasCreek = false;
+  let total = 0, freshLen = 0, steepM = 0, grade = 0, creeks = 0, wasCreek = false;
   const acc = hydrology(dem).acc;
   const cellAt = (x, y) => Math.min(n - 1, Math.max(0, Math.round(y))) * n + Math.min(n - 1, Math.max(0, Math.round(x)));
-  let sinceSample = 0, sampleElev = dem.elev[cellAt(link.pts[0][0], link.pts[0][1])];
-  for (let k = 1; k < link.pts.length; k++) {
-    const [ax, ay] = link.pts[k - 1], [bx, by] = link.pts[k];
+  let sinceSample = 0, sampleElev = dem.elev[cellAt(pts[0][0], pts[0][1])], windowFresh = 0;
+  for (let k = 1; k < pts.length; k++) {
+    const [ax, ay] = pts[k - 1], [bx, by] = pts[k];
     const seg = Math.hypot(bx - ax, by - ay);
     total += seg;
     const mid = cellAt((ax + bx) / 2, (ay + by) / 2);
-    if (!game.net.existing[mid] && game.net.pieceAt[mid] < 0) fresh += seg;
-    const creek = acc[mid] >= 100 && !game.net.existing[mid];
+    const isFresh = fresh(mid);
+    if (isFresh) freshLen += seg;
+    const creek = acc[mid] >= CREEK_MIN_CATCHMENT_CELLS && isFresh;
     if (creek && !wasCreek) creeks++;
     wasCreek = creek;
     sinceSample += seg * cell;
+    if (isFresh) windowFresh += seg * cell;
     if (sinceSample >= 30) {
       const e = dem.elev[cellAt(bx, by)];
-      steep = Math.max(steep, Math.abs(e - sampleElev) / sinceSample);
-      sampleElev = e; sinceSample = 0;
+      const g = Math.abs(e - sampleElev) / sinceSample;
+      grade = Math.max(grade, g);
+      if (g >= STEEP_GRADE) steepM += windowFresh;
+      sampleElev = e; sinceSample = 0; windowFresh = 0;
     }
   }
-  link.lengthFt = (total * cell) / M_PER_FT_;
-  link.newLengthFt = (fresh * cell) / M_PER_FT_;
+  return { lengthFt: (total * cell) / M_PER_FT_, newLengthFt: (freshLen * cell) / M_PER_FT_, steepFt: steepM / M_PER_FT_, creeks, grade };
+}
+/** Length, new-build length, difficult ground, extra cost and warnings for a link's current path. */
+function measure(link) {
+  const t = terrainOf(link.pts, (c) => !game.net.existing[c] && game.net.pieceAt[c] < 0);
+  link.lengthFt = t.lengthFt;
+  link.newLengthFt = t.newLengthFt;
   link.stub = link.newLengthFt < 10 && link.lengthFt < 262;
+  link.steepFt = t.steepFt; link.creeks = t.creeks;
+  link.extras = roadExtras(t);
+  link.extra = link.extras.total;
   link.warn = [];
-  if (steep >= 0.1) link.warn.push(`Steep, about ${Math.round(steep * 100)}% grade`);
-  if (creeks) link.warn.push(`Crosses ${creeks === 1 ? 'a creek' : `${creeks} creeks`}`);
+  if (t.grade >= STEEP_GRADE) link.warn.push(`Steep, about ${Math.round(t.grade * 100)}% grade`);
+  if (t.creeks) link.warn.push(`Crosses ${t.creeks === 1 ? 'a creek' : `${t.creeks} creeks`}`);
 }
 const snapshot = (l) => ({ pts: l.pts.map((p) => [...p]), parent: l.parent ? { ...l.parent } : null, via: l.via.map((p) => [...p]), ctrlIdx: [...l.ctrlIdx] });
 
@@ -383,7 +399,11 @@ function reroute(link) {
   const r = routeThrough(game.net.cost, n, [link.join || start, ...link.via, end], 45);
   if (!r.all) { rerouteWhy = r.why; return false; }
   const { all, idx } = r;
-  const pts = smoothPath(all, 3);
+  let pts = smoothPath(all, 3);
+  if (link.via.length) { // a bend the player placed gets a rounder curve, as long as it stays on buildable ground
+    const round = smoothPath(all, 9);
+    if (round.every(([x, y]) => isOpenCell(x, y))) pts = round;
+  }
   const s0 = link.join || start;
   pts[0] = [s0[0], s0[1]];
   pts[pts.length - 1] = [end[0], end[1]];
@@ -402,7 +422,10 @@ const isOpenCell = (x, y) => {
 export function linkHandles(link) {
   if (!link || game.phase !== 'lots' || !link.planned) return [];
   const out = [{ kind: 'join', pt: link.pts[0] }];
-  link.via.forEach((pt, i) => out.push({ kind: 'via', i, pt }));
+  link.via.forEach((pt, i) => { // drawn on the (rounded) road
+    const on = nearestOnLine(link.pts, pt[0], pt[1]);
+    out.push({ kind: 'via', i, pt: on.d < 6 ? [on.x, on.y] : pt });
+  });
   for (let i = 0; i + 1 < link.ctrlIdx.length; i++) {
     const m = link.pts[Math.floor((link.ctrlIdx[i] + link.ctrlIdx[i + 1]) / 2)];
     if (m && link.lengthFt > 120) out.push({ kind: 'ghost', i, pt: m });
@@ -656,7 +679,7 @@ export function budgetLots(lake) {
   if (p.move > 0) h += row('Moving 4-lane road', `&minus;${usd(p.move)}`);
   h += row(`Shore land for ${fmt(t.lots)} lots (${fmt(t.acres, 1)} ac)`, `&minus;${usd(t.landCost)}`);
   h += row('Cash after buying', usd(p.left), p.left < 0 ? 'bad' : 'good');
-  h += `<p class="hint">Roads are paid for as you build them, not today: ${fmt(t.lotRoadFt / 5280, 2)} mi behind the lots (${money(t.lotRoadCost)}) plus ${fmt(t.linkFt / 5280, 2)} mi of connecting road (${money(t.linkCost)}). A lot sells once a road links it to a public road.</p>`;
+  h += `<p class="hint">Roads are paid for as you build them, not today: ${fmt(t.lotRoadFt / 5280, 2)} mi behind the lots (${money(t.lotRoadCost)}) plus ${fmt(t.linkFt / 5280, 2)} mi of connecting road (${money(t.linkCost)}). A lot sells once a road links it to a public road.${t.lotRoadExtra + t.linkExtra > 0 ? ` Those totals include ${money(t.lotRoadExtra + t.linkExtra)} for steep ground and creek crossings.` : ''}</p>`;
   if (game.noPublicRoad) h += '<p class="hint bad">No public road is known within about 2 km (the map only holds larger roads). Assumption: the network joins the outside world at its largest road group, and that link costs nothing.</p>';
   if (game.unreachableLots) h += `<p class="hint bad">${fmt(game.unreachableLots)} lots have no sensible way to a road (the lake or steep ground is in the way) and were left out.</p>`;
   if (game.leftOut?.lots) h += `<p class="hint">${plural(game.leftOut.lots, 'lot')} (${money(game.leftOut.value)}) left out of the suggested plan: ${game.leftOut.links === 1 ? 'the road' : 'the roads'} to ${game.leftOut.lots === 1 ? 'it costs' : 'them cost'} more than ${LEAVE_OUT_COST_RATIO} times what ${game.leftOut.lots === 1 ? "it" : "they"} would sell for. Tap its dashed road to add it back.</p>`;
@@ -682,6 +705,15 @@ export function sellStats() {
 }
 
 const KIND_NAME = { peninsula: `Peninsula lot (+${Math.round((PREMIUM_PENINSULA - 1) * 100)}%)`, view: `Hilltop view (+${Math.round((PREMIUM_VIEW - 1) * 100)}%)` };
+/** One line on what difficult ground adds to a road's price (empty when nothing). */
+function extrasLine(it) {
+  const x = it.extras;
+  if (!x || !x.total) return '';
+  const parts = [];
+  if (x.steep) parts.push(`${money(x.steep)} for ${fmt(it.steepFt)} ft of steep ground`);
+  if (x.creek) parts.push(`${money(x.creek)} for ${plural(it.creeks, 'creek crossing')}`);
+  return `<div class="sub">Includes ${parts.join(' and ')}.</div>`;
+}
 const plural = (n, w) => `${fmt(n)} ${w}${n === 1 ? '' : 's'}`;
 
 function buildLine(sel) {
@@ -731,10 +763,12 @@ export function pickCard() {
     h = `<div class="card"><b>Connecting road</b> &middot; ${fmt(it.newLengthFt)} ft new &middot; ${usd(linkCost(it))}`;
     if (it.planned) h += `<div class="sub">Opens ${plural(opens.length, 'lot')} (${money(opens.reduce((a, l) => a + l.price, 0))})${linkChanged(it) ? ' &middot; <b class="tagc">changed by you</b>' : ''}</div>`;
     if (it.warn.length) h += `<div class="sub bad">&#9888; ${it.warn.join(' &middot; ')}</div>`;
+    h += extrasLine(it);
   } else {
     const val = it.lots.reduce((a, id) => a + game.lots[id].price, 0);
     h = `<div class="card"><b>Road behind lots</b> &middot; ${fmt(it.lengthFt)} ft &middot; ${usd(segCost(it))}`;
     h += `<div class="sub">Serves ${plural(it.lots.length, 'lot')} (${money(val)})</div>`;
+    h += extrasLine(it);
   }
   if (game.phase === 'lots') {
     const cut = lotsCutBy(sel);

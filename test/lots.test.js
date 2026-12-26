@@ -200,3 +200,34 @@ test('maxTurn tells a loop from a gentle curve', () => {
   for (let i = 0; i <= 150; i++) { const t = i / 12; loop.push([10 + i * 0.5 + 8 * Math.cos(t), 50 + 8 * Math.sin(t)]); }
   assert.ok(maxTurn(loop) > 200);
 });
+
+import { roadExtras } from '../src/economy.js';
+test('difficult ground adds a separate, switchable cost on top of the base road price', () => {
+  const x = roadExtras({ steepFt: 1000, creeks: 2 });
+  assert.equal(x.steep, 1000 * 45);
+  assert.equal(x.creek, 2 * 25000);
+  assert.equal(x.total, x.steep + x.creek);
+  assert.equal(roadExtras({}).total, 0);
+  const t = platTotals([], [{ lengthFt: 100, extra: 500 }], [{ newLengthFt: 200, extra: 1000 }]);
+  assert.equal(t.roadCost, 300 * 90 + 1500);
+  assert.equal(t.linkExtra, 1000);
+});
+test('after the first entrance, lot groups join each other along the shore instead of each reaching the public road', async () => {
+  const { routeNetwork } = await import('../src/network.js');
+  const n = 200, N = n * n;
+  const z = () => new Uint8Array(N);
+  const existing = z();
+  for (let x = 0; x < n; x++) existing[20 * n + x] = 1; // a public road along y = 20
+  const piece = (id, x0, x1) => ({ id, pts: [[x0, 60], [x1, 60]] });
+  const o = {
+    n, cell: 10, elev: new Float32Array(N).fill(100), acc: new Float32Array(N), level: 90, water: z(), wall: z(), noBuild: z(),
+    lotMask: z(), existing,
+    runs: [{ pieces: [piece(0, 20, 40)] }, { pieces: [piece(1, 80, 100)] }, { pieces: [piece(2, 140, 160)] }],
+  };
+  const joinsRoad = (r) => r.links.filter((l) => !l.parent).length;
+  const free = routeNetwork({ ...o, entrancePenalty: 0 });
+  const shore = routeNetwork(o);
+  assert.equal(shore.unreachable.length, 0);
+  assert.ok(joinsRoad(shore) <= 1, 'one entrance, got ' + joinsRoad(shore));
+  assert.ok(joinsRoad(free) >= 2, 'without the penalty each group goes to the road');
+});

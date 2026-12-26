@@ -6,6 +6,7 @@
 // (depressions), and staying out of the lots. It never crosses open water or an existing lake.
 // It can run over the dam crest, and it reuses existing public roads at a fraction of the cost.
 
+export const ENTRANCE_PENALTY_CELLS = 60; // after the first entrance, joining a public road again must save more than ~600 m of plain ground
 export const ROUTE_MARGIN_M = 2000; // how far beyond the lots we look for an existing public road
 
 class Heap {
@@ -272,11 +273,16 @@ export function routeNetwork(o) {
   for (let left = todo(); left.length; left = todo()) {
     round++;
     const heap = new Heap(4096);
+    // Lot groups join each other along the shore first. Once there is an entrance, a further junction
+    // with a public road has to save more than the penalty to be worth it.
+    const entrances = links.filter((l) => !l.parent).length;
+    const fee = entrances > 0 ? (o.entrancePenalty ?? ENTRANCE_PENALTY_CELLS) : 0;
     for (let y = wy0; y <= wy1; y++) for (let x = wx0; x <= wx1; x++) {
       const i = y * n + x;
       if (!inTree[i]) continue;
-      stamp[i] = round; dist[i] = 0; prev[i] = -1;
-      heap.push(0, i);
+      const start = existing[i] && owner[i] === -1 ? fee : 0;
+      stamp[i] = round; dist[i] = start; prev[i] = -1;
+      heap.push(start, i);
     }
     let hit = -1;
     while (heap.n) {
@@ -294,7 +300,7 @@ export function routeNetwork(o) {
         const mj = mulOf(j);
         if (!Number.isFinite(mj)) continue;
         if (dx && dy && (!Number.isFinite(mulOf(y * n + xx)) || !Number.isFinite(mulOf(yy * n + x)))) continue; // no corner cutting past water
-        const nd = d + w * 0.5 * (mi + mj);
+        const nd = d + w * 0.5 * (mi + mj) + (fee && existing[j] && !existing[i] ? fee : 0); // a new junction onto a public road
         if (stamp[j] !== round || nd < dist[j]) { stamp[j] = round; dist[j] = nd; prev[j] = i; heap.push(nd, j); }
       }
     }
