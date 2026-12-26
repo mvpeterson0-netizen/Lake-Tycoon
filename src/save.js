@@ -46,6 +46,8 @@ export function pack(game, site, lake, now = Date.now()) {
       frontageFt: game.frontageFt, priceFactor: game.priceFactor, depthFt: game.depthFt, noPublicRoad: game.noPublicRoad,
       unreachableLots: game.unreachableLots, leftOut: clone(game.leftOut),
       lots: clone(game.lots), segs: clone(game.segs), links: clone(game.links), runs: clone(game.runs),
+      oldDams: clone(game.oldDams || []),
+      filling: game.filling ? { ...clone({ ...game.filling, start: null, final: null }), start: rle(game.filling.start), final: rle(game.filling.final) } : null,
     },
     sim: {
       cash: sim.cash, day: sim.day, rates: clone(sim.rates), plants: clone(sim.plants), lineFt: clone(sim.lineFt),
@@ -72,6 +74,7 @@ export function apply(game, s, { applyPrices, syncServices, damCost = 0, acres =
   Object.assign(game, {
     frontageFt: p.frontageFt, priceFactor: p.priceFactor, depthFt: p.depthFt, noPublicRoad: p.noPublicRoad,
     unreachableLots: p.unreachableLots, leftOut: p.leftOut, lots: p.lots, segs: p.segs, links: p.links, runs: p.runs,
+    growing: null, oldDams: p.oldDams || [], filling: p.filling ? { ...p.filling, start: unrle(p.filling.start, s.lake.n), final: unrle(p.filling.final, s.lake.n) } : null, // none in saves from before lakes could grow
     phase: 'sell', sel: null, speed: 0, // always resumes paused
   });
   const sim = createSim({ cash: s.sim.cash, lots: game.lots, seed: 1 });

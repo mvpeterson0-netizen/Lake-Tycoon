@@ -264,20 +264,31 @@ export function startExpansion(sim, { damCost, landCost = 0, acres = 0 }) {
   sim.town.expansions.push({ n: sim.town.expansions.length + 1, damCost, landCost, acres, fillLeft: LAKE_FILL_MONTHS, full: false });
   return true;
 }
-/** Put the new shore's lots on the market once the bigger lake is full. Ids follow on from the lots already there. */
+/** The new shore's lots. They come on the market once the bigger lake is full, until then they are `pending`.
+ *  Ids follow on from the lots already there. */
 export function addLots(sim, lots) {
   const e = sim.town?.expansions.at(-1);
-  if (!e?.full) return false;
+  if (!e) return false;
   for (const l of lots) {
-    Object.assign(l, { id: sim.lots.length, batch: e.n, active: l.active ?? true, suggested: l.suggested ?? l.price, price: l.price ?? l.suggested, sold: false, home: null, listedMonths: 0, roadOk: !!l.roadOk, water: !!l.water, power: !!l.power });
+    Object.assign(l, { id: sim.lots.length, batch: e.n, active: e.full && (l.active ?? true), suggested: l.suggested ?? l.price, price: l.price ?? l.suggested, sold: false, home: null, listedMonths: 0, roadOk: !!l.roadOk, water: !!l.water, power: !!l.power });
+    if (!e.full) l.pending = true;
     sim.lots.push(l);
   }
   return true;
+}
+/** Lots the bigger lake takes: the household moves away and nothing can be built there again. The money is part of the expansion's bill. */
+export function takeLots(sim, ids) {
+  const out = new Set(ids), t = sim.town;
+  for (const id of ids) Object.assign(sim.lots[id], { gone: true, active: false, sold: false, home: null });
+  sim.offers = sim.offers.filter((o) => !o.lots.some((id) => out.has(id)));
+  t.incidents = t.incidents.filter((i) => !out.has(i.lot)).map((i) => ({ ...i, lots: i.lots.filter((id) => !out.has(id)) }));
+  t.choices = t.choices.filter((c) => !c.lots.some((id) => out.has(id)));
 }
 function stepExpansion(sim) {
   const e = expanding(sim);
   if (!e || drained(sim) || --e.fillLeft > 0) return;
   e.full = true;
+  for (const l of sim.lots) if (l.pending) { delete l.pending; l.active = true; }
   if (e.acres) sim.town.acres = e.acres;
   sim.town.dam = { ...newDam(e.damCost), upkeep: sim.town.dam.upkeep, failures: sim.town.dam.failures };
   tell(sim, 'lakeFull', { n: e.n });

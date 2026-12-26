@@ -243,6 +243,8 @@ export function smoothPath(pts, passes = 3) {
  *  n, cell, elev (Float32Array), acc (flow accumulation, per cell), level (lake surface elevation)
  *  water, wall, noBuild, lotMask, existing: Uint8Array(n*n) (existing = cells of existing public roads, not under water)
  *  runs: [{ pieces: [{ id, pts: [[x,y],...] }] }]  road pieces grouped into runs (a run = pieces joined end to end)
+ *  own, linkBase (when a lake grows): the town's own road cells hold their owner's code (piece id, or -2 - link id; -1 elsewhere), are also
+ *    marked in `existing`, and can be joined anywhere without an entrance penalty; new links are numbered from linkBase
  * @returns { links, unreachable: run indexes, noPublicRoad, attach: per-run piece index where its link joins }
  */
 export function routeNetwork(o) {
@@ -283,7 +285,7 @@ export function routeNetwork(o) {
   let havePublic = false;
   for (let y = wy0; y <= wy1; y++) for (let x = wx0; x <= wx1; x++) {
     const i = y * n + x;
-    if (existing[i] && !water[i]) { inTree[i] = 1; havePublic = true; }
+    if (existing[i] && !water[i]) { inTree[i] = 1; havePublic = true; if (o.own) owner[i] = o.own[i]; }
   }
   const connected = new Array(runs.length).fill(false);
   const attach = new Array(runs.length).fill(0);
@@ -292,7 +294,7 @@ export function routeNetwork(o) {
     const pid = pieceAt[y * n + x];
     if (pid >= 0) cellsOfRun[runOfPiece.get(pid)].push(y * n + x);
   }
-  const links = [];
+  const links = [], linkBase = o.linkBase || 0;
   // ---- lake-road joins: ready-made roads between neighbouring runs on the same shore. A run joined to others is
   // connected together with them, and each join becomes a link hanging off the side that is already connected.
   const joinsOf = runs.map(() => []);
@@ -344,7 +346,7 @@ export function routeNetwork(o) {
         const [lengthM, newLengthM] = lineLength(pts);
         const redundant = connected[other];
         const link = {
-          id: links.length, pts, run: redundant ? -1 : other, parent: { type: 'seg', id: fromA ? j.pieceA : j.pieceB },
+          id: linkBase + links.length, pts, run: redundant ? -1 : other, parent: { type: 'seg', id: fromA ? j.pieceA : j.pieceB },
           attachPiece: fromA ? j.pieceB : j.pieceA, lengthM, newLengthM, ring: true, loop: redundant,
         };
         links.push(link);
@@ -382,7 +384,7 @@ export function routeNetwork(o) {
     const heap = new Heap(4096);
     // Lot groups join each other along the shore first. Once there is an entrance, a further junction
     // with a public road has to save more than the penalty to be worth it.
-    const entrances = links.filter((l) => !l.parent).length;
+    const entrances = links.filter((l) => !l.parent).length + (o.own ? 1 : 0); // a town that is there already has its way in
     const fee = entrances > 0 ? (o.entrancePenalty ?? ENTRANCE_PENALTY_CELLS) : 0;
     for (let y = wy0; y <= wy1; y++) for (let x = wx0; x <= wx1; x++) {
       const i = y * n + x;
@@ -435,7 +437,7 @@ export function routeNetwork(o) {
       if (!existing[c] && pieceAt[c] < 0) fresh += seg;
     }
     const link = {
-      id: links.length, pts, run: ri, parent, attachPiece: pieceAt[hit],
+      id: linkBase + links.length, pts, run: ri, parent, attachPiece: pieceAt[hit],
       lengthM: total * cell, newLengthM: fresh * cell,
     };
     links.push(link);

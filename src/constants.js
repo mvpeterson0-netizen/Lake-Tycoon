@@ -192,4 +192,13 @@ export const DAM_GRADES = [                // best first; fail = chance of failu
 ];
 export const DAM_ORDER_SHARE = 0.05;       // repair order, share of the dam's cost
 export const DAM_FAILURE_SHARE = 0.25, DAM_DRAINED_MONTHS = 6;
+// ---- A bigger lake: a new dam downstream at the same water level (grow.js). ALL PLACEHOLDERS, none researched. ----
+export const GROW_MIN_SHARE = 0.05;        // a new dam must make the lake at least this much bigger
+export const GROW_SUGGEST_SHARE = 0.25;    // the spot suggested first makes it at least this much bigger, if the cash allows
+export const LOT_FLOODED_SHARE = 0.2;      // a lot is lost when more than this share of its dry ground (or its middle) goes under
+export const BUY_OUT_FACTOR = 1.25;        // paid for a sold lot or a home the lake takes: this many times what it is worth
+export const OLD_DAM_BRIDGE_COST = 40000;  // the old dam carries a road: a gap for boats with a bridge over it
+export const OLD_DAM_REMOVE_SHARE = 0.08;  // it does not: taking it down, as a share of what it cost
+export const GROW_TODO_SOLD = 0.7;         // the to-do list suggests a bigger lake once this share of the lakefront lots is sold
+export const GROW_TODO_CASH = 300000;       // and there is this much cash
 export const LAKE_FILL_MONTHS = 6;         // first guess: months for a bigger lake to fill behind a new dam

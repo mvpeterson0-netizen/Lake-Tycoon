@@ -3,8 +3,9 @@
 import { FOUR_LANE_MOVE_PER_MILE, M_PER_MILE, RING_LAND_COST_PER_ACRE, B_LAND_COST_PER_ACRE, ROAD_COST_PER_FT, TERRAIN_COSTS_ON, STEEP_EXTRA_PER_FT, CREEK_CROSSING_COST, BRIDGE_EXTRA_PER_FT, PRICE_ROUND, WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, HOMES_PER_PLANT,
   RIVER_SPILLWAY_ON, RIVER_FROM_SQMI, RIVER_SPILLWAY_COST, LOAN_MIN, FIRST_ROAD_SPARE } from './constants.js';
 
-/** What a lot is called: A lots are on the water, B lots are across the lake road. Saves from before B lots only hold A lots. */
-export const lotName = (l) => (l.row === 'B' ? `B${l.no}` : `A${l.id + 1}`);
+/** What a lot is called: A lots are on the water, B lots are across the lake road. Saves from before B lots only hold A lots.
+ *  A lots added with a bigger lake carry their own number, so the names run on without gaps. */
+export const lotName = (l) => (l.row === 'B' ? `B${l.no}` : `A${l.no ?? l.id + 1}`);
 export const landCost = (l) => l.acres * (l.row === 'B' ? B_LAND_COST_PER_ACRE : RING_LAND_COST_PER_ACRE);
 
 export const roadCost = (feet) => feet * ROAD_COST_PER_FT;

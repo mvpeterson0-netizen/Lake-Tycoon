@@ -31,7 +31,7 @@
         <section class="pane" data-phase="dam" data-tab="Dam">
           <div class="slide"><label for="height">Dam height</label><b id="height-val"></b><span id="height-max"></span></div>
           <input id="height" type="range" min="0" max="1000" step="1" value="0" />
-          <p class="note">Tap to move the dam. Drag its ends to reshape it.</p>
+          <p class="note" id="dam-note"></p>
         </section>
         <section class="pane" data-phase="lots" data-tab="Lot size">
           <div id="chips" class="chips"></div>
@@ -80,6 +80,7 @@
           <span class="speeds"><button data-speed="0" aria-label="Pause">&#10074;&#10074;</button><button data-speed="1" aria-label="Normal speed">&#9654;&#xFE0E;</button><button data-speed="2" aria-label="Double speed">2x</button><button data-speed="4" aria-label="Quad speed">4x</button></span>
         </div>
         <div id="tagkey" class="key hidden"><i class="k-ask"></i>Asking <i class="k-sold"></i>Sold <i class="k-value"></i>Value</div>
+        <button id="to-town" class="ghost hidden">&lsaquo; Town</button>
         <button id="to-dam" class="ghost hidden">&lsaquo; Dam</button>
         <button id="to-lots" disabled>Plan the lots &rsaquo;</button>
         <button id="buy" class="hidden">Buy land, build the dam</button>

@@ -8,13 +8,15 @@ import { loadData, data, loadLocalRoads } from './data.js';
 import { drawOverlays } from './overlay.js';
 import { createGround } from './ground.js';
 import { sitePhoto, PHOTO_CREDIT } from './photo.js';
-import { drawDam } from './art.js';
+import { drawDam, drawOldDam } from './art.js';
+import { growDam, growLake, growHeight, suggestDam, fillingWater, growBill, oldDamCost, padMask } from './grow.js';
 import { shoreLoops } from './lots.js';
 import {
   addB, dropB, setAllB, layB, bLotsHtml, dockOf, missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
   game, money, startEstimate, borrowAndBuild, applyPrices, syncServices, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat,
   budgetDam, budgetLots, kpis, lotsTable, pickCard, presetChips, frontageLabel, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
+  startGrowth, cancelGrowth, shiftGrowth, fitTown, budgetGrow, buyGrowth, finishGrowth, fillShare,
   layTo, layAll, plantBuy, rateSet, offerAct, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
 } from './plan.js';
 import { advance } from './sim.js';
@@ -230,9 +232,12 @@ function draw() {
     mx0: dem.mercX0 + cx0 * mercPerCell,
     my0: dem.mercY0 + cy0 * mercPerCell,
     s: view.s / mercPerCell, w, h, px,
-  }, { site: true, photo: !!ground?.photo, dry: game.flood?.runs.length ? dryPath : null });
+  }, { site: true, photo: !!ground?.photo, dry: lake && (game.flood?.runs.length || game.growing) ? dryPath : null });
   ctx.setTransform(px, 0, 0, px, 0, 0);
 
+  for (const d of game.oldDams) drawOldDam(ctx, toScreen, d, view.s);
+  if (game.growing) drawOldDam(ctx, toScreen, game.growing.oldDam, view.s);
+  if (game.filling) drawDam(ctx, toScreen, game.filling.dam, view.s, false);
   if (dam) drawDam(ctx, toScreen, dam, view.s, false);
   // pipes and wires show on request, and on phones while the utilities tab is open
   drawPlat(ctx, toScreen, view.s, px, showLines || (tabOf.sell === 'Utilities' && $('tabs').offsetHeight > 0));
@@ -255,6 +260,7 @@ function draw() {
 
 // ---------- simulation + stats ----------
 function render() {
+  if (game.growing) { renderGrow(); return; }
   updateMaxFt();
   const heightFt = curFt;
   $('height-val').textContent = `${heightFt} ft`;
@@ -276,6 +282,78 @@ function render() {
   updateHud();
   window.__lake = lake; // handy for tests/debugging
   draw();
+}
+
+// ---------- a bigger lake: a new dam downstream that holds today's water level ----------
+let home = null; // the lake as it is while a bigger one is planned: { dam, lake, ft }
+const GROW_WARN = {
+  apart: 'A dam here does not hold back today\'s lake. Tap closer below today\'s dam.', small: 'Hardly any bigger. Move it further down the valley.',
+  high: `Taller than ${MAX_DAM_HEIGHT_FT} ft. Move it up the valley.`, dry: 'No valley here. Tap the stream below today\'s dam.', leak: 'Water escapes around the dam (orange). Lengthen or move it.',
+};
+/** `settled` is false while a finger is still dragging: then only the lake and the dam are worked out, not what it does to the town. */
+function renderGrow(settled = true) {
+  const g = game.growing;
+  lake = growLake(dem, dam, g.level, g.oldWater);
+  checkFlood(dem, lake);
+  paintTerrain();
+  curFt = growHeight(dem, dam, g.level) / M_PER_FT;
+  $('height-val').textContent = `${Math.round(curFt)} ft`;
+  g.bill = null;
+  if (lake.status === 'ok') {
+    if (settled) fitTown(dem, lake, wallMask);
+    else g.bill = growBill({ lake, oldDam: oldDamCost(g.oldDam.road, game.sim.town.dam.cost), moveCost: game.flood.moveCost });
+  }
+  $('warn').textContent = lake.status === 'edge' ? (dem.size >= SITE_MAX_M ? 'The lake runs past the largest survey. Move the dam up the valley.' : 'Surveying more land…') : GROW_WARN[lake.status] || '';
+  const b = lake.status === 'ok' && settled ? budgetGrow(lake) : { html: '', ok: false };
+  if (settled || lake.status !== 'ok') $('budget').innerHTML = b.html;
+  $('to-lots').disabled = !b.ok;
+  updateHud();
+  window.__lake = lake;
+  draw();
+}
+async function planGrowth() {
+  document.dispatchEvent(new CustomEvent('lt:save'));
+  if (!startGrowth(lake, dam)) return;
+  home = { dam, lake, ft: curFt };
+  showPhase();
+  setBusy('Looking down the valley…');
+  await paint();
+  const g = game.growing, extra = (l) => checkFlood(dem, l).moveCost;
+  let d = suggestDam(dem, home.dam, g.level, g.oldWater, game.cash * 0.6, extra);
+  if (!d && dem.size < SITE_MAX_M) { setBusy(null); await grow(); d = suggestDam(dem, home.dam, g.level, g.oldWater, game.cash * 0.6, extra); }
+  setBusy(null);
+  if (!game.growing) return;
+  if (d) { dam = d; wallMask = damCells(dem, dam); render(); fitLake(); draw(); if (lake.status === 'edge') growSoon(); }
+  else { render(); $('warn').textContent = 'No good spot found close by. Tap further down the valley.'; }
+}
+function endPlan() { // today's lake is back on the map
+  ({ dam, lake } = home);
+  curFt = home.ft;
+  home = null;
+  wallMask = damCells(dem, dam);
+  frontage.value = game.frontageFt;
+  $('warn').textContent = '';
+  showPhase();
+  paintTerrain();
+  checkFlood(dem, lake);
+  refreshPanel();
+}
+/** The water rises month by month behind the new dam. When it is full, that dam becomes the lake's own. */
+function showFill() {
+  const f = game.filling;
+  if (!f) return;
+  const share = fillShare(), full = share >= 1;
+  lake = { ...lake, water: full ? f.final : fillingWater(dem, f.dam, f.level, f.start, f.final, share), level: f.level, spill: null, status: 'ok' };
+  game.net = { water: lake.water };
+  if (full) {
+    finishGrowth(dam);
+    dam = f.dam;
+    curFt = growHeight(dem, dam, f.level) / M_PER_FT;
+    lake.acres = f.acres;
+  }
+  wallMask = damCells(dem, dam);
+  checkFlood(dem, lake);
+  paintTerrain();
 }
 
 function renderNoDam(msg) {
@@ -311,6 +389,15 @@ function fitDam(cx, cy) {
 async function newDam(cx, cy) {
   setBusy('Analysing terrain…');
   await paint();
+  if (game.growing) {
+    const d = growDam(dem, game.growing.level, cx, cy);
+    setBusy(null);
+    if (!d) { notice('The ground there is above the water already.'); return; }
+    dam = d;
+    wallMask = damCells(dem, dam);
+    render();
+    return;
+  }
   dam = fitDam(cx, cy); // the first call also builds the drainage model
   setBusy(null);
   render();
@@ -381,7 +468,14 @@ async function grow() {
     prepRoads(bigger);
     await waitForPhoto(bigger);
     const off = (bigger.n - dem.n) / 2;
-    if (dam) dam = { a: { x: dam.a.x + off, y: dam.a.y + off }, b: { x: dam.b.x + off, y: dam.b.y + off }, n: dam.n, auto: dam.auto };
+    const slide = (d) => ({ a: { x: d.a.x + off, y: d.a.y + off }, b: { x: d.b.x + off, y: d.b.y + off }, n: d.n, auto: d.auto });
+    if (game.growing) {
+      const same = dam === home.dam;
+      shiftGrowth(off, dem.n);
+      home = { ...home, dam: slide(home.dam), lake: { ...home.lake, water: padMask(home.lake.water, dem.n, off) } };
+      game.growing.oldWater = home.lake.water;
+      dam = same ? home.dam : slide(dam);
+    } else if (dam) dam = slide(dam);
     view.x += off;
     view.y += off;
     dem = bigger;
@@ -482,7 +576,7 @@ canvas.addEventListener('pointermove', (ev) => {
     if (inExistingLake(cx, cy)) return; // the dam cannot be built on an existing lake
     dam = moveEndpoint(dam, gesture.end, c(cx), c(cy));
     wallMask = damCells(dem, dam);
-    render();
+    if (game.growing) renderGrow(false); else render();
   } else if (gesture.kind === 'pan') {
     if (Math.hypot(sx - p.x0, sy - p.y0) > 8) gesture.moved = true;
     if (gesture.moved) {
@@ -525,6 +619,7 @@ function endPointer(ev) {
     }
     newDam(Math.round(cx), Math.round(cy)).then(() => lake.status === 'edge' && growSoon());
   } else if (g.kind === 'handle') {
+    if (game.growing) render();
     if (lake.status === 'edge') growSoon();
   } else if (game.phase === 'dam' && viewExceedsSurvey()) {
     growSoon();
@@ -542,7 +637,7 @@ canvas.addEventListener('wheel', (ev) => {
 }, { passive: false });
 
 function applyHeight(ft) {
-  if (!dem || busy || !dam || game.phase !== 'dam') return;
+  if (!dem || busy || !dam || game.phase !== 'dam' || game.growing) return;
   curFt = ft;
   if (dam.auto) dam = fitDam((dam.a.x + dam.b.x) / 2, (dam.a.y + dam.b.y) / 2);
   render();
@@ -597,6 +692,10 @@ function showPhase() {
   const p = game.phase;
   $('pick').classList.add('hidden');
   $('site').dataset.phase = p;
+  $('site').classList.toggle('growing', !!game.growing);
+  $('to-town').classList.toggle('hidden', !game.growing || p !== 'dam');
+  $('height-max').textContent = game.growing ? 'tall, same water level' : '';
+  $('dam-note').textContent = game.growing ? 'Tap the valley below today\'s dam. Drag the ends to reshape it.' : 'Tap to move the dam. Drag its ends to reshape it.';
   $('to-lots').classList.toggle('hidden', p !== 'dam');
   for (const id of ['to-dam', 'buy']) $(id).classList.toggle('hidden', p !== 'lots');
   for (const id of ['clock', 'tagkey']) $(id).classList.toggle('hidden', p !== 'sell');
@@ -655,7 +754,7 @@ function refreshPanel() {
     const b = budgetLots(lake);
     $('lot-budget').innerHTML = b.html;
     $('buy').disabled = !b.ok;
-    $('buy').textContent = b.loan ? `Borrow ${money(b.loan)} and buy` : 'Buy land, build the dam';
+    $('buy').textContent = game.growing ? (b.loan ? `Borrow ${money(b.loan)} and build` : 'Buy land, build the dam') : b.loan ? `Borrow ${money(b.loan)} and buy` : 'Buy land, build the dam';
     $('lots-table').innerHTML = lotsTable();
     showPick();
   } else if (game.phase === 'sell') {
@@ -685,8 +784,10 @@ $('to-lots').addEventListener('click', () => {
   fitLake();
   platAgain();
 });
+$('to-town').addEventListener('click', () => { if (!game.growing || busy) return; cancelGrowth(); endPlan(); });
 $('to-dam').addEventListener('click', () => {
   game.phase = 'dam';
+  if (game.growing) { game.sel = null; showPhase(); render(); return; }
   game.lots = [];
   game.segs = [];
   game.sel = null;
@@ -733,6 +834,14 @@ $('site-body').addEventListener('click', (ev) => {
   if (!lowerToFit((l) => need || startEstimate(l).total)) $('warn').textContent = 'No lower dam fits the grant here. Move the dam or pick another spot.';
 });
 $('buy').addEventListener('click', () => {
+  if (game.growing) {
+    if (!buyGrowth(lake, dam)) return;
+    endPlan();
+    showFill();
+    refreshPanel();
+    document.dispatchEvent(new CustomEvent('lt:save'));
+    return;
+  }
   if (!buy(lake)) return;
   showPhase();
   refreshPanel();
@@ -785,6 +894,7 @@ $('site-body').addEventListener('click', (ev) => {
   if (tb) {
     if (tb.disabled || game.phase !== 'sell' || game.sim.over) return;
     const then = townAct(tb.dataset.town);
+    if (then.grow) { planGrowth(); return; }
     if (then.tab) openTab(then.tab);
     if (then.lot != null) { game.sel = { type: 'lot', id: then.lot }; centerOn(game.lots[then.lot]); }
     syncServices();
@@ -793,6 +903,7 @@ $('site-body').addEventListener('click', (ev) => {
   }
   const rq = ev.target.closest('[data-req]');
   if (rq) {
+    if (rq.dataset.kind === 'grow') { planGrowth(); return; }
     const id = rq.dataset.lot;
     if (id !== '') { game.sel = { type: 'lot', id: +id }; centerOn(game.lots[+id]); openTab('Selected'); }
     else if (rq.dataset.road) {
@@ -845,6 +956,7 @@ function frame(t) {
   if (game.phase !== 'sell' || !game.sim || !game.speed || game.sim.over || sliding) return;
   const made = advance(game.sim, dt * game.speed * (DAYS_PER_YEAR / REAL_SECONDS_PER_YEAR));
   if (made.length) {
+    showFill();
     const news = game.sim.events.filter((e) => e.day === game.sim.day).map(newsText).filter(Boolean).slice(0, 3);
     toast([reportToast(made[made.length - 1]), ...news].join('<br>'));
     refreshPanel();
@@ -855,7 +967,7 @@ function frame(t) {
 }
 requestAnimationFrame(frame);
 window.__game = game; // tests and debugging
-window.__plan = { dockOf, setAllB, addB, dropB, layB, dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, advance: (d) => { const m = advance(game.sim, d); refreshPanel(); return m; }, refresh: () => refreshPanel() };
+window.__plan = { dockOf, setAllB, addB, dropB, layB, dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, planGrowth, tapDam: (x, y) => newDam(x, y), advance: (d) => { const m = advance(game.sim, d); if (m.length) showFill(); refreshPanel(); return m; }, refresh: () => refreshPanel() };
 
 // ---------- entry ----------
 export async function openSite(lat, lon) {
@@ -956,6 +1068,7 @@ export async function resumeSite(s) {
   game.net = { water: lake.water };
   checkFlood(dem, lake);
   paintTerrain();
+  showFill();
   showPhase();
   fitLake();
   refreshPanel();

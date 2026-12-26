@@ -76,7 +76,7 @@ function showPicker() {
   pick.hidden = false;
 }
 $('buy').addEventListener('click', (ev) => {
-  if (firstFreeSlot() != null) return;
+  if (game.growing || firstFreeSlot() != null) return; // a bigger lake is part of a game that has its slot
   ev.stopImmediatePropagation();
   showPicker();
 }, true);
@@ -88,6 +88,7 @@ document.addEventListener('lt:bought', () => {
   if (why) showToast(`${why} This game is not saved.`);
   btn.hidden = false;
 });
+document.addEventListener('lt:save', () => saveNow()); // before a bigger lake is planned, and once it is paid for
 // Autosave: every few seconds while the clock moves, and whenever the page is left or hidden.
 setInterval(() => {
   btn.hidden = !(game.phase === 'sell' && game.sim);

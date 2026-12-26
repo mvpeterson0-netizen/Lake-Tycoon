@@ -79,7 +79,7 @@ header { display:flex; align-items:stretch; background:var(--paper); border-bott
 .gameover h2 { margin:0; font-size:16px; }
 
 #bar { order:2; display:flex; align-items:center; gap:8px; padding:4px 8px; background:var(--paper); border-top:1px solid var(--rule); min-height:41px; }
-#bar > button { margin-left:auto; } #tagkey:not(.hidden) + * ~ .save-btn { margin-left:8px; } #bar > #to-dam { margin-left:0; }
+#bar > button { margin-left:auto; } #tagkey:not(.hidden) + * ~ .save-btn { margin-left:8px; } #bar > #to-dam, #bar > #to-town { margin-left:0; }
 .clock { display:flex; align-items:center; gap:8px; font-weight:650; font-variant-numeric:tabular-nums; }
 .clock.hidden { display:none; }
 #clock-text { min-width:44px; }
@@ -196,3 +196,7 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
   #site[data-phase=sell] .pane.side:not(.picked) { display:none; }
   #site[data-phase=sell] .pane.side::before { display:none; }
 }
+
+/* planning a bigger lake: the dam's height follows from where it stands */
+#site.growing #height { display:none; }
+.req.grow { border-left-color:#3d7ea8; }

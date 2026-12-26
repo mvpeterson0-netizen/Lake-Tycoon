@@ -1,5 +1,5 @@
 // Panels and to-do lines for the rules in town.js and choices.js. Returns HTML; buttons carry data-town for site.js to pass to townAct.
-import { game, money, fmt, canPay } from './plan.js';
+import { game, money, fmt, canPay, growBlock } from './plan.js';
 import * as K from './constants.js';
 import * as T from './town.js';
 import { complaints, moodSummary, acresPerBoat, damGrade, crowdMood, lakeUse, waterMood, mod, COMPLAINTS } from './mood.js';
@@ -82,6 +82,8 @@ export function damPane() {
         (extra ? row('Boats from your answers', `${signed(extra)}%`) : '') +
         row(`When full, ${fmt(full.acres, 1)} acres each`, signed(full.mood), full.crowd ? 'bad' : '')));
   }
+  const why = growBlock(), e = T.expanding(sim);
+  h += head('Bigger lake') + (e ? table(row('New dam holds back', `${fmt(e.acres)} ac`) + row('Full in', plural(e.fillLeft, 'month'))) : `<div class="actions">${btn('grow', 'Plan a dam downstream', { off: !!why })}</div>`);
   const roads = Object.values(t.roads);
   if (roads.length) {
     const ft = roads.reduce((s, r) => s + r.ft, 0), worn = T.wornRoads(sim), cost = worn.reduce((s, w) => s + T.repaveCost(sim, w.key), 0);
@@ -122,9 +124,10 @@ export function moneyPane() {
     h += `<div class="actions">${btn('assess', `Charge ${money(p.raised)}`)}</div>`;
   }
 
-  // Expansion and marina grants wait until those can be built on the map.
-  const g = T.grants(sim).find((x) => x.id === 'settlement');
-  h += head('Community grant', money(g.total)) + '<table class="grid"><tbody>' + g.parts.map((x) =>
+  // The marina grant waits until a marina can be built on the map.
+  const all = T.grants(sim), next = t.expansions.length;
+  const show = all.filter((x) => x.id === 'settlement' || (x.id.startsWith('expansion') && x.paid < 3 && +x.id.slice(9) <= next + 1));
+  for (const g of show) h += head(g.id === 'settlement' ? 'Community grant' : t.expansions[+g.id.slice(9) - 1] ? 'Bigger lake grant' : 'Next bigger lake grant', g.open ? money(g.total) : `up to ${money(g.total)}, at ${g.opens} people`) + '<table class="grid"><tbody>' + g.parts.map((x) =>
     `<tr><td class="l wrap">${x.goal}</td><td>${money(x.amount)}</td><td class="${x.paid ? 's' : ''}">${x.paid ? 'Paid' : `${Math.floor(x.progress * 100)}%`}</td></tr>`).join('') + '</tbody></table>';
   return h;
 }
@@ -146,6 +149,7 @@ export function newsText(e) {
     case 'grant': return `Grant paid: ${money(e.amount)}`;
     case 'inspected': return `Dam inspected: ${e.rating}, ${e.grade.toLowerCase()}`;
     case 'damFailed': return `The dam failed. Repairs: ${money(e.cost)}`;
+    case 'lakeFull': return 'The bigger lake is full: its lots are for sale once they have a road';
     case 'refilled': return 'The lake is full again';
     case 'petition': return `Petition: ${COMPLAINTS[e.cause].toLowerCase()}`;
     case 'petitionMet': return 'Petition settled, mood up';
@@ -174,6 +178,7 @@ export function townAct(act) {
   else if (what === 'project') ui.project = a;
   else if (what === 'share') ui.share = +a;
   else if (what === 'assess') T.assess(sim, ui.project, ui.share);
+  else if (what === 'grow') return { grow: true };
   else if (what === 'tab') return { tab: a };
   else if (what === 'show') return { lot: +a };
   return {};
