@@ -1,6 +1,10 @@
 // Money rules for lots and roads, kept free of any screen code so a simulation can run them later.
 // Every number comes from constants.js (placeholders).
-import { FOUR_LANE_MOVE_PER_MILE, M_PER_MILE, RING_LAND_COST_PER_ACRE, ROAD_COST_PER_FT, TERRAIN_COSTS_ON, STEEP_EXTRA_PER_FT, CREEK_CROSSING_COST, BRIDGE_EXTRA_PER_FT, PRICE_ROUND } from './constants.js';
+import { FOUR_LANE_MOVE_PER_MILE, M_PER_MILE, RING_LAND_COST_PER_ACRE, B_LAND_COST_PER_ACRE, ROAD_COST_PER_FT, TERRAIN_COSTS_ON, STEEP_EXTRA_PER_FT, CREEK_CROSSING_COST, BRIDGE_EXTRA_PER_FT, PRICE_ROUND } from './constants.js';
+
+/** What a lot is called: A lots are on the water, B lots are across the lake road. Saves from before B lots only hold A lots. */
+export const lotName = (l) => (l.row === 'B' ? `B${l.no}` : `A${l.id + 1}`);
+export const landCost = (l) => l.acres * (l.row === 'B' ? B_LAND_COST_PER_ACRE : RING_LAND_COST_PER_ACRE);
 
 export const roadCost = (feet) => feet * ROAD_COST_PER_FT;
 
@@ -19,7 +23,7 @@ export function platTotals(lots, segs, links) {
   const linkFt = links.reduce((a, l) => a + l.newLengthFt, 0);
   const lotRoadExtra = segs.reduce((a, s) => a + (s.extra || 0), 0), linkExtra = links.reduce((a, l) => a + (l.extra || 0), 0);
   return {
-    lots: lots.length, acres, landCost: acres * RING_LAND_COST_PER_ACRE, potential,
+    lots: lots.length, bLots: lots.filter((l) => l.row === 'B').length, acres, landCost: lots.reduce((a, l) => a + landCost(l), 0), potential,
     avgAcres: lots.length ? acres / lots.length : 0,
     avgPrice: lots.length ? potential / lots.length : 0,
     special: lots.filter((l) => l.kind === 'peninsula' || l.kind === 'view').length,

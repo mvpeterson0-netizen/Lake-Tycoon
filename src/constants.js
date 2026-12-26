@@ -57,6 +57,12 @@ export const RAVINE_MAX_UNITS = 8;     // a gap up to this many lot widths can b
 export const RAVINE_PRICE_FACTOR = 0.7; // ravine lots sell for this share of the ordinary price per acre
 export const RAVINE_MIN_SIZE = 1.3;    // and must be at least this many times an ordinary lot
 
+// ---- B lots: across the lake road from the lakefront (A) lots. ALL PLACEHOLDERS, none researched. ----
+export const B_PRICE_FACTOR = 0.4;         // a B lot sells for this share of the ordinary lakefront price per acre
+export const B_LAND_COST_PER_ACRE = 12000; // land for B lots (the same as shore land for now)
+export const B_MAX_GRADE = 0.15;           // average slope above this is too steep for an ordinary B lot
+export const B_MIN_ABOVE_LAKE_M = 0.6;     // lower ground than this above the lake stays wet
+
 // ---- Water, power and residents (milestone 3). ALL PLACEHOLDERS: none researched, all easy to tune. ----
 export const DAYS_PER_YEAR = 360;          // 12 months of 30 days
 export const REAL_SECONDS_PER_YEAR = 540;  // a game year takes about 9 minutes at normal speed (tunable)
