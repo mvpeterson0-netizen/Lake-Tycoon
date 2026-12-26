@@ -19,7 +19,7 @@ function lakeLots(s) {
   return s.lots.map((l, i) => {
     const own = l.need.filter((k) => k[0] === 's').sort((a, b) => seen[a] - seen[b])[0]; // its own stretch serves the fewest lots
     const v = Math.round((l.suggested * lotK) / 500) * 500;
-    return { id: i, acres: l.acres, need: l.need.map((k) => `0${k}`), seg: own ? `0${own}` : null, active: true, suggested: v, price: v };
+    return { id: i, acres: l.acres, need: l.need.map((k) => `0${k}`), seg: own ? +own.slice(1) : -1, active: true, suggested: v, price: v };
   });
 }
 
@@ -32,7 +32,7 @@ function play(s, o, seed) {
   const roadC = (k) => it(k).ft * K.ROAD_COST_PER_FT + it(k).extra, lineC = (k) => it(k).ft * (K.WATER_LINE_PER_FT + K.POWER_LINE_PER_FT);
   const sync = () => {
     for (const l of sim.lots) { l.roadOk = l.need.every((k) => built.has(k)); l.water = l.power = l.roadOk && sim.plants.water > 0 && l.need.every((k) => lined.has(k)); }
-    T.syncRoads(sim, [...built].map((k) => ({ key: `s${k}`, ft: it(k).ft })));
+    T.syncRoads(sim, [...built].map((k) => ({ key: k[1] === 's' ? `s${+k[0] * 1000 + +k.slice(2)}` : k, ft: it(k).ft })));
   };
   const out = { yr: [], low: cash0, choices: 0, left: 0, borrowed: 0, grants: [], expandedAt: null, ops: [], minorCost: 0, orders: 0, petitions: 0, offers: 0, repaved: 0, seen: new Set(), asks: [], id: 1, offer: 1 };
   if (o.loan) { const a = Math.min(o.loan, T.loanRoom(sim)); out.room = T.loanRoom(sim); T.borrow(sim, a); out.borrowed = a; }
@@ -87,7 +87,7 @@ function play(s, o, seed) {
       if (out.waitLots && !T.expanding(sim)) {
         out.waitLots = false;
         const i = sites.length - 1, more = lakeLots(sites[i]).slice(-(sites[i].lots.length - sites[i - 1].lots.length));
-        for (const l of more) { l.need = l.need.map((k) => `${i}${k.slice(1)}`); if (l.seg) l.seg = `${i}${l.seg.slice(1)}`; }
+        for (const l of more) { l.need = l.need.map((k) => `${i}${k.slice(1)}`); if (l.seg >= 0) l.seg += i * 1000; }
         T.addLots(sim, more); sync();
       }
     }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shoreLoops, shoreBend, layoutLots, floodedRoads, lotPrice } from '../src/lots.js';
+import { shoreLoops, shoreBend, layoutLots, floodedRoads, lotPrice, lotUse, cornerFactor } from '../src/lots.js';
 
 // A round lake of radius 60 cells (600 m) on a gently rising plain.
 function bowl(n = 240, r = 60) {
@@ -281,4 +281,32 @@ test('asking price: suggested x all-lots setting, a lot price you set stays put,
   assert.equal(cleanPrice('41230'), 41000);
   assert.equal(cleanPrice('abc'), null);
   assert.equal(cleanPrice('-5'), 500);
+});
+
+test('awkward lots sell for less, and say why', () => {
+  assert.equal(lotUse({ taper: 1, slope: 0.05, offshoreFt: 12 }).use, 1);
+  const corner = lotUse({ taper: 0.5 }), steep = lotUse({ slope: 0.35 }), shallow = lotUse({ offshoreFt: 2 });
+  for (const [u, why] of [[corner, 'corner'], [steep, 'steep'], [shallow, 'shallow']]) {
+    assert.ok(u.use < 0.9 && u.use >= 0.5, `${why} ${u.use}`);
+    assert.equal(u.flaws[0].why, why);
+  }
+  const all = lotUse({ taper: 0.1, slope: 1, offshoreFt: 0 });
+  assert.ok(all.use < corner.use && all.use >= 0.35 && all.flaws.length === 3);
+  assert.equal(lotUse({ taper: 0.5, kind: 'peninsula' }).use, 1, 'a point keeps its premium whatever its shape');
+});
+
+test('corner factor reads the outline, whichever end is the narrow one', () => {
+  assert.equal(cornerFactor([[0, 0], [10, 0], [10, 20], [0, 20]]), 1);
+  const a = cornerFactor([[0, 0], [10, 0], [7, 20], [3, 20]]), b = cornerFactor([[3, 0], [7, 0], [10, 20], [0, 20]]);
+  assert.ok(a < 0.8 && Math.abs(a - b) < 1e-9);
+});
+
+test('a shallow lake sells its lots for less than a deep one', () => {
+  const { n, water, elev } = bowl();
+  const at = (depthM) => {
+    const e = elev.map((v, i) => (water[i] ? 100 - depthM : v));
+    const { lots } = layoutLots({ n, cell: 10, elev: e, water, level: 100, loops: shoreLoops(water, n), frontageFt: 100, blocked: (i) => water[i] === 1 });
+    return lots.reduce((a, l) => a + l.price, 0) / lots.length;
+  };
+  assert.ok(at(0.5) < at(5) * 0.8);
 });

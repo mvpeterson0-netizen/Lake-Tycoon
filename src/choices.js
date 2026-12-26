@@ -9,7 +9,6 @@ import { DAM_FAILURE_SHARE } from './constants.js';
 const round = (v) => Math.sign(v) * Math.max(50, Math.round(Math.abs(v) / 50) * 50);
 /** Money that grows with the town: `base` plus `each` per home, nudged by the question's own luck. */
 const per = (c, base, each) => round((base + each * c.h) * c.luck);
-const lot = (id) => `Lot ${id + 1}`;
 
 /** when(s): s = { homes, unsold, water, crowded, pop, rate, fair, damCost, promise }. `lots` = households the question is about. */
 export const CHOICES = {
@@ -99,7 +98,7 @@ export const CHOICES = {
 export function choiceTitle(c) {
   const d = CHOICES[c.type];
   if (!c.lots.length) return d.title;
-  return `${c.lots.length > 1 ? `Lots ${c.lots.map((i) => i + 1).join(' and ')}` : lot(c.lots[0])} ${d.title}`;
+  return `${c.lots.length > 1 ? `Lots ${c.names.join(' and ')}` : `Lot ${c.names[0]}`} ${d.title}`;
 }
 export const choiceOptions = (c) => CHOICES[c.type].options(c);
 
@@ -110,7 +109,7 @@ const usd = (v) => {
 };
 const MOD_TEXT = { sales: 'lot sales', traffic: 'boats', incidents: 'breakdowns', powerCost: 'power cost', fees: 'fees', runoff: 'runoff' };
 /** What an answer does, in short words the player can weigh. */
-export function effectLines(o, lots = []) {
+export function effectLines(o, names = []) {
   const out = [];
   if (o.cash) out.push(usd(o.cash));
   for (const [k, [v, n]] of Object.entries(o.mods || {})) {
@@ -120,7 +119,7 @@ export function effectLines(o, lots = []) {
   }
   if (o.mood) out.push(`mood ${o.mood > 0 ? '+' : ''}${o.mood}`);
   if (o.water) out.push(`water quality ${o.water > 0 ? '+' : ''}${o.water}`);
-  (o.taste || []).forEach((v, i) => out.push(`${lots[i] != null ? lot(lots[i]).toLowerCase() : 'household'} ${v > 0 ? 'happier' : 'unhappier'}`));
+  (o.taste || []).forEach((v, i) => out.push(`${names[i] ? `lot ${names[i]}` : 'household'} ${v > 0 ? 'happier' : 'unhappier'}`));
   if (o.grow) out.push('bigger home, more fees');
   if (o.promise) out.push(`no rate rise for ${o.promise} months`);
   if (o.gamble) {

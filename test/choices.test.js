@@ -14,7 +14,7 @@ const town = (n = 30, { homes = n, seed = 3, acres = 30, cash = 1e6 } = {}) => {
   T.syncRoads(sim, Array.from({ length: Math.ceil(n / 4) }, (_, s) => ({ key: `s${s}`, ft: 400 })));
   return sim;
 };
-const ask = (sim, type, lots = []) => { const c = { id: 900, type, lots, h: 30, dam: 400000, luck: 1, day: sim.day, due: 99999 }; sim.town.choices = [c]; return c; };
+const ask = (sim, type, lots = []) => { const c = { id: 900, type, lots, names: lots.map((i) => `A${i + 1}`), h: 30, dam: 400000, luck: 1, day: sim.day, due: 99999 }; sim.town.choices = [c]; return c; };
 const month = (sim) => advance(sim, 30);
 
 test('every question has two to four answers, and none is plainly worse than another', () => {
@@ -38,7 +38,7 @@ test('every question has two to four answers, and none is plainly worse than ano
       const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])];
       assert.ok(keys.some((k) => (a[k] || 0) > (b[k] || 0) + 1e-9), `${type}: "${os[i].label}" is never better than "${os[j].label}" at ${h} homes`);
     }));
-    for (const o of os) assert.ok(effectLines(o, [0, 1]).every((t) => t && !/undefined|NaN/.test(t)));
+    for (const o of os) assert.ok(effectLines(o, ['A1', 'A2']).every((t) => t && !/undefined|NaN/.test(t)));
   }
 });
 test('about one thing a month asks for the player, on small and large lakes alike, never a flood', () => {

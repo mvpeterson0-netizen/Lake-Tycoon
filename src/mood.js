@@ -16,7 +16,8 @@ export const COMPLAINTS = {
 };
 
 export const damGrade = (rating) => DAM_GRADES.find((g) => rating >= g.from) || DAM_GRADES[DAM_GRADES.length - 1];
-export const roadKey = (l) => `s${l.seg}`;
+/** The road piece a lot fronts: a stretch of lot road, or for some B lots a connecting road. */
+export const roadKey = (l) => (l.seg >= 0 ? `s${l.seg}` : l.link != null ? `l${l.link}` : null);
 export const roadMood = (cond) => ROAD_MOOD * clamp((ROAD_GOOD - cond) / (ROAD_GOOD - ROAD_BAD), 0, 1);
 
 /** Sum of the running changes of one kind that answers to choices have left (0 when none). */

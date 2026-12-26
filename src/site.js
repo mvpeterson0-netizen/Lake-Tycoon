@@ -10,7 +10,7 @@ import { createGround } from './ground.js';
 import { sitePhoto, PHOTO_CREDIT } from './photo.js';
 import { drawDam } from './art.js';
 import {
-  missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
+  addB, dropB, setAllB, layB, bLotsHtml, missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
   game, applyPrices, syncServices, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat,
   budgetDam, budgetLots, kpis, lotsTable, pickCard, presetChips, frontageLabel, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
@@ -494,12 +494,11 @@ function endPointer(ev) {
     return;
   }
   gesture = null;
-  if (g.kind === 'lhandle') game.dragging = null;
+  if (g.kind === 'lhandle') { game.dragging = null; if (g.moved) layB(); } // B lots make way for the road's new line
   if (ev.type === 'pointercancel') { if (g.kind === 'lhandle') refreshPanel(); return; }
   if (g.kind === 'lhandle') {
     if (!g.moved && g.h.kind === 'via') removeVia(g.link, g.h.i); // a tap on a bend point removes it
     game.editWhy = '';
-    game.dragging = null;
     refreshPanel();
     return;
   }
@@ -642,6 +641,7 @@ function refreshPanel() {
   if (game.phase === 'lots') {
     $('front-val').innerHTML = frontageLabel();
     $('chips').innerHTML = presetChips();
+    $('b-lots').innerHTML = bLotsHtml();
     const b = budgetLots(lake);
     $('lot-budget').innerHTML = b.html;
     $('buy').disabled = b.left < 0;
@@ -694,6 +694,12 @@ $('chips').addEventListener('click', (ev) => {
   frontage.value = game.frontageFt;
   platAgain();
 });
+$('b-lots').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-b]');
+  if (!b) return;
+  setAllB(b.dataset.b === '1');
+  refreshPanel();
+});
 $('buy').addEventListener('click', () => {
   if (!buy(lake)) return;
   showPhase();
@@ -710,6 +716,8 @@ function pickAction(ev) {
   if (act === 'build') buildTo(sel);
   if (act.startsWith('lay-')) layTo(sel, act.slice(4));
   if (act.startsWith('plant-')) plantBuy(act.slice(6));
+  if (act === 'addB') addB(sel);
+  if (act === 'dropB') dropB(sel);
   if (act === 'priceReset') setLotPrice(sel.id, null);
   refreshPanel();
 }
@@ -754,7 +762,10 @@ $('site-body').addEventListener('click', (ev) => {
   if (rq) {
     const id = rq.dataset.lot;
     if (id !== '') { game.sel = { type: 'lot', id: +id }; centerOn(game.lots[+id]); openTab('Selected'); }
-    else if (['plant', 'capacity', 'nearfull', 'rates', 'costs'].includes(rq.dataset.kind)) openTab('Utilities');
+    else if (rq.dataset.road) {
+      const [type, rid] = rq.dataset.road.split('-'), it = (type === 'seg' ? game.segs : game.links)[+rid], mid = it.pts[it.pts.length >> 1];
+      game.sel = { type, id: +rid }; centerOn({ cx: mid[0], cy: mid[1] }); openTab('Selected');
+    } else if (['plant', 'capacity', 'nearfull', 'rates', 'costs'].includes(rq.dataset.kind)) openTab('Utilities');
     refreshPanel();
     return;
   }
@@ -811,7 +822,7 @@ function frame(t) {
 }
 requestAnimationFrame(frame);
 window.__game = game; // tests and debugging
-window.__plan = { dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, advance: (d) => { const m = advance(game.sim, d); refreshPanel(); return m; }, refresh: () => refreshPanel() };
+window.__plan = { addB, dropB, layB, dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, advance: (d) => { const m = advance(game.sim, d); refreshPanel(); return m; }, refresh: () => refreshPanel() };
 
 // ---------- entry ----------
 export async function openSite(lat, lon) {

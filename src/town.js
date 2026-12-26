@@ -15,6 +15,7 @@ import {
   LEAVE_SAT, LEAVE_MONTHS, FAIR_RATE_TOTAL, BANKRUPT_MONTHS, RESIDENTS,
 } from './constants.js';
 import { DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, operating, spend, earn, homes, occupied, population, propertyValue, full } from './simbase.js';
+import { lotName } from './economy.js';
 import { COMPLAINTS, complaints, damGrade, roadKey, moodContext, moodParts, mod, acresPerBoat, BASE_MOOD } from './mood.js';
 import { CHOICES, choiceTitle, choiceOptions, effectLines } from './choices.js';
 
@@ -115,7 +116,7 @@ function drawIncident(sim) {
   let w = roll(t) * types.reduce((a, k) => a + INCIDENTS[k].weight, 0);
   const type = types.find((k) => (w -= INCIDENTS[k].weight) < 0) || types[0];
   const l = hs[Math.floor(roll(t) * hs.length)];
-  const near = type === 'boat' ? [l] : hs.filter((x) => (l.seg != null ? x.seg === l.seg : Math.abs(x.id - l.id) <= 1));
+  const near = type === 'boat' ? [l] : hs.filter((x) => (roadKey(l) ? roadKey(x) === roadKey(l) : Math.abs(x.id - l.id) <= 1));
   const cost = Math.round((CREW_COST_MIN + roll(t) * (CREW_COST_MAX - CREW_COST_MIN)) / 50) * 50;
   t.incidents.push({ id: t.nextId++, type, lot: l.id, lots: near.map((x) => x.id), cost, day: sim.day + roll(t) * DAYS_PER_MONTH });
 }
@@ -285,7 +286,7 @@ function stepExpansion(sim) {
 // ---------- grants ----------
 const yearProfit = (t) => (t.profits.length >= 12 ? t.profits.slice(-12).reduce((a, v) => a + v, 0) : null);
 function homesGoal(sim, batch) {
-  const lots = sim.lots.filter((l) => l.active && (l.batch || 0) === batch);
+  const lots = sim.lots.filter((l) => l.active && l.row !== 'B' && (l.batch || 0) === batch); // B lots are an extra, so adding them never sets a grant back
   const share = lots.length ? lots.filter((l) => l.home).length / lots.length : 0;
   return { done: share >= GRANT_HOMES_SHARE, progress: Math.min(1, share / GRANT_HOMES_SHARE) };
 }
@@ -299,7 +300,7 @@ export function grants(sim) {
   const defs = [{
     id: 'settlement', name: 'Settlement', opens: SETTLEMENT_GRANT.opens, total: SETTLEMENT_GRANT.total, goals: [
       { goal: `${SETTLEMENT_GRANT.opens} people`, done: t.peakPop >= SETTLEMENT_GRANT.opens, progress: Math.min(1, t.peakPop / SETTLEMENT_GRANT.opens) },
-      { goal: `Homes on ${GRANT_HOMES_SHARE * 100}% of lots`, ...homesGoal(sim, 0) },
+      { goal: `Homes on ${GRANT_HOMES_SHARE * 100}% of A lots`, ...homesGoal(sim, 0) },
       { goal: 'A full year of steady profit', done: profit > 0, progress: profit > 0 ? 1 : 0 },
     ],
   }];
@@ -309,7 +310,7 @@ export function grants(sim) {
       id: `expansion${i + 1}`, name: `Expansion ${i + 1}`, opens: g.opens, total: e ? Math.min(g.max, e.damCost * EXPANSION_GRANT_SHARE) : g.max, goals: [
         { goal: 'Work starts', ...yes(e) },
         { goal: 'Lake filled', done: !!e?.full, progress: e ? 1 - e.fillLeft / LAKE_FILL_MONTHS : 0 },
-        { goal: `Homes on ${GRANT_HOMES_SHARE * 100}% of new lots`, ...homesGoal(sim, i + 1) },
+        { goal: `Homes on ${GRANT_HOMES_SHARE * 100}% of new A lots`, ...homesGoal(sim, i + 1) },
       ],
     });
   });
@@ -355,7 +356,7 @@ const openNow = (sim) => (sim.town?.choices || []).filter((c) => c.day <= sim.da
 /** Questions waiting for an answer: [{ id, type, title, lots, months, options: [{ label, cash, can, effects }] }]. */
 export const openChoices = (sim) => openNow(sim).map((c) => ({
   id: c.id, type: c.type, title: choiceTitle(c), lots: c.lots, months: Math.max(1, c.due - monthIndex(sim) + 1),
-  options: choiceOptions(c).map((o) => ({ label: o.label, cash: o.cash || 0, can: !(o.cash < 0) || sim.cash >= -o.cash, effects: effectLines(o, c.lots) })),
+  options: choiceOptions(c).map((o) => ({ label: o.label, cash: o.cash || 0, can: !(o.cash < 0) || sim.cash >= -o.cash, effects: effectLines(o, c.names) })),
 }));
 function applyEffects(sim, o, lots = []) {
   const t = sim.town;
@@ -429,7 +430,7 @@ function drawChoices(sim, m) {
     const [type, d] = can.find(([, x]) => (w -= x.weight) < 0) || can[0];
     const from = picks(d), lots = [];
     while (lots.length < (d.lots || 0)) lots.push(from.splice(Math.floor(roll(t) * from.length), 1)[0].id);
-    t.choices.push({ id: t.nextId++, type, lots, h: hs.length, dam: t.dam.cost, luck: 0.8 + roll(t) * 0.4, day: sim.day + roll(t) * DAYS_PER_MONTH, due: m + CHOICE_MONTHS });
+    t.choices.push({ id: t.nextId++, type, lots, names: lots.map((id) => lotName(sim.lots[id])), h: hs.length, dam: t.dam.cost, luck: 0.8 + roll(t) * 0.4, day: sim.day + roll(t) * DAYS_PER_MONTH, due: m + CHOICE_MONTHS });
     t.seenId = t.nextId;
     t.choiceRest[type] = m + d.rest;
     t.busy -= 1;
@@ -479,7 +480,7 @@ export function townRequests(sim) {
   }
   for (const i of openIncidents(sim)) {
     const late = sim.day - i.day >= DAYS_PER_MONTH;
-    out.push({ kind: 'incident', id: i.id, lot: i.lot, cost: i.cost, urgency: late ? 90 : 70, text: `${INCIDENTS[i.type].name}, lot ${i.lot + 1}: send a crew, $${i.cost}` });
+    out.push({ kind: 'incident', id: i.id, lot: i.lot, cost: i.cost, urgency: late ? 90 : 70, text: `${INCIDENTS[i.type].name}, lot ${lotName(sim.lots[i.lot])}: send a crew, $${i.cost}` });
   }
   for (const p of t.petitions) {
     const left = Math.max(1, p.due - m + 1);

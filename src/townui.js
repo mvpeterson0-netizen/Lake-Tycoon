@@ -4,6 +4,7 @@ import * as K from './constants.js';
 import * as T from './town.js';
 import { complaints, moodSummary, acresPerBoat, damGrade, crowdMood, waterMood, mod, COMPLAINTS } from './mood.js';
 import { occupied } from './simbase.js';
+import { lotName } from './economy.js';
 
 /** What the player has open or picked in these panels; not part of the game. */
 const ui = { choice: null, loan: 50000, project: 'dam', share: 0.01 };
@@ -31,7 +32,7 @@ export function townLine(sim, q) {
   if (q.kind === 'choice') return choiceCard(sim, q.id);
   if (q.kind === 'incident') {
     const i = T.openIncidents(sim).find((x) => x.id === q.id), late = q.urgency >= 90;
-    return line('urgent', `${K.INCIDENTS[i.type].name}, lot ${i.lot + 1}`, late ? 'homes nearby are unhappy' : '', btn(`crew:${q.id}`, `Send crew ${money(q.cost)}`, { off: sim.cash < q.cost }), q.lot);
+    return line('urgent', `${K.INCIDENTS[i.type].name}, lot ${lotName(sim.lots[i.lot])}`, late ? 'homes nearby are unhappy' : '', btn(`crew:${q.id}`, `Send crew ${money(q.cost)}`, { off: sim.cash < q.cost }), q.lot);
   }
   if (q.kind === 'repave') {
     const worn = T.wornRoads(sim), cost = worn.reduce((a, w) => a + T.repaveCost(sim, w.key), 0);

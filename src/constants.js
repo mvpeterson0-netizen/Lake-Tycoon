@@ -57,6 +57,20 @@ export const RAVINE_MAX_UNITS = 8;     // a gap up to this many lot widths can b
 export const RAVINE_PRICE_FACTOR = 0.7; // ravine lots sell for this share of the ordinary price per acre
 export const RAVINE_MIN_SIZE = 1.3;    // and must be at least this many times an ordinary lot
 
+// Awkward lots sell for less than their acreage alone would suggest (all placeholders). Each is measured from the lot itself;
+// the shares multiply, and never go below LOT_USE_MIN. The road is not in the price: its cost per lot follows from the layout.
+export const LOT_USE_MIN = 0.35;       // the least an awkward lot is worth, as a share of its ordinary price
+export const CORNER_FROM = 0.8, CORNER_FULL = 0.45, CORNER_SHARE = 0.65; // shorter / longer of the shore edge and the road edge: full price from 0.8 up, 65% at 0.45 or less
+export const STEEP_LOT_FROM = 0.12, STEEP_LOT_FULL = 0.4, STEEP_LOT_SHARE = 0.65; // slope from the shore to the road: full price up to 12%, 65% at 40% or more
+export const SHALLOW_FROM_FT = 4, SHALLOW_FULL_FT = 1, SHALLOW_SHARE = 0.6; // deepest water within SHALLOW_REACH_M of the shore: full price from 4 ft, 60% at 1 ft or less (no room for a dock or boat)
+export const SHALLOW_REACH_M = 60;
+
+// ---- B lots: across the lake road from the lakefront (A) lots. ALL PLACEHOLDERS, none researched. ----
+export const B_PRICE_FACTOR = 0.4;         // a B lot sells for this share of the ordinary lakefront price per acre
+export const B_LAND_COST_PER_ACRE = 12000; // land for B lots (the same as shore land for now)
+export const B_MAX_GRADE = 0.25;           // average slope above this is too steep for a B lot (gentler slopes from STEEP_LOT_FROM up only lower its price)
+export const B_MIN_ABOVE_LAKE_M = 0.6;     // lower ground than this above the lake stays wet
+
 // ---- Water, power and residents (milestone 3). ALL PLACEHOLDERS: none researched, all easy to tune. ----
 export const DAYS_PER_YEAR = 360;          // 12 months of 30 days
 export const REAL_SECONDS_PER_YEAR = 540;  // a game year takes about 9 minutes at normal speed (tunable)
@@ -132,7 +146,7 @@ export const BROKEN_PROMISE_MOOD = -8;     // raising rates after promising not 
 export const REPAVE_ASK_SHARE = 0.1;       // the to-do list asks for repaving once this share of the road length is worn
 // Boats and water quality. First guesses. B lots (across the street, row 'B') use the lake less than lakefront A lots.
 export const BOATS_OUT = { A: 0.15, B: 0.08 }; // boats on the water per home at a busy time
-export const BOAT_ACRES_GOOD = 3, BOAT_ACRES_BAD = 1, CROWDED_MOOD = -8; // acres per boat: no mood cost at GOOD, all of it at BAD
+export const BOAT_ACRES_GOOD = 5, BOAT_ACRES_BAD = 1.5, CROWDED_MOOD = -8; // acres per boat: no mood cost at GOOD, all of it at BAD
 export const WATER_NATURAL = 70, WATER_RECOVERY = 0.01, WATER_RUNOFF = 0.12; // quality drifts back to natural; homes per acre pull it down each month
 export const WATER_MOOD = [[20, -10], [70, 0], [95, 5]]; // quality and the mood that goes with it
 // Which lot sizes buyers want now (speeds sales up or slows them down; the range is a first guess)

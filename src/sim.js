@@ -11,6 +11,7 @@ import {
 import {
   DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, ledgerIncome, ledgerSpent, operating, spend, capacity, homes, homesOn, full, population, homeValue,
 } from './simbase.js';
+import { lotName } from './economy.js';
 import { moodContext, satisfaction, meanSatisfaction, mod } from './mood.js';
 import { newTown, townMonth, townRequests, newTaste, drained, demandFor } from './town.js';
 
@@ -83,8 +84,8 @@ export function requests(sim) {
   const owners = sim.lots.filter((l) => l.active && l.sold && !l.home);
   for (const l of owners) {
     if (!l.roadOk) continue;
-    if (!l.water) out.push({ kind: 'water', lot: l.id, text: `Lot ${l.id + 1} has no water` });
-    else if (!l.power) out.push({ kind: 'power', lot: l.id, text: `Lot ${l.id + 1} has no power` });
+    if (!l.water) out.push({ kind: 'water', lot: l.id, text: `Lot ${lotName(l)} has no water` });
+    else if (!l.power) out.push({ kind: 'power', lot: l.id, text: `Lot ${lotName(l)} has no power` });
   }
   for (const k of ['water', 'power']) {
     const waiting = owners.filter((l) => l.roadOk && l.water && l.power).length;
@@ -101,8 +102,8 @@ export function requests(sim) {
   }
   const t = sim.rates.water + sim.rates.power;
   if (t > FAIR_RATE_TOTAL * 1.4 && homes(sim).length) out.push({ kind: 'rates', text: 'Residents say rates are too high' });
-  for (const l of homes(sim)) if (l.home.occupied && l.home.unhappy >= 2) out.push({ kind: 'unhappy', lot: l.id, text: `Lot ${l.id + 1} may move out` });
-  for (const l of sim.lots) if (l.active && !l.sold && l.roadOk && l.listedMonths >= 6 && l.price > l.suggested * 1.25) out.push({ kind: 'price', lot: l.id, text: `Lot ${l.id + 1} priced high, not selling` });
+  for (const l of homes(sim)) if (l.home.occupied && l.home.unhappy >= 2) out.push({ kind: 'unhappy', lot: l.id, text: `Lot ${lotName(l)} may move out` });
+  for (const l of sim.lots) if (l.active && !l.sold && l.roadOk && l.listedMonths >= 6 && l.price > l.suggested * 1.25) out.push({ kind: 'price', lot: l.id, text: `Lot ${lotName(l)} priced high, not selling` });
   if (!sim.town) return out;
   const urgency = { unhappy: 75, water: 65, power: 65, capacity: 55, rates: 50, costs: 40, nearfull: 35, price: 20 };
   return [...townRequests(sim), ...out.map((q) => ({ urgency: urgency[q.kind], ...q }))].sort((a, b) => b.urgency - a.urgency);
