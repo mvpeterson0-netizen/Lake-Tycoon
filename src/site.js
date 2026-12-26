@@ -793,7 +793,7 @@ function frame(t) {
 }
 requestAnimationFrame(frame);
 window.__game = game; // tests and debugging
-window.__plan = { addB, layB, dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, advance: (d) => { const m = advance(game.sim, d); refreshPanel(); return m; }, refresh: () => refreshPanel() };
+window.__plan = { addB, dropB, layB, dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, advance: (d) => { const m = advance(game.sim, d); refreshPanel(); return m; }, refresh: () => refreshPanel() };
 
 // ---------- entry ----------
 export async function openSite(lat, lon) {

@@ -944,8 +944,8 @@ export function bLotsHtml() {
   const all = game.lots.filter((l) => l.row === 'B' && roadIn(l)), on = all.filter((l) => l.on);
   if (!all.length) return note('No room for B lots across the road.');
   const sum = (ls, f) => ls.reduce((a, l) => a + f(l), 0), show = on.length ? on : all;
-  return `<div class="blots"><span>B lots, across the road</span><button data-b="0" class="chip${on.length ? '' : ' on'}">None</button><button data-b="1" class="chip${on.length === all.length ? ' on' : ''}">All ${all.length}</button></div>` +
-    note(`${on.length || all.length} B lots: land ${money(sum(show, landCost))}, asking ${money(sum(show, (l) => l.price))}`);
+  return `<div class="blots"><span>B lots</span><button data-b="0" class="chip${on.length ? '' : ' on'}">None</button><button data-b="1" class="chip${on.length === all.length ? ' on' : ''}">All ${all.length}</button></div>` +
+    note(`${on.length || all.length} lots across the road: land ${money(sum(show, landCost))}, asking ${money(sum(show, (l) => l.price))}`);
 }
 
 export function presetChips() {

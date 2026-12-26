@@ -88,6 +88,7 @@ header { display:flex; align-items:stretch; background:var(--paper); border-bott
 .speeds button.on { background:var(--go); color:var(--go-ink); }
 .clock.hint-play button[data-speed="1"] { outline:2px solid #d99a1c; z-index:1; }
 .key { display:flex; align-items:center; gap:4px; font-size:11px; color:var(--soft); white-space:nowrap; }
+.key span { display:inline-flex; align-items:center; gap:4px; }
 .key.hidden { display:none; }
 #tagkey { margin-left:auto; }
 .key i { width:9px; height:9px; border:1px solid #0006; margin-left:5px; }
