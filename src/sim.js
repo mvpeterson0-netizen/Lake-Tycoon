@@ -12,13 +12,19 @@ import {
 export const DAYS_PER_MONTH = DAYS_PER_YEAR / 12;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function mulberry32(a) {
-  return () => {
+  const r = () => {
     a |= 0; a = (a + 0x6D2B79F5) | 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  r.getState = () => a;
+  r.setState = (v) => { a = v | 0; };
+  return r;
 }
+/** The random generator's position, so a saved game carries on with the same dice. */
+export const rngState = (sim) => sim.rng.getState();
+export const setRngState = (sim, v) => sim.rng.setState(v);
 export const emptyLedger = () => ({ lotSales: 0, waterFees: 0, powerFees: 0, roads: 0, lines: 0, plants: 0, waterOps: 0, powerOps: 0 });
 
 /** Start a town. `lots` are the plan's lot objects; they are given the sim's fields. */

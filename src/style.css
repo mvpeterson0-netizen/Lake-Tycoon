@@ -79,7 +79,7 @@ header { display:flex; align-items:stretch; background:var(--paper); border-bott
 .gameover h2 { margin:0; font-size:16px; }
 
 #bar { order:2; display:flex; align-items:center; gap:8px; padding:4px 8px; background:var(--paper); border-top:1px solid var(--rule); min-height:41px; }
-#bar > button { margin-left:auto; } #bar > #to-dam { margin-left:0; }
+#bar > button { margin-left:auto; } #tagkey:not(.hidden) + * ~ .save-btn { margin-left:8px; } #bar > #to-dam { margin-left:0; }
 .clock { display:flex; align-items:center; gap:8px; font-weight:650; font-variant-numeric:tabular-nums; }
 .clock.hidden { display:none; }
 #clock-text { min-width:44px; }
@@ -135,13 +135,24 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 .offer { display:flex; align-items:center; gap:6px; padding:4px 8px; border-bottom:1px solid var(--rule); border-left:3px solid var(--good); }
 .offer span { flex:1; } .offer small { display:block; font-size:11px; color:var(--soft); }
 
+/* saved games */
+.save-row { display:flex; align-items:center; gap:8px; padding:4px 10px; border-bottom:1px solid var(--rule); }
+.saves { background:var(--paper); }
+.save-slot { font-weight:600; white-space:nowrap; }
+.save-main { flex:1; min-width:0; color:var(--soft); font-variant-numeric:tabular-nums; }
+.saves-note { color:var(--bad); padding:4px 10px; }
+.slotpick { position:absolute; left:8px; right:8px; bottom:30px; max-width:420px; background:var(--paper); border:1px solid #0005; border-radius:3px; z-index:6; }
+.slotpick > button { margin:6px 10px; }
+.save-btn { background:var(--paper); color:var(--ink); border-color:#b9c0b8; } .save-btn.bad { color:var(--bad); border-color:var(--bad); }
+@media (max-width:500px) { #tagkey { display:none; } } /* the lots table shows the same colours */
+
 /* wide screens: tables down both sides, the map between them */
 @media (min-width: 900px) {
   header { min-height:38px; }
   #site-title { display:block; }
   #kpis { justify-content:flex-end; } #kpis div { flex:0 0 auto; min-width:76px; padding:3px 12px; border-right:0; border-left:1px solid var(--rule); }
-  #sheet { display:flex; align-items:center; } #grade { flex:1; border-bottom:0; border-right:1px solid var(--rule); } .sheet-row { flex:0 0 340px; }
-  #grade .g-tab tbody { display:flex; } #grade .g-tab tr { flex:1; display:flex; flex-direction:column; border-right:1px solid var(--rule); } #grade .g-tab th, #grade .g-tab td { text-align:left; border-bottom:0; padding:2px 10px; }
+  #scout { display:grid; grid-template:auto auto minmax(0,1fr) / 300px minmax(0,1fr); }
+  #scout header { grid-column:1 / -1; } #map { grid-area:2 / 2 / 4 / 3; } .saves { grid-area:2 / 1; } #sheet { grid-area:3 / 1; border-top:0; }
   #site-body { display:grid; grid-template:minmax(0,1fr) auto / 268px minmax(0,1fr) 288px; }
   #left { order:0; } #stage { order:1; } #right { order:2; } #bar { order:3; }
   #left, #right { display:flex; flex-direction:column; min-height:0; overflow:auto; background:var(--paper); }

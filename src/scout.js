@@ -137,7 +137,7 @@ export function createScoutMap(el, { onPick, onInvalid }) {
   }).addTo(map);
 
   // Aerial photos over the shaded ground. Tiles that do not load simply leave the ground showing.
-  const photos = L.tileLayer(PHOTO_TILES, { attribution: PHOTO_CREDIT, minZoom: PHOTO_MIN_ZOOM, maxNativeZoom: PHOTO_MAX_ZOOM, maxZoom: 14, opacity: 0.85 });
+  const photos = L.tileLayer(PHOTO_TILES, { attribution: PHOTO_CREDIT, minZoom: PHOTO_MIN_ZOOM, maxNativeZoom: PHOTO_MAX_ZOOM, maxZoom: 14 });
   photos.on('tileload', (e) => { e.tile.style.width = e.tile.style.height = '256.6px'; }); // hides hairlines between tiles at part zoom steps
   let photosOn = false;
   const showPhotos = (on, button) => {
