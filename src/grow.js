@@ -56,11 +56,11 @@ export function streamBelow(dem, dam, maxCells = 400) {
   return out;
 }
 /** A first spot to show: the most new shoreline for the money among lakes a good deal bigger that cost no more than `budget`,
- *  else the cheapest bigger lake, else null. `extra(lake)` is what else the lake would cost there, such as moving a 4-lane road. */
+ *  else the cheapest of those, else the cheapest lake that is any bigger, else null. `extra(lake)` is what else the lake would cost there, such as moving a 4-lane road. */
 export function suggestDam(dem, dam, level, old, budget, extra = () => 0, step = 15) {
   const path = streamBelow(dem, dam);
   const shoreNow = shoreOf(old, dem);
-  let best = null, cheap = null;
+  let best = null, good = null, cheap = null;
   for (let k = step; k < path.length; k += step) {
     const [x, y] = path[k];
     if (dem.noBuild && dem.noBuild[y * dem.n + x]) break; // the stream runs into an existing lake
@@ -71,9 +71,11 @@ export function suggestDam(dem, dam, level, old, budget, extra = () => 0, step =
     if (l.status !== 'ok') continue;
     const cost = l.damCost + l.spillCost + l.addedAcres * LAND_COST_PER_ACRE + SITE_FIXED_COST + extra(l), c = { dam: d, cost, perMile: cost / Math.max(0.05, l.shorelineMiles - shoreNow) };
     if (!cheap || cost < cheap.cost) cheap = c;
-    if (cost <= budget && l.addedAcres > (l.acres - l.addedAcres) * GROW_SUGGEST_SHARE && (!best || c.perMile < best.perMile)) best = c;
+    if (l.addedAcres <= (l.acres - l.addedAcres) * GROW_SUGGEST_SHARE) continue;
+    if (!good || cost < good.cost) good = c;
+    if (cost <= budget && (!best || c.perMile < best.perMile)) best = c;
   }
-  return (best || cheap)?.dam || null;
+  return (best || good || cheap)?.dam || null;
 }
 
 // ---------- the town that is already there ----------

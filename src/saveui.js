@@ -90,8 +90,10 @@ document.addEventListener('lt:bought', () => {
 });
 document.addEventListener('lt:save', () => saveNow()); // before a bigger lake is planned, and once it is paid for
 // Autosave: every few seconds while the clock moves, and whenever the page is left or hidden.
+const showBtn = () => { btn.hidden = !(game.phase === 'sell' && game.sim); }; // not while a bigger lake is being planned
+setInterval(showBtn, 300);
 setInterval(() => {
-  btn.hidden = !(game.phase === 'sell' && game.sim);
+  showBtn();
   if (!btn.hidden && keyOf() !== lastKey && !game.sim.over) saveNow();
 }, 5000);
 for (const ev of ['pagehide', 'visibilitychange']) {

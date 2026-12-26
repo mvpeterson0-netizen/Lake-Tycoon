@@ -319,8 +319,8 @@ async function planGrowth() {
   setBusy('Looking down the valley…');
   await paint();
   const g = game.growing, extra = (l) => checkFlood(dem, l).moveCost;
-  let d = suggestDam(dem, home.dam, g.level, g.oldWater, game.cash * 0.6, extra);
-  if (!d && dem.size < SITE_MAX_M) { setBusy(null); await grow(); d = suggestDam(dem, home.dam, g.level, g.oldWater, game.cash * 0.6, extra); }
+  let d = suggestDam(dem, home.dam, g.level, g.oldWater, game.cash * 0.85, extra);
+  if (!d && dem.size < SITE_MAX_M) { setBusy(null); await grow(); d = suggestDam(dem, home.dam, g.level, g.oldWater, game.cash * 0.85, extra); }
   setBusy(null);
   if (!game.growing) return;
   if (d) { dam = d; wallMask = damCells(dem, dam); render(); fitLake(); draw(); if (lake.status === 'edge') growSoon(); }

@@ -1098,7 +1098,7 @@ export function bLotsHtml() {
   const sum = (ls, f) => ls.reduce((a, l) => a + f(l), 0), show = on.length ? on : all;
   const aLots = game.lots.filter((l) => l.active && !(l.row === 'B' && isDraft(l))), room = lakeUse(lakeAcres(), aLots).roomB;
   return `<div class="blots"><span>B lots</span><button data-b="0" class="chip${on.length ? '' : ' on'}">None</button><button data-b="1" class="chip${on.length === all.length ? ' on' : ''}">All ${all.length}</button></div>` +
-    note(`${on.length || all.length} lots across the road: land ${money(sum(show, landCost))}, asking ${money(sum(show, (l) => l.price))}`) +
+    note(`${on.length || all.length} lot${show.length === 1 ? '' : 's'} across the road: land ${money(sum(show, landCost))}, asking ${money(sum(show, (l) => l.price))}`) +
     (TOWN_RULES_ON ? table(row(game.growing ? 'Boats when full, no new B' : 'Boats when full, A only', ...useText(aLots)) +
       (on.length && on.length < all.length ? row(`With your ${on.length} B`, ...useText([...aLots, ...on])) : '') +
       row(`With all ${all.length} B`, ...useText([...aLots, ...all])) +

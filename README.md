@@ -21,6 +21,14 @@ Open a site directly with `#site=lat,lon`, e.g. `/#site=40.84,-92.88`.
 - **Dam**: tapping snaps to the nearest stream (flow accumulation after pit filling), places a wall across the valley, and fills everything upstream below the water level. Water spilling around the wall is flagged.
 - **Numbers**: acres, shoreline (stair-step corrected), depth and volume come from the grid. Costs use placeholder prices in `src/constants.js`; they are not researched.
 
+## A bigger lake
+
+- "Plan a dam downstream" (Dam panel) pauses the clock and reuses the dam and lot screens. The new dam holds the same water level, so it is taller; a lake can grow several times.
+- `src/grow.js` holds the rules: suggested spot, what goes under, the old dam, moved roads, the bill, filling. `plan.js` keeps new lots and roads as drafts (`batch` = expansion number) until the player pays, so leaving puts everything back.
+- Homes and sold lots under the new water are bought out at `BUY_OUT_FACTOR` times their value. Flooded roads are led round. A dam that cuts lots off or stands on them is refused. An old dam with a road on it stays, with a bridge; otherwise it is taken down.
+- The lake fills over `LAKE_FILL_MONTHS`; new lots sell once it is full. `game.oldDams` and `game.filling` are saved; older saves open without them.
+- All `GROW_*`, `OLD_DAM_*` and buy-out numbers are placeholders.
+
 ## Known limits
 
 - Existing reservoirs show as flat land at their water level in the elevation data, so they are drawn as outlines plus a name and cannot be "dug".
