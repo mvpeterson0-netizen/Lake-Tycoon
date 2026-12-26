@@ -269,7 +269,7 @@ export function buy(lake) {
   game.phase = 'sell';
   game.sel = null;
   for (const l of game.lots) { l.sold = false; l.home = null; }
-  game.sim = createSim({ cash: p.left, lots: game.lots, seed: 1 + Math.floor(Math.random() * 1e6), rules: TOWN_RULES_ON, damCost: lake.damCost });
+  game.sim = createSim({ cash: p.left, lots: game.lots, seed: 1 + Math.floor(Math.random() * 1e6), rules: TOWN_RULES_ON, damCost: lake.damCost, acres: lake.acres });
   game.speed = 0; // starts paused so the first roads and pipes can be planned
   syncServices();
   return true;

@@ -8,14 +8,14 @@ export const monthIndex = (sim) => Math.floor(sim.day / DAYS_PER_MONTH);
 export const emptyLedger = () => ({
   lotSales: 0, waterFees: 0, powerFees: 0, roads: 0, lines: 0, plants: 0, waterOps: 0, powerOps: 0,
   assessments: 0, grants: 0, loanIn: 0, loanPay: 0, loanPayoff: 0, damUpkeep: 0, inspections: 0, damOrders: 0, damRepair: 0,
-  crews: 0, repave: 0, services: 0, serviceUpkeep: 0, expansion: 0,
+  crews: 0, choiceIn: 0, choiceOut: 0, repave: 0, services: 0, serviceUpkeep: 0, expansion: 0,
 });
-const INCOME = ['lotSales', 'waterFees', 'powerFees', 'assessments', 'grants', 'loanIn'];
+const INCOME = ['lotSales', 'waterFees', 'powerFees', 'assessments', 'grants', 'loanIn', 'choiceIn'];
 export const ledgerIncome = (L) => INCOME.reduce((a, k) => a + L[k], 0);
 export const ledgerSpent = (L) => Object.keys(L).reduce((a, k) => a + (INCOME.includes(k) ? 0 : L[k]), 0);
 /** Fees less everything it takes to keep the town running: no lot sales, grants, one-off charges or new building. */
 export const operating = (L) => L.waterFees + L.powerFees - L.waterOps - L.powerOps - L.damUpkeep - L.inspections - L.damOrders -
-  L.crews - L.repave - L.serviceUpkeep - L.loanPay;
+  L.crews + L.choiceIn - L.choiceOut - L.repave - L.serviceUpkeep - L.loanPay;
 
 export function spend(sim, cat, amt) { sim.cash -= amt; sim.ledger[cat] += amt; }
 export function earn(sim, cat, amt) { sim.cash += amt; sim.ledger[cat] += amt; }

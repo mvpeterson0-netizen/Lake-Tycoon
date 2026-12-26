@@ -52,5 +52,7 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 
 - `src/simbase.js` shared readers and the ledger, `src/mood.js` why households are happy or not, `src/town.js` everything else (dam, road wear, incidents, petitions, demand, assessments, loans, grants, expansions). `src/sim.js` runs the month and calls them. All state is plain data in `sim.town` and is saved with the game.
 - `TOWN_RULES_ON` in `src/constants.js` is `false` until the screens for these rules exist. With it off the town plays exactly as before. Turning it on also upgrades older saves.
-- Every price and rate is in `src/constants.js`.
+- `src/choices.js` holds the questions the town asks (weeds, tournaments, rentals, docks and so on), each with two to four answers. `town.js` paces them: everything that asks for the player in a month counts first, and questions fill what is left up to `ASKS_PER_MONTH`. It also tracks boats per acre and water quality.
+- Prices and rates are in `src/constants.js`; what each answer does is in `src/choices.js`.
+- `ANSWERS=all node tools/town-run.mjs lakes.json 20` compares the answers to each question, one at a time.
 - `node tools/town-run.mjs lakes.json [games] [years]` plays measured lakes for many years under different choices.

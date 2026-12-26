@@ -121,9 +121,20 @@ export const INCIDENTS = {
   boat: { name: 'Boat stuck', weight: 2 },
 };
 export const INCIDENT_HOMES = 120;         // monthly chance = homes / this, so about one every 3 months at 40 homes
-export const INCIDENT_MAX_CHANCE = 0.8, INCIDENT_MAX_OPEN = 2;
+export const INCIDENT_MAX_CHANCE = 0.4, INCIDENT_MAX_OPEN = 2;
 export const CREW_COST_MIN = 300, CREW_COST_MAX = 900;
 export const INCIDENT_MOOD = -10, INCIDENT_GRACE_DAYS = 30; // affected homes, once it has been open this long
+// Choices (choices.js): enough to keep the player busy, fewer when other things already ask for attention
+export const ASKS_PER_MONTH = 1.2;         // aim for everything together: a month is 45 s at normal speed, so about one every 40 s
+export const CHOICE_MIN_HOMES = 3, CHOICE_MAX_OPEN = 2, CHOICE_MONTHS = 2; // months to answer
+export const CHOICE_MOOD_MIN = -10, CHOICE_MOOD_MAX = 8; // limits of the fading mood that answers leave behind
+export const BROKEN_PROMISE_MOOD = -8;     // raising rates after promising not to
+export const REPAVE_ASK_SHARE = 0.1;       // the to-do list asks for repaving once this share of the road length is worn
+// Boats and water quality. First guesses. B lots (across the street, row 'B') use the lake less than lakefront A lots.
+export const BOATS_OUT = { A: 0.15, B: 0.08 }; // boats on the water per home at a busy time
+export const BOAT_ACRES_GOOD = 3, BOAT_ACRES_BAD = 1, CROWDED_MOOD = -8; // acres per boat: no mood cost at GOOD, all of it at BAD
+export const WATER_NATURAL = 70, WATER_RECOVERY = 0.01, WATER_RUNOFF = 0.12; // quality drifts back to natural; homes per acre pull it down each month
+export const WATER_MOOD = [[20, -10], [70, 0], [95, 5]]; // quality and the mood that goes with it
 // Which lot sizes buyers want now (speeds sales up or slows them down; the range is a first guess)
 export const LOT_SIZES = [{ id: 'small', name: 'Small', below: 0.3 }, { id: 'standard', name: 'Standard', below: 1 }, { id: 'large', name: 'Large', below: Infinity }]; // acres
 export const DEMAND_MIN = 0.7, DEMAND_MAX = 1.3, DEMAND_MONTHS = 3;

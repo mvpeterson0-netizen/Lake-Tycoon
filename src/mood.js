@@ -2,7 +2,7 @@
 // `sim.town` (town.js) holds the state of the newer rules; without it only services and rates count.
 import {
   FAIR_RATE_TOTAL, TASTE_SPREAD, DRAINED_MOOD, SERVICES, ROAD_GOOD, ROAD_BAD, ROAD_MOOD, DAM_GRADES,
-  INCIDENT_MOOD, INCIDENT_GRACE_DAYS, PETITION_MIN_HIT,
+  INCIDENT_MOOD, INCIDENT_GRACE_DAYS, BOATS_OUT, BOAT_ACRES_GOOD, BOAT_ACRES_BAD, CROWDED_MOOD, WATER_MOOD, PETITION_MIN_HIT,
 } from './constants.js';
 import { clamp, over, occupied } from './simbase.js';
 
@@ -12,11 +12,25 @@ export const COMPLAINTS = {
   water: 'No water', power: 'No power', overWater: 'Water works overloaded', overPower: 'Power link overloaded',
   rates: 'Rates are too high', road: 'The road is worn out', dam: 'The dam is in poor shape', incident: 'Waiting for a repair crew',
   assess: 'The special assessment', drained: 'The lake is empty',
+  crowded: 'Too many boats', lakeWater: 'The water is murky',
 };
 
 export const damGrade = (rating) => DAM_GRADES.find((g) => rating >= g.from) || DAM_GRADES[DAM_GRADES.length - 1];
 export const roadKey = (l) => `s${l.seg}`;
 export const roadMood = (cond) => ROAD_MOOD * clamp((ROAD_GOOD - cond) / (ROAD_GOOD - ROAD_BAD), 0, 1);
+
+/** Sum of the running changes of one kind that answers to choices have left (0 when none). */
+export const mod = (sim, key) => (sim.town?.mods || []).reduce((a, x) => a + (x.key === key ? x.value : 0), 0);
+/** Lake acres per boat at a busy time; Infinity on an empty lake or when the lake's size is not known. */
+export function acresPerBoat(sim) {
+  const boats = occupied(sim).reduce((a, l) => a + (l.row === 'B' ? BOATS_OUT.B : BOATS_OUT.A), 0) * Math.max(0.1, 1 + mod(sim, 'traffic'));
+  return boats && sim.town.acres ? sim.town.acres / boats : Infinity;
+}
+export const crowdMood = (acres) => CROWDED_MOOD * clamp((BOAT_ACRES_GOOD - acres) / (BOAT_ACRES_GOOD - BOAT_ACRES_BAD), 0, 1);
+export function waterMood(q) {
+  const P = WATER_MOOD, i = q < P[1][0] ? 0 : 1;
+  return clamp(P[i][1] + ((q - P[i][0]) / (P[i + 1][0] - P[i][0])) * (P[i + 1][1] - P[i][1]), P[0][1], P[2][1]);
+}
 
 /** What is the same for every household this instant. Pass it on when asking about many lots. */
 export function moodContext(sim) {
@@ -24,6 +38,7 @@ export function moodContext(sim) {
   const t = sim.town;
   if (!t) return c;
   c.services = Object.keys(SERVICES).reduce((a, k) => a + (t.services[k] ? SERVICES[k].mood : 0), 0);
+  c.crowded = t.dam.drainLeft > 0 ? 0 : crowdMood(acresPerBoat(sim));
   for (const i of t.incidents) {
     if (sim.day - i.day < INCIDENT_GRACE_DAYS) continue;
     for (const id of i.lots) c.late.set(id, (c.late.get(id) || 0) + INCIDENT_MOOD);
@@ -51,6 +66,9 @@ export function moodParts(sim, l, ctx = moodContext(sim)) {
   const road = t.roads[roadKey(l)];
   if (road) add('road', roadMood(road.cond));
   add('petition', t.petitionMood);
+  add('crowded', ctx.crowded);
+  if (t.acres) add('lakeWater', waterMood(t.water));
+  add('choices', t.choiceMood);
   add('incident', ctx.late.get(l.id) || 0);
   return out;
 }

@@ -25,7 +25,8 @@ function lakeLots(s) {
 
 function play(s, o, seed) {
   const cash0 = K.STARTER_GRANT - startCost(s);
-  const sim = createSim({ cash: cash0, lots: lakeLots(s), seed, rules: o.rules !== false, damCost: s.lake.damCost * damK });
+  const sim = createSim({ cash: cash0, lots: lakeLots(s), seed, rules: o.rules !== false, damCost: s.lake.damCost * damK, acres: s.lake.acres });
+  if (o.bLots) for (let i = 0; i < s.lots.length * 0.7; i++) sim.lots.push({ ...sim.lots[i], id: sim.lots.length, row: 'B', acres: 0.4, suggested: 24000, price: 24000, home: null });
   const sites = [s], built = new Set(), lined = new Set();
   const it = (k) => { const S = sites[+k[0]], i = +k.slice(2); return k[1] === 'l' ? S.links[i] : S.segs[i]; };
   const roadC = (k) => it(k).ft * K.ROAD_COST_PER_FT + it(k).extra, lineC = (k) => it(k).ft * (K.WATER_LINE_PER_FT + K.POWER_LINE_PER_FT);
@@ -33,7 +34,7 @@ function play(s, o, seed) {
     for (const l of sim.lots) { l.roadOk = l.need.every((k) => built.has(k)); l.water = l.power = l.roadOk && sim.plants.water > 0 && l.need.every((k) => lined.has(k)); }
     T.syncRoads(sim, [...built].map((k) => ({ key: `s${k}`, ft: it(k).ft })));
   };
-  const out = { yr: [], low: cash0, choices: 0, left: 0, borrowed: 0, grants: [], expandedAt: null, ops: [], minorCost: 0, orders: 0, petitions: 0, offers: 0, repaved: 0, seen: new Set() };
+  const out = { yr: [], low: cash0, choices: 0, left: 0, borrowed: 0, grants: [], expandedAt: null, ops: [], minorCost: 0, orders: 0, petitions: 0, offers: 0, repaved: 0, seen: new Set(), asks: [], id: 1, offer: 1 };
   if (o.loan) { const a = Math.min(o.loan, T.loanRoom(sim)); out.room = T.loanRoom(sim); T.borrow(sim, a); out.borrowed = a; }
   const keep = 40000;
   for (let m = 0; m < YEARS * 12; m++) {
@@ -79,7 +80,7 @@ function play(s, o, seed) {
         const cur = sites.at(-1), acres = (S) => S.lots.reduce((a, l) => a + l.acres, 0);
         const dam = next.lake.damCost * damK, land = (Math.max(0, next.lake.acres - cur.lake.acres) + Math.max(0, acres(next) - acres(cur))) * K.LAND_COST_PER_ACRE + K.SITE_FIXED_COST;
         const award = Math.min(K.EXPANSION_GRANTS[t.expansions.length].max, dam * K.EXPANSION_GRANT_SHARE);
-        if (sim.cash > dam + land + 150000 - (t.peakPop >= K.EXPANSION_GRANTS[t.expansions.length].opens ? award / 3 : 0) && T.startExpansion(sim, { damCost: dam, landCost: land })) {
+        if (sim.cash > dam + land + 150000 - (t.peakPop >= K.EXPANSION_GRANTS[t.expansions.length].opens ? award / 3 : 0) && T.startExpansion(sim, { damCost: dam, landCost: land, acres: next.lake.acres })) {
           (out.expandedAt ??= []).push(m); sites.push(next); out.waitLots = true;
         }
       }
@@ -94,7 +95,17 @@ function play(s, o, seed) {
     for (let d = 0; d < 30; d += 5) { // crews go out within a few days
       [r] = advance(sim, 5).concat(r || []);
       if (t && !o.careless) for (const i of T.openIncidents(sim)) if (T.sendCrew(sim, i.id)) out.choices++;
+      if (t) for (const c of T.openChoices(sim)) {
+        const n = c.options.length, dice = (Math.imul(c.id * 31 + seed, 2654435761) >>> 0) / 4294967296;
+        const i = o.force?.[c.type] ?? { first: 0, middle: 1, last: n - 1, random: Math.floor(dice * n) }[o.answers || 'random'];
+        if (!T.choose(sim, c.id, i)) T.choose(sim, c.id, n - 1);
+      }
       if (m >= 60 && m < 120) for (const f of sim.offers) if (!out.seen.has(f.id)) { out.seen.add(f.id); out.offers++; }
+    }
+    if (t) {
+      // everything that asked for the player this month, by kind
+      const a = { crews: t.incidents.filter((x) => x.id >= out.id).length, choices: t.choices.filter((x) => x.id >= out.id).length, petitions: t.petitions.filter((x) => x.id >= out.id).length, offers: sim.nextOffer - out.offer, repave: T.repaveDue(sim) && !out.due ? 1 : 0, build: (r.ledger.roads > 0) + (r.ledger.lines + r.ledger.plants > 0) };
+      out.id = t.nextId; out.offer = sim.nextOffer; out.due = T.repaveDue(sim); out.asks.push(a); out.water = t.water;
     }
     out.ops.push(r.operating); out.left += r.movedOut; out.low = Math.min(out.low, sim.cash);
     for (const k of ['crews', 'repave', 'damUpkeep', 'inspections', 'damOrders']) out.minorCost += r.ledger[k];
@@ -113,10 +124,30 @@ function play(s, o, seed) {
 const CASES = {
   'older rules only': { rules: false }, normal: {}, 'never borrows': { borrow: false }, 'ignores every task': { careless: true }, 'minimal upkeep': { upkeep: 'minimal' }, 'extra upkeep': { upkeep: 'extra' },
   'all services': { services: true }, 'rates 1.5%': { rate: 0.015 }, 'services + 1.5%': { services: true, rate: 0.015 }, 'loan 250k day one': { loan: 250000 }, 'borrows the most': { loan: Infinity }, 'charge 2% y5': { assess: 0.02 }, 'charge 2% needed': { assess: 0.02, need: true }, 'charge 2% yearly': { assess: 0.02, every: 12 },
-  'dam fails y3': { fail: 36 }, 'dam fails y10': { fail: 120 }, expands: { expand: true },
+  'answers first': { answers: 'first' }, 'answers middle': { answers: 'middle' }, 'answers last': { answers: 'last' }, 'with B lots': { bLots: true }, 'dam fails y3': { fail: 36 }, 'dam fails y10': { fail: 120 }, expands: { expand: true },
 };
 const k = (v) => (v == null ? '-' : `${Math.round(v / 1000)}k`);
+/** Average asks a game year between two months, and what they were: total (choices/crews/other), busiest month in brackets. */
+function asksIn(R, a, b) {
+  const all = R.flatMap((r) => r.asks.slice(a, b)), yr = (f) => ((all.reduce((s, x) => s + f(x), 0) / Math.max(1, all.length)) * 12).toFixed(1);
+  const sum = (x) => Object.values(x).reduce((s, v) => s + v, 0);
+  return `${yr(sum)} (${yr((x) => x.choices)}/${yr((x) => x.crews)}/${yr((x) => sum(x) - x.choices - x.crews)}) [${Math.max(0, ...all.map(sum))}]`;
+}
 const only = process.env.CASES?.split(',');
+if (process.env.ANSWERS) { // compare the answers to each question: the rest are answered at random, and only one question is pinned
+  const { CHOICES } = await import('../src/choices.js');
+  const use = lakes.filter((l) => l.lots.length >= 12 && K.STARTER_GRANT - startCost(l) > 150000).filter((l, i) => i % 3 === 0).slice(0, 6);
+  for (const type of process.env.ANSWERS === 'all' ? Object.keys(CHOICES) : process.env.ANSWERS.split(',')) {
+    const c = { h: 30, dam: 400000, luck: 1, lots: [0, 1] };
+    const rows = CHOICES[type].options(c).map((x, i) => [0, 0.015].map((rate) => {
+      const R = use.flatMap((s) => Array.from({ length: +N }, (_, j) => play(s, { force: { [type]: i }, rate }, j + 1)));
+      const avg = (f) => R.reduce((a, r) => a + f(r), 0) / R.length;
+      return [avg((r) => r.yr.at(-1)?.cash || 0), avg((r) => r.yr.reduce((a, y) => a + y.pop, 0) / r.yr.length)];
+    }));
+    console.log(type.padEnd(11), rows.map((r) => r.map(([cash, pop], j) => `${Math.round((cash - rows[0][j][0]) / 1000)}k ${(pop - rows[0][j][1]).toFixed(1)}p`).join(' / ')).join('  |  '));
+  }
+  process.exit();
+}
 for (const name of [...new Set(lakes.map((l) => l.name))]) {
   const all = lakes.filter((l) => l.name === name && l.lots.length >= 12);
   const fits = all.filter((l) => K.STARTER_GRANT - startCost(l) > 0);
@@ -132,7 +163,7 @@ for (const name of [...new Set(lakes.map((l) => l.name))]) {
       const y = (n, f) => med(R.map((r) => r.yr[n - 1]?.[f] ?? 0));
       const g = (id, p) => med(R.map((r) => r.grants.find((x) => x[0] === id && x[1] === p)?.[2] ?? 999));
       console.log(`${cn.padEnd(19)} bust ${R.filter((r) => r.over).length} low ${k(med(R.map((r) => r.low)))} profit from mo ${med(R.map((r) => r.pos ?? 999))} op/mo y5/10/20 ${[5, 10, 20].map((n) => Math.round(y(n, 'op'))).join('/')} pop ${[2, 5, 10, 20].map((n) => y(n, 'pop')).join('/')} cash ${[2, 5, 10, 20].map((n) => k(y(n, 'cash'))).join('/')} left ${med(R.map((r) => r.left))} borrowed ${k(med(R.map((r) => r.borrowed)))}` +
-        (o.rules === false ? '' : ` settle mo ${[1, 2, 3].map((p) => g('settlement', p)).join('/')} petitions ${med(R.map((r) => r.petitions))} crews/yr ${(med(R.map((r) => r.choices)) / YEARS).toFixed(1)} y5-10 offers ${med(R.map((r) => r.offers)) / 5} repaves ${med(R.map((r) => r.repaved)) / 5}${o.loan ? ` room ${k(R[0].room)}` : ''}`) +
+        (o.rules === false ? '' : ` settle mo ${[1, 2, 3].map((p) => g('settlement', p)).join('/')} petitions ${med(R.map((r) => r.petitions))} water ${Math.round(med(R.map((r) => r.water ?? 0)))} asks/yr ${[[0, 24], [24, 60], [60, 120], [120, 240]].map(([a, b]) => asksIn(R, a, b)).join(' ; ')}${o.loan ? ` room ${k(R[0].room)}` : ''}`) +
         (o.expand ? ` | expanded mo ${[0, 1, 2].map((i) => med(R.map((r) => r.expandedAt?.[i] ?? 999))).join('/')} exp1 parts ${[1, 2, 3].map((p) => g('expansion1', p)).join('/')}` : ''));
     }
   }

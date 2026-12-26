@@ -10,33 +10,39 @@ import {
   LOAN_RATE, LOAN_MONTHS, LOAN_MIN, LOAN_VALUE_SHARE, LOAN_LOT_SHARE,
   GRANT_HOMES_SHARE, SETTLEMENT_GRANT, EXPANSION_GRANT_SHARE, EXPANSION_GRANTS, MARINA_GRANT, RANKS,
   DAM_START_RATING, DAM_INSPECTION_COST, DAM_UPKEEP, DAM_GRADES, DAM_ORDER_SHARE, DAM_FAILURE_SHARE, DAM_DRAINED_MONTHS, LAKE_FILL_MONTHS,
+  ASKS_PER_MONTH, CHOICE_MIN_HOMES, CHOICE_MAX_OPEN, CHOICE_MONTHS, CHOICE_MOOD_MIN, CHOICE_MOOD_MAX, BROKEN_PROMISE_MOOD, REPAVE_ASK_SHARE,
+  WATER_NATURAL, WATER_RECOVERY, WATER_RUNOFF, BOAT_ACRES_GOOD,
   LEAVE_SAT, LEAVE_MONTHS, FAIR_RATE_TOTAL, BANKRUPT_MONTHS, RESIDENTS,
 } from './constants.js';
 import { DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, operating, spend, earn, homes, occupied, population, propertyValue, full } from './simbase.js';
-import { COMPLAINTS, complaints, damGrade, roadKey, moodContext, moodParts, BASE_MOOD } from './mood.js';
+import { COMPLAINTS, complaints, damGrade, roadKey, moodContext, moodParts, mod, acresPerBoat, BASE_MOOD } from './mood.js';
+import { CHOICES, choiceTitle, choiceOptions, effectLines } from './choices.js';
 
 const newDam = (cost) => ({ cost, condition: DAM_START_RATING, rating: DAM_START_RATING, upkeep: 'standard', order: null, drainLeft: 0, failures: 0 });
-export function newTown({ damCost = 0, seed = 1 } = {}) {
+export function newTown({ damCost = 0, acres = 0, seed = 1 } = {}) {
   return {
     dice: (seed ^ 0x5bd1e995) | 0, // its own dice, so the older rules roll the same numbers with or without these
     nextId: 1, dam: newDam(damCost), services: {}, roads: {}, incidents: [],
     petitions: [], petitionMood: 0, petitionRest: {}, assessMood: 0, lastAssess: null,
     demand: Object.fromEntries(LOT_SIZES.map((s) => [s.id, 1])),
     loans: [], grants: {}, expansions: [], marina: null, // marina: { open: bool }, set by the marina feature when it is built
+    acres, water: WATER_NATURAL, mods: [], choices: [], choiceRest: {}, choiceMood: 0, gambles: [], promise: null,
+    busy: 0, seenOffer: 1, seenId: 1, askedRepave: false,
     peakPop: 0, profits: [], marinaMonths: 0,
   };
 }
 /** Fill in whatever an older save lacks. `rules` turns these rules on for a save from before they existed. */
-export function upgradeSim(sim, { rules = false, damCost = 0 } = {}) {
+export function upgradeSim(sim, { rules = false, damCost = 0, acres = 0 } = {}) {
   sim.ledger = { ...emptyLedger(), ...sim.ledger };
   if (!sim.town) {
     delete sim.town;
     if (!rules) return sim;
-    sim.town = { ...newTown({ damCost, seed: Math.round(sim.day) + 1 }), peakPop: Math.max(0, ...sim.history.map((r) => r.pop || 0)) };
+    sim.town = { ...newTown({ damCost, acres, seed: Math.round(sim.day) + 1 }), peakPop: Math.max(0, ...sim.history.map((r) => r.pop || 0)) };
   } else {
-    const d = newTown({ damCost });
+    const d = newTown({ damCost, acres });
     sim.town = { ...d, ...sim.town, dam: { ...d.dam, ...sim.town.dam }, demand: { ...d.demand, ...sim.town.demand } };
   }
+  sim.town.seenOffer = Math.max(sim.town.seenOffer, sim.nextOffer - sim.offers.length);
   for (const l of occupied(sim)) l.home.taste ??= newTaste(sim);
   return sim;
 }
@@ -55,7 +61,7 @@ export const drained = (sim) => !!sim.town && sim.town.dam.drainLeft > 0;
 
 // ---------- what buyers want ----------
 export const lotSize = (l) => LOT_SIZES.find((s) => l.acres < s.below).id;
-export const demandFor = (sim, l) => (sim.town ? sim.town.demand[lotSize(l)] : 1);
+export const demandFor = (sim, l) => (sim.town ? sim.town.demand[lotSize(l)] * Math.max(0.1, 1 + mod(sim, 'sales')) : 1);
 
 // ---------- services ----------
 export function buildService(sim, id) {
@@ -85,6 +91,12 @@ export function repave(sim, key) {
 }
 export const wornRoads = (sim) => Object.entries(sim.town?.roads || {}).filter(([, r]) => r.cond < ROAD_TODO_BELOW).map(([key, r]) => ({ key, ...r })).sort((a, b) => a.cond - b.cond);
 
+/** Is enough road worn that the player should be asked about it? */
+export function repaveDue(sim) {
+  const ft = (list) => list.reduce((a, r) => a + r.ft, 0);
+  return ft(wornRoads(sim)) > REPAVE_ASK_SHARE * ft(Object.values(sim.town?.roads || {}));
+}
+
 // ---------- incidents ----------
 /** Incidents that have happened by now (the next one is drawn a little ahead, so it can land mid-month). */
 export const openIncidents = (sim) => (sim.town?.incidents || []).filter((i) => i.day <= sim.day);
@@ -97,7 +109,7 @@ export function sendCrew(sim, id) {
 }
 function drawIncident(sim) {
   const t = sim.town, hs = occupied(sim);
-  const happens = roll(t) < Math.min(INCIDENT_MAX_CHANCE, hs.length / INCIDENT_HOMES);
+  const happens = roll(t) < Math.min(INCIDENT_MAX_CHANCE, hs.length / INCIDENT_HOMES) * Math.max(0, 1 + mod(sim, 'incidents'));
   if (!happens || t.incidents.length >= INCIDENT_MAX_OPEN) return;
   const types = Object.keys(INCIDENTS).filter((k) => k !== 'boat' || !drained(sim));
   let w = roll(t) * types.reduce((a, k) => a + INCIDENTS[k].weight, 0);
@@ -217,7 +229,7 @@ export function payDamOrder(sim) {
 /** A failure: the repair bill at once, an empty lake for months, and buyers walk away. */
 export function failDam(sim) {
   const d = sim.town.dam;
-  const cost = d.cost * DAM_FAILURE_SHARE;
+  const cost = d.cost * DAM_FAILURE_SHARE * Math.max(0, 1 - mod(sim, 'damCover'));
   spend(sim, 'damRepair', cost);
   Object.assign(d, { order: null, condition: DAM_START_RATING, rating: DAM_START_RATING, drainLeft: DAM_DRAINED_MONTHS, failures: d.failures + 1 });
   sim.offers = [];
@@ -244,11 +256,11 @@ function stepDam(sim, m) {
 
 // ---------- expansions ----------
 export const expanding = (sim) => sim.town?.expansions.find((e) => !e.full) || null;
-/** Start a taller dam downstream. `landCost` is the newly flooded land plus the new shore lots. */
-export function startExpansion(sim, { damCost, landCost = 0 }) {
+/** Start a taller dam downstream. `acres` is the size of the bigger lake. `landCost` is the newly flooded land plus the new shore lots. */
+export function startExpansion(sim, { damCost, landCost = 0, acres = 0 }) {
   if (!ready(sim, damCost + landCost) || !(damCost > 0) || expanding(sim) || drained(sim)) return false;
   spend(sim, 'expansion', damCost + landCost);
-  sim.town.expansions.push({ n: sim.town.expansions.length + 1, damCost, landCost, fillLeft: LAKE_FILL_MONTHS, full: false });
+  sim.town.expansions.push({ n: sim.town.expansions.length + 1, damCost, landCost, acres, fillLeft: LAKE_FILL_MONTHS, full: false });
   return true;
 }
 /** Put the new shore's lots on the market once the bigger lake is full. Ids follow on from the lots already there. */
@@ -265,6 +277,7 @@ function stepExpansion(sim) {
   const e = expanding(sim);
   if (!e || drained(sim) || --e.fillLeft > 0) return;
   e.full = true;
+  if (e.acres) sim.town.acres = e.acres;
   sim.town.dam = { ...newDam(e.damCost), upkeep: sim.town.dam.upkeep, failures: sim.town.dam.failures };
   tell(sim, 'lakeFull', { n: e.n });
 }
@@ -329,6 +342,100 @@ export function rank(sim) {
   return { ...RANKS[i], next: RANKS[i + 1] || null };
 }
 
+// ---------- the lake's water ----------
+function stepWater(sim) {
+  const t = sim.town;
+  if (!t.acres || t.dam.drainLeft > 0) return;
+  const load = (occupied(sim).length / t.acres) * WATER_RUNOFF * Math.max(0, 1 + mod(sim, 'runoff'));
+  t.water = clamp(t.water + (WATER_NATURAL - t.water) * WATER_RECOVERY - load, 0, 100);
+}
+
+// ---------- choices ----------
+const openNow = (sim) => (sim.town?.choices || []).filter((c) => c.day <= sim.day);
+/** Questions waiting for an answer: [{ id, type, title, lots, months, options: [{ label, cash, can, effects }] }]. */
+export const openChoices = (sim) => openNow(sim).map((c) => ({
+  id: c.id, type: c.type, title: choiceTitle(c), lots: c.lots, months: Math.max(1, c.due - monthIndex(sim) + 1),
+  options: choiceOptions(c).map((o) => ({ label: o.label, cash: o.cash || 0, can: !(o.cash < 0) || sim.cash >= -o.cash, effects: effectLines(o, c.lots) })),
+}));
+function applyEffects(sim, o, lots = []) {
+  const t = sim.town;
+  if (o.cash > 0) earn(sim, 'choiceIn', o.cash);
+  if (o.cash < 0) spend(sim, 'choiceOut', -o.cash);
+  if (o.mood) t.choiceMood = clamp(t.choiceMood + o.mood, CHOICE_MOOD_MIN, CHOICE_MOOD_MAX);
+  if (o.water) t.water = clamp(t.water + o.water, 0, 100);
+  for (const [key, [value, left]] of Object.entries(o.mods || {})) t.mods.push({ key, value, left });
+  (o.taste || []).forEach((v, i) => { const h = sim.lots[lots[i]]?.home; if (h) h.taste = clamp((h.taste || 0) + v, -TASTE_SPREAD, TASTE_SPREAD); });
+  if (o.grow) { const h = sim.lots[lots[0]]?.home; if (h) h.level = Math.min(RESIDENTS.length, h.level + 1); }
+  if (o.promise) t.promise = { rate: sim.rates.water + sim.rates.power, left: o.promise };
+}
+/** Answer a question. False when it is gone or the answer costs more than the cash on hand. */
+export function choose(sim, id, index) {
+  const c = openNow(sim).find((x) => x.id === id), o = c && choiceOptions(c)[index];
+  if (!o || !ready(sim, o.cash < 0 ? -o.cash : -Infinity)) return false;
+  settle(sim, c, o);
+  return true;
+}
+function settle(sim, c, o) {
+  const t = sim.town;
+  applyEffects(sim, o, c.lots);
+  if (o.gamble) t.gambles.push({ type: c.type, left: o.gamble.after, won: roll(t) < o.gamble.chance, win: o.gamble.win, lose: o.gamble.lose, text: o.gamble.text });
+  t.choices = t.choices.filter((x) => x !== c);
+}
+function stepChoices(sim, m) {
+  const t = sim.town;
+  t.choiceMood = Math.abs(t.choiceMood) < 0.05 ? 0 : t.choiceMood * MOOD_FADE;
+  const income = mod(sim, 'income');
+  if (income > 0) earn(sim, 'choiceIn', income);
+  if (income < 0) spend(sim, 'choiceOut', -income);
+  t.mods = t.mods.map((x) => ({ ...x, left: x.left - 1 })).filter((x) => x.left > 0);
+  t.gambles = t.gambles.filter((g) => {
+    if (--g.left > 0) return true;
+    applyEffects(sim, g.won ? g.win : g.lose);
+    tell(sim, 'gamble', { text: g.text, won: g.won, effects: effectLines(g.won ? g.win : g.lose) });
+    return false;
+  });
+  if (t.promise) {
+    if (sim.rates.water + sim.rates.power > t.promise.rate + 1e-9) {
+      t.choiceMood = clamp(t.choiceMood + BROKEN_PROMISE_MOOD, CHOICE_MOOD_MIN, CHOICE_MOOD_MAX);
+      t.promise = null;
+      tell(sim, 'promiseBroken');
+    } else if (--t.promise.left <= 0) t.promise = null;
+  }
+  for (const c of t.choices.filter((x) => m >= x.due)) { settle(sim, c, choiceOptions(c).at(-1)); tell(sim, 'choiceLapsed', { title: choiceTitle(c) }); }
+}
+const NEEDS = {
+  smallHome: (l) => l.home.level < RESIDENTS.length,
+  lakefront: (l) => l.row !== 'B',
+};
+/** Ask something new when the month has been quiet. Everything else that asked for the player this month counts first, so a big
+ *  town with many repairs gets fewer questions and a small finished one still gets some. */
+function drawChoices(sim, m) {
+  const t = sim.town, hs = occupied(sim), L = sim.ledger;
+  const worn = repaveDue(sim), offers = sim.nextOffer - t.seenOffer;
+  const other = offers + t.incidents.filter((i) => i.id >= t.seenId).length + t.petitions.filter((p) => p.id >= t.seenId).length +
+    (worn && !t.askedRepave ? 1 : 0) + (L.roads > 0 ? 1 : 0) + (L.lines + L.plants > 0 ? 1 : 0);
+  t.askedRepave = worn; t.seenOffer = sim.nextOffer; t.seenId = t.nextId;
+  t.busy = clamp(t.busy + ASKS_PER_MONTH - other, -2, 2);
+  if (hs.length < CHOICE_MIN_HOMES || drained(sim)) return;
+  const s = {
+    homes: hs.length, pop: population(sim), unsold: sim.lots.filter((l) => l.active && !l.sold && l.roadOk).length,
+    water: t.acres ? t.water : 100, crowded: acresPerBoat(sim) < BOAT_ACRES_GOOD, damCost: t.dam.cost, promise: t.promise,
+  };
+  while (t.busy >= 1 && t.choices.length < CHOICE_MAX_OPEN) {
+    const picks = (d) => hs.filter((l) => !d.needs || NEEDS[d.needs](l));
+    const can = Object.entries(CHOICES).filter(([k, d]) => m >= (t.choiceRest[k] ?? -1) && (!d.when || d.when(s)) && picks(d).length >= (d.lots || 0));
+    if (!can.length) return;
+    let w = roll(t) * can.reduce((a, [, d]) => a + d.weight, 0);
+    const [type, d] = can.find(([, x]) => (w -= x.weight) < 0) || can[0];
+    const from = picks(d), lots = [];
+    while (lots.length < (d.lots || 0)) lots.push(from.splice(Math.floor(roll(t) * from.length), 1)[0].id);
+    t.choices.push({ id: t.nextId++, type, lots, h: hs.length, dam: t.dam.cost, luck: 0.8 + roll(t) * 0.4, day: sim.day + roll(t) * DAYS_PER_MONTH, due: m + CHOICE_MONTHS });
+    t.seenId = t.nextId;
+    t.choiceRest[type] = m + d.rest;
+    t.busy -= 1;
+  }
+}
+
 // ---------- the month ----------
 /** Called by sim.js at each month end, after households have reacted and fees are in. */
 export function townMonth(sim, m) {
@@ -336,11 +443,14 @@ export function townMonth(sim, m) {
   t.assessMood = Math.abs(t.assessMood) < 0.05 ? 0 : t.assessMood * MOOD_FADE;
   for (const r of Object.values(t.roads)) r.cond = Math.max(0, r.cond - (ROAD_WEAR_PER_YEAR * r.wear) / 12);
   for (const k of Object.keys(t.services)) if (SERVICES[k]) spend(sim, 'serviceUpkeep', SERVICES[k].upkeep);
+  stepChoices(sim, m);
+  stepWater(sim);
   stepPetitions(sim, m);
   stepExpansion(sim);
   stepDam(sim, m);
   stepLoans(sim);
   drawIncident(sim);
+  drawChoices(sim, m);
   if ((m + 1) % DEMAND_MONTHS === 0) for (const k of Object.keys(t.demand)) t.demand[k] = clamp(1 + (t.demand[k] - 1) * 0.6 + (roll(t) - 0.5) * 0.5, DEMAND_MIN, DEMAND_MAX);
   const pop = population(sim);
   t.peakPop = Math.max(t.peakPop, pop);
@@ -377,7 +487,8 @@ export function townRequests(sim) {
   }
   if (t.dam.order) out.push({ kind: 'dam', cost: t.dam.order.cost, urgency: 60, text: `Dam rated ${damGrade(t.dam.rating).name.toLowerCase()}, repair $${Math.round(t.dam.order.cost / 1000)}k` });
   const worn = wornRoads(sim);
-  if (worn.length) out.push({ kind: 'repave', key: worn[0].key, lot: sim.lots.find((l) => roadKey(l) === worn[0].key)?.id, cost: repaveCost(sim, worn[0].key), urgency: 30, text: `${worn.length} worn road ${worn.length === 1 ? 'stretch' : 'stretches'} to repave` });
+  for (const c of openChoices(sim)) out.push({ kind: 'choice', id: c.id, lot: c.lots[0], urgency: 45, text: `${c.title}, ${c.months} ${c.months === 1 ? 'month' : 'months'} to answer` });
+  if (repaveDue(sim)) out.push({ kind: 'repave', key: worn[0].key, lot: sim.lots.find((l) => roadKey(l) === worn[0].key)?.id, cost: repaveCost(sim, worn[0].key), urgency: 30, text: `${worn.length} worn road ${worn.length === 1 ? 'stretch' : 'stretches'} to repave` });
   return out;
 }
 /** Households one bad month or more into leaving. */

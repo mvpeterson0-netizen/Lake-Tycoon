@@ -1,0 +1,161 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as K from '../src/constants.js';
+import { createSim, advance, buildPlant, requests, setRate, population } from '../src/sim.js';
+import { CHOICES, choiceOptions, effectLines } from '../src/choices.js';
+import { mod, moodParts, waterMood, crowdMood, acresPerBoat } from '../src/mood.js';
+import * as T from '../src/town.js';
+
+const town = (n = 30, { homes = n, seed = 3, acres = 30, cash = 1e6 } = {}) => {
+  const lots = Array.from({ length: n }, (_, i) => ({ id: i, seg: Math.floor(i / 4), active: true, suggested: 48000, price: 48000, acres: 0.4, roadOk: true, water: true, power: true }));
+  const sim = createSim({ cash, lots, seed, rules: true, damCost: 400000, acres });
+  for (let i = 0; i <= n / 20; i++) { buildPlant(sim, 'water'); buildPlant(sim, 'power'); }
+  for (let i = 0; i < homes; i++) { lots[i].sold = true; lots[i].home = { level: 1, occupied: true, unhappy: 0, taste: 0 }; }
+  T.syncRoads(sim, Array.from({ length: Math.ceil(n / 4) }, (_, s) => ({ key: `s${s}`, ft: 400 })));
+  return sim;
+};
+const ask = (sim, type, lots = []) => { const c = { id: 900, type, lots, h: 30, dam: 400000, luck: 1, day: sim.day, due: 99999 }; sim.town.choices = [c]; return c; };
+const month = (sim) => advance(sim, 30);
+
+test('every question has two to four answers, and none is plainly worse than another', () => {
+  // Everything put on a "more is better" scale: money over the whole term, then each other effect on its own.
+  const value = (o) => {
+    const v = { cash: o.cash || 0, mood: o.mood || 0, water: o.water || 0, grow: o.grow ? 1 : 0, freedom: -(o.promise || 0), certain: o.gamble ? 0 : 1 };
+    (o.taste || []).forEach((t, i) => { v[`taste${i}`] = t; });
+    for (const [k, [x, n]] of Object.entries(o.mods || {})) {
+      if (k === 'income') v.cash += x * n; else v[k] = (['traffic', 'incidents', 'powerCost', 'runoff'].includes(k) ? -1 : 1) * x * n;
+    }
+    if (o.gamble) for (const [e, p] of [[o.gamble.win, o.gamble.chance], [o.gamble.lose, 1 - o.gamble.chance]]) for (const [k, x] of Object.entries(value(e))) if (k !== 'certain') v[k] = (v[k] || 0) + x * p;
+    return v;
+  };
+  for (const h of [5, 30, 200]) for (const [type, d] of Object.entries(CHOICES)) {
+    const os = d.options({ h, dam: 400000, luck: 1, lots: [0, 1] });
+    assert.ok(os.length >= 2 && os.length <= 4, type);
+    assert.ok(!(os.at(-1).cash < 0), `${type}: the answer used when time runs out must be free`);
+    const V = os.map(value);
+    V.forEach((a, i) => V.forEach((b, j) => {
+      if (i === j) return;
+      const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])];
+      assert.ok(keys.some((k) => (a[k] || 0) > (b[k] || 0) + 1e-9), `${type}: "${os[i].label}" is never better than "${os[j].label}" at ${h} homes`);
+    }));
+    for (const o of os) assert.ok(effectLines(o, [0, 1]).every((t) => t && !/undefined|NaN/.test(t)));
+  }
+});
+test('about one thing a month asks for the player, on small and large lakes alike, never a flood', () => {
+  for (const n of [15, 40, 120, 300]) {
+    const sim = town(n, { acres: n * 0.8, cash: 1e8 });
+    let asks = 0, busiest = 0, last = sim.town.nextId;
+    for (let m = 0; m < 120; m++) {
+      month(sim);
+      const fresh = [...sim.town.incidents, ...sim.town.choices, ...sim.town.petitions].filter((x) => x.id >= last).length;
+      last = sim.town.nextId; asks += fresh; busiest = Math.max(busiest, fresh);
+      assert.ok(sim.town.choices.length <= K.CHOICE_MAX_OPEN);
+      for (const c of sim.town.choices) c.day = Math.min(c.day, sim.day);
+      for (const c of T.openChoices(sim)) assert.ok(T.choose(sim, c.id, 0) || T.choose(sim, c.id, c.options.length - 1));
+      for (const i of sim.town.incidents) i.day = Math.min(i.day, sim.day);
+      for (const i of T.openIncidents(sim)) T.sendCrew(sim, i.id);
+      for (const w of T.wornRoads(sim)) T.repave(sim, w.key);
+      T.payDamOrder(sim);
+    }
+    assert.ok(asks / 10 > 9 && asks / 10 < 18, `${n} homes: ${asks / 10} a year`);
+    assert.ok(busiest <= 4, `${n} homes: ${busiest} in one month`);
+  }
+});
+test('an answer moves money, mood and water, and its running changes end on time', () => {
+  const sim = town();
+  sim.town.water = 50;
+  ask(sim, 'weeds');
+  const [cut] = choiceOptions(sim.town.choices[0]), c = sim.cash;
+  assert.ok(requests(sim).some((q) => q.kind === 'choice' && q.id === 900));
+  assert.ok(T.choose(sim, 900, 0));
+  assert.equal(sim.cash, c + cut.cash);
+  assert.equal(sim.town.water, 58);
+  assert.equal(T.choose(sim, 900, 0), false); // already answered
+  ask(sim, 'daypass');
+  T.choose(sim, 900, 0);
+  assert.equal(mod(sim, 'traffic'), 0.4);
+  const rent = mod(sim, 'income');
+  assert.ok(rent > 0);
+  sim.town.choices = [];
+  let earned = 0;
+  for (let i = 0; i < 12; i++) { const before = mod(sim, 'income'); assert.ok(before >= rent); month(sim); earned += sim.report.ledger.choiceIn; sim.town.choices = []; }
+  assert.equal(earned, rent * 12);
+  assert.equal(mod(sim, 'traffic'), 0);
+});
+test('an answer that costs more than the cash on hand is refused', () => {
+  const sim = town();
+  ask(sim, 'festival');
+  sim.cash = 10;
+  assert.equal(T.openChoices(sim)[0].options[0].can, false);
+  assert.equal(T.choose(sim, 900, 0), false);
+  assert.equal(T.choose(sim, 900, 2), true);
+});
+test('a question nobody answers settles as its last answer', () => {
+  const sim = town();
+  const c = ask(sim, 'freeze'); c.due = 0;
+  month(sim);
+  assert.equal(sim.town.choices.some((x) => x.id === 900), false);
+  assert.equal(sim.town.choiceMood, -1);
+  assert.ok(sim.events.some((e) => e.type === 'choiceLapsed'));
+});
+test('a promise not to raise rates costs mood only when it is broken', () => {
+  const sim = town();
+  ask(sim, 'freeze'); T.choose(sim, 900, 1);
+  setRate(sim, 'water', 0.004); month(sim);
+  assert.ok(sim.town.promise);
+  setRate(sim, 'water', 0.008);
+  const before = sim.town.choiceMood;
+  month(sim);
+  assert.equal(sim.town.promise, null);
+  assert.ok(sim.town.choiceMood < before - 6);
+});
+test('dam insurance pays its share of the failure bill', () => {
+  for (const [i, share] of [[0, 0], [1, 0.5], [2, 1]]) {
+    const sim = town();
+    ask(sim, 'cover'); T.choose(sim, 900, i);
+    const c = sim.cash;
+    T.failDam(sim);
+    assert.equal(c - sim.cash, 400000 * K.DAM_FAILURE_SHARE * share);
+  }
+});
+test('a risky answer is settled later, sometimes well and sometimes badly', () => {
+  const seen = new Set();
+  for (let seed = 1; seed <= 30; seed++) {
+    const sim = town(10, { seed });
+    ask(sim, 'power'); T.choose(sim, 900, 1);
+    assert.equal(mod(sim, 'powerCost'), 0);
+    month(sim);
+    seen.add(mod(sim, 'powerCost'));
+  }
+  assert.deepEqual([...seen].sort(), [-0.12, 0.25]);
+});
+test('questions about lots only name homes they fit', () => {
+  const sim = town(12);
+  sim.lots.forEach((l, i) => { if (i % 2) l.row = 'B'; });
+  let docks = 0;
+  for (let m = 0; m < 240; m++) {
+    month(sim);
+    for (const c of sim.town.choices) {
+      assert.ok(c.lots.every((id) => sim.lots[id].home));
+      assert.equal(new Set(c.lots).size, c.lots.length);
+      if (c.type === 'dock') { docks++; assert.notEqual(sim.lots[c.lots[0]].row, 'B'); }
+    }
+  }
+  assert.ok(docks > 0);
+});
+test('boats crowd a small lake, and B lots add fewer boats than A lots', () => {
+  const small = town(30, { acres: 8 }), big = town(30, { acres: 80 });
+  assert.ok(moodParts(small, small.lots[0]).find((p) => p.key === 'crowded').value < -3);
+  assert.equal(moodParts(big, big.lots[0]).some((p) => p.key === 'crowded'), false);
+  const a = acresPerBoat(small);
+  small.lots.forEach((l) => { l.row = 'B'; });
+  assert.ok(acresPerBoat(small) > a);
+  assert.equal(crowdMood(Infinity) === 0, true);
+});
+test('water quality sinks with many homes per acre and lifts or lowers mood', () => {
+  assert.equal(waterMood(70), 0); assert.equal(waterMood(20), -10); assert.equal(waterMood(0), -10); assert.equal(waterMood(100), 5);
+  const sim = town(30, { acres: 15 });
+  for (let i = 0; i < 60; i++) { month(sim); sim.town.choices = []; }
+  assert.ok(sim.town.water < 62);
+  assert.ok(population(sim) > 0);
+});

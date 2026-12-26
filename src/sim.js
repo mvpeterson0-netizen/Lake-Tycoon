@@ -11,7 +11,7 @@ import {
 import {
   DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, ledgerIncome, ledgerSpent, operating, spend, capacity, homes, homesOn, full, population, homeValue,
 } from './simbase.js';
-import { moodContext, satisfaction, meanSatisfaction } from './mood.js';
+import { moodContext, satisfaction, meanSatisfaction, mod } from './mood.js';
 import { newTown, townMonth, townRequests, newTaste, drained, demandFor } from './town.js';
 
 export { DAYS_PER_MONTH, monthIndex, emptyLedger, spend, capacity, homesOn, over, full, population, homeValue } from './simbase.js';
@@ -33,8 +33,9 @@ export const rngState = (sim) => sim.rng.getState();
 export const setRngState = (sim, v) => sim.rng.setState(v);
 
 /** Start a town. `lots` are the plan's lot objects; they are given the sim's fields.
- *  `rules` adds the rules in town.js (dam upkeep, incidents, loans, grants...); `damCost` is what the dam itself cost. */
-export function createSim({ cash, lots, seed = 1, rules = false, damCost = 0 }) {
+ *  `rules` adds the rules in town.js (dam upkeep, incidents, loans, grants...); `damCost` is what the dam itself cost and `acres`
+ *  the size of the lake. */
+export function createSim({ cash, lots, seed = 1, rules = false, damCost = 0, acres = 0 }) {
   for (const l of lots) {
     if (l.suggested == null) l.suggested = l.price;
     l.sold = !!l.sold; l.home = l.home || null; l.listedMonths = 0;
@@ -43,7 +44,7 @@ export function createSim({ cash, lots, seed = 1, rules = false, damCost = 0 }) 
   return {
     cash, day: 0, lots, rates: { ...DEFAULT_RATES }, plants: { water: 0, power: 0 }, lineFt: { water: 0, power: 0 },
     ledger: emptyLedger(), history: [], report: null, offers: [], nextOffer: 1, rng: mulberry32(seed), negMonths: 0, over: null, events: [],
-    ...(rules ? { town: newTown({ damCost, seed }) } : {}),
+    ...(rules ? { town: newTown({ damCost, acres, seed }) } : {}),
   };
 }
 
@@ -172,6 +173,11 @@ export function monthStep(sim) {
   for (const k of ['water', 'power']) {
     sim.ledger[k + 'Ops'] += sim.plants[k] * PLANT_UPKEEP_PER_MONTH[k] + sim.lineFt[k] * LINE_UPKEEP_PER_FT_MONTH[k] +
       occ.filter((l) => l[k]).length * HOME_COST_PER_MONTH[k];
+  }
+  if (sim.town) { // what the player's answers changed
+    const fees = 1 + mod(sim, 'fees');
+    sim.ledger.waterFees *= fees; sim.ledger.powerFees *= fees;
+    sim.ledger.powerOps *= 1 + mod(sim, 'powerCost');
   }
   const L = sim.ledger;
   sim.cash += L.waterFees + L.powerFees - L.waterOps - L.powerOps; // everything else moved the cash when it happened

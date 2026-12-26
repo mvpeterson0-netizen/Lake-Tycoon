@@ -63,8 +63,8 @@ export function problem(s) {
 }
 
 /** Put the saved town back: lots, roads and sim go straight into `game`. `hooks` are plan.js's applyPrices and
- *  syncServices; `damCost` prices the dam for a save from before dam upkeep. Returns null on success, or a message for the player. */
-export function apply(game, s, { applyPrices, syncServices, damCost = 0, rules = TOWN_RULES_ON }) {
+ *  syncServices; `damCost` and `acres` describe the lake for a save from before dam upkeep. Returns null on success, or a message for the player. */
+export function apply(game, s, { applyPrices, syncServices, damCost = 0, acres = 0, rules = TOWN_RULES_ON }) {
   const bad = problem(s);
   if (bad) return bad;
   const p = clone(s.plat);
@@ -79,7 +79,7 @@ export function apply(game, s, { applyPrices, syncServices, damCost = 0, rules =
   const { rng, ...rest } = s.sim;
   Object.assign(sim, clone(rest));
   setRngState(sim, rng);
-  upgradeSim(sim, { rules, damCost });
+  upgradeSim(sim, { rules, damCost, acres });
   game.sim = sim;
   applyPrices();
   syncServices();
