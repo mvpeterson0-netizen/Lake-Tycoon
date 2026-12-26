@@ -38,3 +38,29 @@ dt { font-size:12px; opacity:.7; } dd { margin:0; font-size:16px; font-weight:65
 }
 
 .overlay-canvas { position:absolute; left:0; top:0; z-index:450; pointer-events:none; }
+
+.cash { margin-left:auto; font-weight:700; background:#ffffff1c; padding:4px 10px; border-radius:10px; font-size:14px; white-space:nowrap; }
+.budget { background:#ffffff0f; border-radius:10px; padding:6px 10px; margin:6px 0; }
+.brow { display:flex; justify-content:space-between; gap:10px; font-size:13px; padding:2px 0; }
+.brow b { font-weight:650; white-space:nowrap; }
+.brow:last-of-type { border-top:1px solid #ffffff2a; margin-top:3px; padding-top:5px; font-size:15px; }
+.good b { color:#7fe3a1; } .bad, .bad b { color:var(--warn); }
+.actions { display:flex; gap:8px; margin:8px 0; }
+.actions button { flex:1; }
+.actions.two button { flex:1; }
+.actions.two #to-dam { flex:0 0 auto; }
+button.ghost { background:#ffffff22; }
+.chips { display:flex; gap:5px; margin:4px 0 2px; }
+.chip { flex:1 1 0; min-width:0; padding:6px 2px; background:#ffffff1c; font-size:13px; line-height:1.15; }
+.chip small { display:block; font-weight:400; opacity:.75; font-size:11px; }
+.chip.on { background:var(--accent); }
+.card { background:#ffffff1a; border-radius:12px; padding:10px 12px; margin:8px 0; font-size:14px; }
+.card b { font-size:16px; }
+.card .tag { color:#ffd36b; font-weight:600; margin-top:2px; }
+.card .actions { margin-bottom:0; }
+
+.pick { position:absolute; left:8px; right:56px; top:8px; background:#16323ff0; border:1px solid #ffffff44; border-radius:12px; padding:8px 10px; font-size:13px; box-shadow:0 2px 10px #0008; }
+.pick .card { background:none; padding:0; margin:0; font-size:13px; }
+.pick .card b { font-size:15px; }
+.pick .actions { margin:6px 0 0; }
+.pick button { padding:8px 12px; }

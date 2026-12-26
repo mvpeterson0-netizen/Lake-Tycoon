@@ -6,11 +6,15 @@ import { placeDam, moveEndpoint, computeLake, damCells, damBaseElevation } from 
 import { M_PER_FT, MAX_DAM_HEIGHT_FT, M_PER_MILE, FREEBOARD_M } from './constants.js';
 import { loadData, data } from './data.js';
 import { drawOverlays } from './overlay.js';
+import {
+  game, prepRoads, checkFlood, layoutPlat, buy, buildRoad, sellLot, sellAllReady, pick, toggleSeg, drawPlat,
+  budgetDam, budgetLots, lotStats, sellStats, pickCard, presetChips, frontageLabel, usd, money, resetGame,
+  LOT_MIN_FT, LOT_MAX_FT,
+} from './plan.js';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (v, d = 0) =>
   v.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
-const money = (v) => (v >= 1e6 ? `$${fmt(v / 1e6, 2)}M` : `$${fmt(Math.round(v / 1000))}k`);
 const paint = () => new Promise((ok) => requestAnimationFrame(() => setTimeout(ok, 0)));
 const EARTH_C = 40075016.686;
 
@@ -166,6 +170,7 @@ function draw() {
   }, { lakeFill: 'rgba(90,150,210,0.45)' }); // existing lakes: lighter than the player's water
   ctx.setTransform(px, 0, 0, px, 0, 0);
 
+  drawPlat(ctx, toScreen, view.s);
   if (dam) {
     const [ax, ay] = toScreen(dam.a.x, dam.a.y);
     const [bx, by] = toScreen(dam.b.x, dam.b.y);
@@ -176,7 +181,7 @@ function draw() {
     ctx.strokeStyle = '#7a4f2a';
     ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-    for (const [x, y] of [[ax, ay], [bx, by]]) {
+    if (game.phase === 'dam') for (const [x, y] of [[ax, ay], [bx, by]]) {
       ctx.beginPath(); ctx.arc(x, y, 9, 0, 7);
       ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.fill();
       ctx.strokeStyle = '#7a4f2a'; ctx.lineWidth = 2.5; ctx.stroke();
@@ -192,6 +197,7 @@ function draw() {
   ctx.font = '600 11px system-ui, sans-serif';
   ctx.textBaseline = 'middle';
   ctx.fillText(metres >= 1000 ? `${metres / 1000} km` : `${metres} m`, 16 + len + 8, h - 19);
+  window.__site = { dem, view, redraw: draw, toScreen }; // test hook
 }
 
 // ---------- simulation + stats ----------
@@ -200,6 +206,7 @@ function render() {
   const heightFt = curFt;
   $('height-val').textContent = `${heightFt} ft`;
   lake = computeLake(dem, dam, heightFt * M_PER_FT);
+  checkFlood(dem, lake);
   paintTerrain();
   const atMax = dem.size >= SITE_MAX_M;
   $('warn').textContent = {
@@ -221,6 +228,10 @@ function render() {
     stat('Est. cost', heightFt ? money(lake.cost) : '$0'),
   ].join('');
   $('survey').textContent = `Surveyed land: ${fmt(dem.size / M_PER_MILE, 1)} mi square`;
+  const b = budgetDam(lake);
+  $('budget').innerHTML = heightFt && lake.status !== 'dry' && lake.status !== 'leak' ? b.html : '';
+  $('to-lots').disabled = !(lake.status === 'ok' && lake.acres >= 5 && b.left >= 0);
+  updateHud();
   window.__lake = lake; // handy for tests/debugging
   window.__site = { dem, view, redraw: draw };
   draw();
@@ -235,6 +246,9 @@ function renderNoDam(msg) {
   $('height-val').textContent = '';
   $('height-max').textContent = '';
   $('stats').innerHTML = '';
+  $('budget').innerHTML = '';
+  $('to-lots').disabled = true;
+  updateHud();
   $('survey').textContent = `Surveyed land: ${fmt(dem.size / M_PER_MILE, 1)} mi square`;
   window.__lake = { status: 'nodam' };
   window.__site = { dem, view, redraw: draw };
@@ -316,7 +330,7 @@ function notice(msg) {
 
 /** Fetch more terrain around the same centre and keep everything where it is. */
 async function grow() {
-  if (busy || !dem || dem.size >= SITE_MAX_M) return;
+  if (busy || !dem || dem.size >= SITE_MAX_M || game.phase !== 'dam') return;
   setBusy('Surveying more land…');
   await paint();
   try {
@@ -325,6 +339,7 @@ async function grow() {
     });
     attachGeo(bigger);
     applyLakeMask(bigger);
+    prepRoads(bigger);
     const off = (bigger.n - dem.n) / 2;
     if (dam) dam = { a: { x: dam.a.x + off, y: dam.a.y + off }, b: { x: dam.b.x + off, y: dam.b.y + off }, n: dam.n, auto: dam.auto };
     view.x += off;
@@ -374,7 +389,7 @@ canvas.addEventListener('pointerdown', (ev) => {
     return;
   }
   gesture = { kind: 'pan', moved: false };
-  for (const end of dam ? ['a', 'b'] : []) {
+  for (const end of dam && game.phase === 'dam' ? ['a', 'b'] : []) {
     const [hx, hy] = toScreen(dam[end].x, dam[end].y);
     if (Math.hypot(hx - sx, hy - sy) < 24) gesture = { kind: 'handle', end };
   }
@@ -424,7 +439,11 @@ function endPointer(ev) {
   }
   gesture = null;
   if (ev.type === 'pointercancel') return;
-  if (g.kind === 'pan' && !g.moved) {
+  if (g.kind === 'pan' && !g.moved && game.phase !== 'dam') {
+    const [cx, cy] = toCell(p.sx, p.sy);
+    game.sel = pick(cx, cy, Math.max(0.9, 14 / view.s)); // about 14 px touch tolerance
+    refreshPanel();
+  } else if (g.kind === 'pan' && !g.moved) {
     const [cx, cy] = toCell(p.sx, p.sy);
     if (inExistingLake(cx, cy)) {
       notice('That is an existing lake. Tap the land or a stream above it to place a dam.');
@@ -433,7 +452,7 @@ function endPointer(ev) {
     newDam(Math.round(cx), Math.round(cy)).then(() => lake.status === 'edge' && growSoon());
   } else if (g.kind === 'handle') {
     if (lake.status === 'edge') growSoon();
-  } else if (viewExceedsSurvey()) {
+  } else if (game.phase === 'dam' && viewExceedsSurvey()) {
     growSoon();
   }
 }
@@ -445,11 +464,11 @@ canvas.addEventListener('wheel', (ev) => {
   const [sx, sy] = local(ev);
   zoomAt(sx, sy, Math.exp(-ev.deltaY * 0.0015));
   clearTimeout(canvas._wt);
-  canvas._wt = setTimeout(() => viewExceedsSurvey() && growSoon(), 300);
+  canvas._wt = setTimeout(() => game.phase === 'dam' && viewExceedsSurvey() && growSoon(), 300);
 }, { passive: false });
 
 function applyHeight(ft) {
-  if (!dem || busy || !dam) return;
+  if (!dem || busy || !dam || game.phase !== 'dam') return;
   curFt = ft;
   if (dam.auto) dam = fitDam((dam.a.x + dam.b.x) / 2, (dam.a.y + dam.b.y) / 2);
   render();
@@ -461,13 +480,116 @@ $('zin').addEventListener('click', () => dem && zoomAt(box.w / 2, box.h / 2, 1.6
 $('zout').addEventListener('click', () => {
   if (!dem) return;
   zoomAt(box.w / 2, box.h / 2, 1 / 1.6);
-  if (viewExceedsSurvey()) growSoon();
+  if (game.phase === 'dam' && viewExceedsSurvey()) growSoon();
 });
 $('grow').addEventListener('click', () => grow());
+
+// ---------- phases: dam -> lots -> sell ----------
+function updateHud() {
+  $('cash').textContent = game.phase === 'sell' ? `Cash ${usd(game.cash)}` : `Grant ${money(game.grant)}`;
+}
+function showPhase() {
+  $('pick').classList.add('hidden');
+  for (const k of ['dam', 'lots', 'sell']) $(`ph-${k}`).classList.toggle('hidden', game.phase !== k);
+  updateHud();
+}
+function fitLake() {
+  const { n } = dem;
+  let x0 = n, y0 = n, x1 = 0, y1 = 0;
+  for (let i = 0; i < n * n; i++) {
+    if (!lake.water[i]) continue;
+    const x = i % n, y = (i / n) | 0;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  const w = Math.max(x1 - x0, 20) * 1.35, h = Math.max(y1 - y0, 20) * 1.35;
+  view = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, s: Math.min(box.w / w, box.h / h) };
+  clampView();
+}
+function platAgain() {
+  layoutPlat(dem, lake, wallMask);
+  refreshPanel();
+}
+function showPick(hintId) {
+  const card = game.sel ? pickCard() : '';
+  $('pick').innerHTML = card;
+  $('pick').classList.toggle('hidden', !card);
+  $(hintId).innerHTML = game.sel ? '' : pickCard();
+}
+function refreshPanel() {
+  updateHud();
+  if (game.phase === 'lots') {
+    $('front-val').innerHTML = frontageLabel();
+    $('chips').innerHTML = presetChips();
+    $('lot-stats').innerHTML = lotStats();
+    const b = budgetLots(lake);
+    $('lot-budget').innerHTML = b.html;
+    $('buy').disabled = b.left < 0;
+    showPick('lot-pick');
+  } else if (game.phase === 'sell') {
+    $('sell-stats').innerHTML = sellStats();
+    showPick('sell-pick');
+    $('sell-all').disabled = !game.lots.some((l) => !l.sold && game.segs[l.seg].built);
+  }
+  draw();
+}
+$('to-lots').addEventListener('click', () => {
+  if (!lake || lake.status !== 'ok') return;
+  game.phase = 'lots';
+  game.loops = null;
+  showPhase();
+  fitLake();
+  platAgain();
+});
+$('to-dam').addEventListener('click', () => {
+  game.phase = 'dam';
+  game.lots = [];
+  game.segs = [];
+  game.sel = null;
+  showPhase();
+  render();
+});
+const frontage = $('frontage');
+frontage.min = LOT_MIN_FT;
+frontage.max = LOT_MAX_FT;
+frontage.value = game.frontageFt;
+frontage.addEventListener('input', () => { game.frontageFt = +frontage.value; platAgain(); });
+$('chips').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-ft]');
+  if (!b) return;
+  game.frontageFt = +b.dataset.ft;
+  frontage.value = game.frontageFt;
+  platAgain();
+});
+$('buy').addEventListener('click', () => {
+  if (!buy(lake)) return;
+  showPhase();
+  refreshPanel();
+});
+function pickAction(ev) {
+  const b = ev.target.closest('[data-act]');
+  if (!b || b.disabled || !game.sel) return;
+  const sel = game.sel;
+  const act = b.dataset.act;
+  if (act === 'toggle') toggleSeg(sel.id);
+  const segId = sel.type === 'lot' ? game.lots[sel.id].seg : sel.id;
+  if (act === 'build') buildRoad(segId);
+  if (act === 'sell') sellLot(sel.id);
+  refreshPanel();
+}
+$('pick').addEventListener('click', pickAction);
+$('pick').addEventListener('pointerdown', (ev) => ev.stopPropagation());
+$('sell-all').addEventListener('click', () => { sellAllReady(); refreshPanel(); });
+window.__game = game; // tests and debugging
+window.__plan = { buildRoad, sellAllReady, refresh: () => refreshPanel() };
 
 // ---------- entry ----------
 export async function openSite(lat, lon) {
   $('site-title').textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+  resetGame();
+  showPhase();
   dem = null;
   dam = null;
   terr = null;
@@ -487,6 +609,7 @@ export async function openSite(lat, lon) {
     ]);
     attachGeo(d);
     applyLakeMask(d);
+    prepRoads(d);
     dem = d;
   } catch (e) {
     $('loading').textContent = 'Could not load elevation data. Check your connection, go back and try again.';

@@ -1,0 +1,295 @@
+// Lot layout around a lake shore, plus suggested roads along the back of the lots.
+// Pure functions on plain arrays so they can be tested in node. Coordinates are DEM cell units
+// (1 cell = dem.cell metres, x right, y down) unless a name says otherwise.
+import {
+  M_PER_FT, SQM_PER_ACRE, LOT_PRICE_PER_ACRE, PREMIUM_PENINSULA, PREMIUM_VIEW, ROAD_SEGMENT_M, ROAD_WIDTH_M,
+  lotDepthFt,
+} from './constants.js';
+
+/** Closed shoreline loops of a 0/1 water mask (marching squares on a lightly blurred mask). */
+export function shoreLoops(mask, n) {
+  const f = new Float32Array(n * n);
+  for (let y = 1; y < n - 1; y++) {
+    for (let x = 1; x < n - 1; x++) {
+      let s = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += mask[(y + dy) * n + x + dx];
+      f[y * n + x] = s / 9;
+    }
+  }
+  const LV = 0.5;
+  const pt = new Map(); // edge id -> [x, y]
+  const adj = new Map(); // edge id -> neighbour edge ids
+  const edgeId = (x, y, vertical) => (y * n + x) * 2 + (vertical ? 1 : 0);
+  const cross = (id, x, y, vertical) => {
+    if (pt.has(id)) return;
+    const a = f[y * n + x], b = vertical ? f[(y + 1) * n + x] : f[y * n + x + 1];
+    const t = (LV - a) / (b - a);
+    pt.set(id, vertical ? [x, y + t] : [x + t, y]);
+  };
+  const link = (a, b) => {
+    (adj.get(a) || adj.set(a, []).get(a)).push(b);
+    (adj.get(b) || adj.set(b, []).get(b)).push(a);
+  };
+  for (let y = 0; y < n - 1; y++) {
+    for (let x = 0; x < n - 1; x++) {
+      const tl = f[y * n + x] >= LV, tr = f[y * n + x + 1] >= LV;
+      const bl = f[(y + 1) * n + x] >= LV, br = f[(y + 1) * n + x + 1] >= LV;
+      if (tl === tr && tr === bl && bl === br) continue;
+      const E = [];
+      if (tl !== tr) { const id = edgeId(x, y, false); cross(id, x, y, false); E.push(['T', id]); }
+      if (tr !== br) { const id = edgeId(x + 1, y, true); cross(id, x + 1, y, true); E.push(['R', id]); }
+      if (bl !== br) { const id = edgeId(x, y + 1, false); cross(id, x, y + 1, false); E.push(['B', id]); }
+      if (tl !== bl) { const id = edgeId(x, y, true); cross(id, x, y, true); E.push(['L', id]); }
+      const g = (k) => E.find((e) => e[0] === k)[1];
+      if (E.length === 2) link(E[0][1], E[1][1]);
+      else if (E.length === 4) {
+        const centre = (f[y * n + x] + f[y * n + x + 1] + f[(y + 1) * n + x] + f[(y + 1) * n + x + 1]) / 4 >= LV;
+        const tlIn = tl;
+        if (centre === tlIn) { link(g('T'), g('R')); link(g('B'), g('L')); }
+        else { link(g('T'), g('L')); link(g('B'), g('R')); }
+      }
+    }
+  }
+  const seen = new Set();
+  const loops = [];
+  for (const [start, nb] of adj) {
+    if (seen.has(start) || nb.length !== 2) continue;
+    const ids = [start];
+    seen.add(start);
+    let prev = start, cur = nb[0], closed = false, ok = true;
+    for (let guard = 0; guard < adj.size + 2; guard++) {
+      if (cur === start) { closed = true; break; }
+      const nn = adj.get(cur);
+      if (seen.has(cur) || !nn || nn.length !== 2) { ok = false; break; }
+      seen.add(cur);
+      ids.push(cur);
+      const next = nn[0] === prev ? nn[1] : nn[0];
+      prev = cur; cur = next;
+    }
+    if (closed && ok && ids.length >= 12) loops.push(ids.map((id) => pt.get(id)));
+  }
+  return loops;
+}
+
+function smoothLoop(P, passes = 2) {
+  let cur = P;
+  for (let p = 0; p < passes; p++) {
+    const m = cur.length;
+    cur = cur.map((_, i) => {
+      let x = 0, y = 0;
+      for (let k = -2; k <= 2; k++) { const q = cur[(i + k + m) % m]; x += q[0]; y += q[1]; }
+      return [x / 5, y / 5];
+    });
+  }
+  return cur;
+}
+
+/** Evenly spaced points around a closed loop. */
+function resample(P, step) {
+  const m = P.length;
+  const cum = [0];
+  for (let i = 0; i < m; i++) {
+    const a = P[i], b = P[(i + 1) % m];
+    cum.push(cum[i] + Math.hypot(b[0] - a[0], b[1] - a[1]));
+  }
+  const L = cum[m];
+  const count = Math.floor(L / step);
+  if (count < 3) return null;
+  const out = [];
+  let j = 0;
+  for (let k = 0; k < count; k++) {
+    const s = (k * L) / count;
+    while (cum[j + 1] < s) j++;
+    const t = (s - cum[j]) / (cum[j + 1] - cum[j] || 1);
+    const a = P[j], b = P[(j + 1) % m];
+    out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+  }
+  return out;
+}
+
+const polyArea = (q) => {
+  let a = 0;
+  for (let i = 0; i < q.length; i++) {
+    const [x0, y0] = q[i], [x1, y1] = q[(i + 1) % q.length];
+    a += x0 * y1 - x1 * y0;
+  }
+  return Math.abs(a) / 2;
+};
+
+/**
+ * Lay lots (frontage on the water, depth inland) around every shoreline loop, then suggested road
+ * segments behind them. `blocked(x, y)` says whether a cell cannot hold a lot (water, dam, existing lake, road).
+ * Returns { lots, segs }.
+ */
+export function layoutLots({ n, cell, elev, water, level, blocked, loops, frontageFt }) {
+  const F = (frontageFt * M_PER_FT) / cell;
+  const depthFt = lotDepthFt(frontageFt);
+  const D = (depthFt * M_PER_FT) / cell;
+  const roadOff = (ROAD_WIDTH_M / 2 + 1) / cell;
+  const at = (x, y) => {
+    const ix = Math.round(x), iy = Math.round(y);
+    return ix < 2 || iy < 2 || ix > n - 3 || iy > n - 3 ? null : iy * n + ix;
+  };
+  const elevAt = (x, y) => {
+    const i = at(x, y);
+    return i === null ? level : elev[i];
+  };
+  // is it open water within r cells (used for the peninsula test)
+  const waterShare = (cx, cy, r) => {
+    let w = 0, t = 0;
+    for (let dy = -r; dy <= r; dy += 2) {
+      for (let dx = -r; dx <= r; dx += 2) {
+        if (dx * dx + dy * dy > r * r) continue;
+        t++;
+        const i = at(cx + dx, cy + dy);
+        if (i !== null && water[i]) w++;
+      }
+    }
+    return t ? w / t : 0;
+  };
+
+  const lots = [];
+  const taken = new Map(); // spatial hash of accepted lot centres
+  const hk = (x, y) => `${Math.floor(x / F)},${Math.floor(y / F)}`;
+  const crowded = (cx, cy) => {
+    const gx = Math.floor(cx / F), gy = Math.floor(cy / F);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      for (const [x, y] of taken.get(`${gx + dx},${gy + dy}`) || []) {
+        if (Math.hypot(x - cx, y - cy) < F * 0.62) return true;
+      }
+    }
+    return false;
+  };
+
+  loops.forEach((raw, ring) => {
+    const dense = smoothLoop(raw, 2);
+    const P = resample(dense, F);
+    if (!P) return;
+    const m = P.length;
+    // inland normals: rotate the tangent, then flip the ring so it points away from the water
+    const N = P.map((_, i) => {
+      const a = P[(i - 1 + m) % m], b = P[(i + 1) % m];
+      const tx = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tx, ty) || 1;
+      return [ty / l, -tx / l];
+    });
+    let vote = 0;
+    for (let i = 0; i < m; i += Math.max(1, Math.floor(m / 60))) {
+      const wi = at(P[i][0] + N[i][0] * 2.5, P[i][1] + N[i][1] * 2.5);
+      vote += wi !== null && water[wi] ? -1 : 1;
+    }
+    if (vote < 0) for (const v of N) { v[0] = -v[0]; v[1] = -v[1]; }
+    const Q = P.map((p, i) => [p[0] + N[i][0] * D, p[1] + N[i][1] * D]);
+    for (let k = 0; k < m; k++) {
+      const k1 = (k + 1) % m;
+      const poly = [P[k], P[k1], Q[k1], Q[k]];
+      const ar = polyArea(poly);
+      if (ar < 0.55 * F * D || ar > 2.2 * F * D) continue;
+      let bad = false;
+      for (const v of [0.12, 0.5, 0.88]) {
+        for (const u of [0.15, 0.5, 0.85]) {
+          const fx = P[k][0] + (P[k1][0] - P[k][0]) * u, fy = P[k][1] + (P[k1][1] - P[k][1]) * u;
+          const bx = Q[k][0] + (Q[k1][0] - Q[k][0]) * u, by = Q[k][1] + (Q[k1][1] - Q[k][1]) * u;
+          const x = fx + (bx - fx) * v, y = fy + (by - fy) * v;
+          const i = at(x, y);
+          if (i === null || blocked(i)) { bad = true; break; }
+        }
+        if (bad) break;
+      }
+      if (bad) continue;
+      const cx = (P[k][0] + P[k1][0] + Q[k][0] + Q[k1][0]) / 4;
+      const cy = (P[k][1] + P[k1][1] + Q[k][1] + Q[k1][1]) / 4;
+      if (crowded(cx, cy)) continue;
+      const fm = [(P[k][0] + P[k1][0]) / 2, (P[k][1] + P[k1][1]) / 2];
+      const bm = [(Q[k][0] + Q[k1][0]) / 2, (Q[k][1] + Q[k1][1]) / 2];
+      const rise = (elevAt(bm[0], bm[1]) - elevAt(fm[0], fm[1])) / (D * cell);
+      if (rise > 0.45) continue; // too steep to build on
+      (taken.get(hk(cx, cy)) || taken.set(hk(cx, cy), []).get(hk(cx, cy))).push([cx, cy]);
+      const acres = (ar * cell * cell) / SQM_PER_ACRE;
+      // exceptional lots: water on several sides (peninsula) is checked at a fixed distance inland, so it
+      // does not depend on lot size; hilltop-view lots are picked after layout (a few of the highest)
+      const bl = Math.hypot(bm[0] - fm[0], bm[1] - fm[1]) || 1;
+      const ux = (bm[0] - fm[0]) / bl, uy = (bm[1] - fm[1]) / bl;
+      const near = 30 / cell, far = 60 / cell;
+      const kind = waterShare(fm[0] + ux * near, fm[1] + uy * near, Math.max(8, Math.round(80 / cell))) >= 0.42 ? 'peninsula' : null;
+      const viewM = elevAt(fm[0] + ux * far, fm[1] + uy * far) - level;
+      lots.push({
+        id: lots.length, ring, k, m, poly, cx, cy, acres, kind, viewM, rise,
+        price: lotPrice(acres, kind),
+        sold: false, seg: -1,
+      });
+    }
+    lots.__rings ||= [];
+    lots.__rings[ring] = { P, N, Q, m, roadOff };
+  });
+
+  // Hilltop views: the best few percent (gently sloping, well above the water), never more than ~6% of lots
+  const cand = lots.filter((l) => !l.kind && l.viewM >= 6 && l.viewM <= 30 && l.rise > 0.02 && l.rise < 0.16)
+    .sort((a, b) => b.viewM - a.viewM);
+  for (const l of cand.slice(0, Math.floor(lots.length * 0.06))) { l.kind = 'view'; l.price = lotPrice(l.acres, 'view'); }
+
+  // Suggested roads: runs of neighbouring lots on the same shoreline, cut into pieces of ~ROAD_SEGMENT_M.
+  const segs = [];
+  const perSeg = Math.max(2, Math.round(ROAD_SEGMENT_M / (frontageFt * M_PER_FT)));
+  const byRing = new Map();
+  for (const l of lots) (byRing.get(l.ring) || byRing.set(l.ring, []).get(l.ring)).push(l);
+  for (const [ring, list] of byRing) {
+    const { Q, N, m } = lots.__rings[ring];
+    list.sort((a, b) => a.k - b.k);
+    // runs of consecutive k (also across the wrap-around)
+    const runs = [];
+    let run = [];
+    for (const l of list) {
+      if (run.length && l.k !== run[run.length - 1].k + 1) { runs.push(run); run = []; }
+      run.push(l);
+    }
+    if (run.length) runs.push(run);
+    if (runs.length > 1 && runs[0][0].k === 0 && runs[runs.length - 1].at(-1).k === m - 1) {
+      runs[0] = runs.pop().concat(runs[0]);
+    }
+    for (const r of runs) {
+      for (let s = 0; s < r.length; s += perSeg) {
+        const part = r.slice(s, s + perSeg);
+        const pts = [];
+        const ks = part.map((l) => l.k);
+        ks.push((ks[ks.length - 1] + 1) % m);
+        for (const k of ks) pts.push([Q[k][0] + N[k][0] * roadOff, Q[k][1] + N[k][1] * roadOff]);
+        let len = 0;
+        for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+        const seg = { id: segs.length, pts, lengthFt: (len * cell) / M_PER_FT, lots: part.map((l) => l.id), planned: true, built: false };
+        for (const l of part) l.seg = seg.id;
+        segs.push(seg);
+      }
+    }
+  }
+  delete lots.__rings;
+  return { lots, segs, depthFt };
+}
+
+export function lotPrice(acres, kind) {
+  const mult = kind === 'peninsula' ? PREMIUM_PENINSULA : kind === 'view' ? PREMIUM_VIEW : 1;
+  return Math.max(500, Math.round((acres * LOT_PRICE_PER_ACRE * mult) / 500) * 500);
+}
+
+/** Length (m) of poly-lines under water, and the flooded pieces for drawing. `lines`: [{cls, xs, ys}] in cell units. */
+export function floodedRoads(lines, water, n, cell) {
+  const out = { byClass: [0, 0, 0, 0], runs: [] };
+  for (const l of lines) {
+    let run = null;
+    for (let i = 1; i < l.xs.length; i++) {
+      const x0 = l.xs[i - 1], y0 = l.ys[i - 1], x1 = l.xs[i], y1 = l.ys[i];
+      const len = Math.hypot(x1 - x0, y1 - y0);
+      const steps = Math.max(1, Math.ceil(len / 0.5));
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
+        const ix = Math.round(x), iy = Math.round(y);
+        const wet = ix >= 0 && iy >= 0 && ix < n && iy < n && water[iy * n + ix] === 1;
+        if (wet) {
+          if (!run) { run = { cls: l.cls, pts: [] }; out.runs.push(run); }
+          run.pts.push([x, y]);
+          if (s > 0) out.byClass[l.cls] += (len / steps) * cell;
+        } else run = null;
+      }
+    }
+  }
+  return out;
+}

@@ -15,3 +15,24 @@ export const COST_PER_YD3_FILL = 15; // $ per cubic yard of embankment
 export const SPILLWAY_FRACTION = 0.15; // extra on top of embankment cost
 export const LAND_COST_PER_ACRE = 12000; // $ per flooded acre
 export const SITE_FIXED_COST = 25000; // surveys, permits, etc.
+
+// ---- Lots and roads (milestone 2). ALL PLACEHOLDERS: easy to tune, none researched. ----
+export const STARTER_GRANT = 3000000; // never repaid. Meant to cover land + a small dam, with a little left over
+export const RING_LAND_COST_PER_ACRE = 12000; // buying the shore land that becomes lots (same as flooded land for now)
+export const LOT_PRICE_PER_ACRE = 60000; // sale price follows acreage only (Michael's rule), times a premium for exceptional lots
+export const PREMIUM_PENINSULA = 1.6; // lot with water on several sides
+export const PREMIUM_VIEW = 1.4; // gentle rise above the water with a view
+export const ROAD_COST_PER_FT = 90; // building a two-lane lot road along the back of the lots
+export const ROAD_WIDTH_M = 9;
+export const ROAD_SEGMENT_M = 450; // roads are built (and paid for) in pieces about this long
+export const FOUR_LANE_MOVE_PER_MILE = 2500000; // moving a major (4-lane) road the lake floods: motorway/trunk classes
+export const LOT_PRESETS = [ // frontage on the water, in feet; depth follows (see lotDepthFt)
+  { name: 'Skinny', ft: 50 },
+  { name: 'Cottage', ft: 75 },
+  { name: 'Standard', ft: 100 },
+  { name: 'Large', ft: 200 },
+  { name: 'Estate', ft: 400 },
+];
+export const LOT_MIN_FT = 40;
+export const LOT_MAX_FT = 500;
+export const lotDepthFt = (frontageFt) => Math.max(120, Math.min(450, Math.round(frontageFt * 1.8)));

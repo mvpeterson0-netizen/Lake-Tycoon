@@ -21,6 +21,7 @@
     <header>
       <button id="back" aria-label="Back to map">&larr; Map</button>
       <span id="site-title" class="sub"></span>
+      <span id="cash" class="cash"></span>
     </header>
     <div id="site-body">
     <div id="stage">
@@ -30,14 +31,36 @@
         <button id="zout" aria-label="Zoom out">&minus;</button>
         <button id="grow" aria-label="Survey more land" title="Survey more land">&#10530;</button>
       </div>
+      <div id="pick" class="pick hidden"></div>
       <div id="warn" class="warn"></div>
       <div id="loading">Loading terrain&hellip;</div>
     </div>
     <div id="panel">
-      <label for="height">Dam height <b id="height-val"></b> <span id="height-max" class="sub"></span></label>
-      <input id="height" type="range" min="0" max="1000" step="1" value="0" />
-      <dl id="stats"></dl>
-      <p class="hint"><span id="survey"></span>. Tap to move the dam, drag its round ends to reshape it, drag to pan, pinch to zoom. Costs are placeholders.</p>
+      <div id="ph-dam">
+        <label for="height">Dam height <b id="height-val"></b> <span id="height-max" class="sub"></span></label>
+        <input id="height" type="range" min="0" max="1000" step="1" value="0" />
+        <dl id="stats"></dl>
+        <div id="budget" class="budget"></div>
+        <div class="actions"><button id="to-lots" disabled>Next: plan the lots &rarr;</button></div>
+        <p class="hint"><span id="survey"></span>. Tap to move the dam, drag its round ends to reshape it, drag to pan, pinch to zoom. Costs are placeholders.</p>
+      </div>
+      <div id="ph-lots" class="hidden">
+        <label>Lot size <b id="front-val"></b></label>
+        <div id="chips" class="chips"></div>
+        <input id="frontage" type="range" step="5" aria-label="Lot frontage on the water" />
+        <dl id="lot-stats"></dl>
+        <div id="lot-budget" class="budget"></div>
+        <div id="lot-pick"></div>
+        <div class="actions two"><button id="to-dam" class="ghost">&larr; Dam</button><button id="buy">Buy land and build the dam</button></div>
+        <p class="hint">Gold = peninsula lots, purple = hilltop view lots (priced higher). Red road = 4-lane road the lake floods. All prices are placeholders.</p>
+      </div>
+      <div id="ph-sell" class="hidden">
+        <dl id="sell-stats"></dl>
+        <div id="sell-pick"></div>
+        <div class="actions"><button id="sell-all" class="ghost">Sell every lot that has a road</button></div>
+        <p class="hint">Sales are instant for now. Residents, water and power come in later milestones.</p>
+      </div>
+    </div>
     </div>
     </div>
   </section>
