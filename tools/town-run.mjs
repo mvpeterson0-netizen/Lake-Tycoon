@@ -29,9 +29,9 @@ function lakeLots(s) {
 function play(s, o, seed) {
   const cash0 = K.STARTER_GRANT - startCost(s);
   const sim = createSim({ cash: cash0, lots: lakeLots(s), seed, rules: o.rules !== false, damCost: damOf(s), acres: s.lake.acres });
-  if (o.b) { // the first share of the real B lots, spread along the road, with their land paid on day one
+  if (o.b) { // the first share of the real B lots, spread along the road, with their land paid on day one (measured at 40% of the lakefront price)
     const add = s.b.filter((_, i) => Math.floor((i + 1) * o.b) > Math.floor(i * o.b));
-    for (const l of lakeLots({ ...s, lots: add })) sim.lots.push({ ...l, id: sim.lots.length, row: 'B', no: sim.lots.length, sold: false, home: null, listedMonths: 0 });
+    for (const l of lakeLots({ ...s, lots: add.map((x) => ({ ...x, suggested: (x.suggested * K.B_PRICE_FACTOR) / 0.4 })) })) sim.lots.push({ ...l, id: sim.lots.length, row: 'B', no: sim.lots.length, sold: false, home: null, listedMonths: 0 });
     spend(sim, 'land', add.reduce((a, l) => a + l.acres * K.B_LAND_COST_PER_ACRE, 0));
   }
   if (o.bLots) for (let i = 0; i < s.lots.length * 0.7; i++) sim.lots.push({ ...sim.lots[i], id: sim.lots.length, row: 'B', acres: 0.4, suggested: 24000, price: 24000, home: null });
