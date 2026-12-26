@@ -174,5 +174,5 @@ test('every B lot fits on a big lake and crowds a small one, and crowding costs 
   assert.ok(demandFor(small, l) < demandFor(big, l) * 0.9);
   assert.equal(valueNow(small, { ...l, row: 'B' }) > valueNow(small, l), true);
   small.lots.slice(15).forEach((x) => { x.home.occupied = false; });
-  assert.equal(acresPerBoat(small), 8 / (30 * 0.15)); // empty homes still count
+  assert.ok(Math.abs(acresPerBoat(small) - 8 / (22.5 * 0.15)) < 1e-9); // empty homes count for half
 });

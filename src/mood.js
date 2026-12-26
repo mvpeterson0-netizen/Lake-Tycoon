@@ -1,7 +1,7 @@
 // How households feel about the town, as a list of named reasons so the player can see why. No screen code.
 // `sim.town` (town.js) holds the state of the newer rules; without it only services and rates count.
 import {
-  FAIR_RATE_TOTAL, TASTE_SPREAD, DRAINED_MOOD, SERVICES, ROAD_GOOD, ROAD_BAD, ROAD_MOOD, DAM_GRADES,
+  EMPTY_HOME_BOATS, FAIR_RATE_TOTAL, TASTE_SPREAD, DRAINED_MOOD, SERVICES, ROAD_GOOD, ROAD_BAD, ROAD_MOOD, DAM_GRADES,
   INCIDENT_MOOD, INCIDENT_GRACE_DAYS, BOATS_OUT, BOAT_ACRES_GOOD, BOAT_ACRES_BAD, CROWDED_MOOD, CROWDED_VALUE, WATER_MOOD, PETITION_MIN_HIT,
 } from './constants.js';
 import { clamp, over, homes, occupied, homeValue } from './simbase.js';
@@ -24,9 +24,9 @@ export const roadMood = (cond) => ROAD_MOOD * clamp((ROAD_GOOD - cond) / (ROAD_G
 /** Sum of the running changes of one kind that answers to choices have left (0 when none). */
 export const mod = (sim, key) => (sim.town?.mods || []).reduce((a, x) => a + (x.key === key ? x.value : 0), 0);
 /** Boats out at a busy time from this many homes. */
-export const boatsFrom = (lots) => lots.reduce((a, l) => a + (l.row === 'B' ? BOATS_OUT.B : BOATS_OUT.A), 0);
+export const boatsFrom = (lots) => lots.reduce((a, l) => a + (l.row === 'B' ? BOATS_OUT.B : BOATS_OUT.A) * (l.home && !l.home.occupied ? EMPTY_HOME_BOATS : 1), 0);
 /** Lake acres per boat at a busy time, with the homes built so far or with `lots` all built; Infinity
- *  with no boats or no known lake size. Homes that stand empty count too (their owners still come out at weekends), so a crowded lake does not fix itself. */
+ *  with no boats or no known lake size. Homes that stand empty count for half, so a crowded lake eases only partly when people leave. */
 export function acresPerBoat(sim, lots = homes(sim)) {
   const boats = boatsFrom(lots) * Math.max(0.1, 1 + mod(sim, 'traffic'));
   return boats && sim.town?.acres ? sim.town.acres / boats : Infinity;
@@ -40,7 +40,7 @@ export const crowdNow = (sim) => (!sim.town || sim.town.dam.drainLeft > 0 ? 0 : 
  *  (`traffic`: the share of extra boats that answers to choices have brought):
  *  { acres (per boat), crowd 0..1, word, mood (of lakefront homes), roomB (B lots that still fit before crowding starts) }. */
 export function lakeUse(lakeAcres, lots, traffic = 0) {
-  const boats = boatsFrom(lots) * Math.max(0.1, 1 + traffic), acres = boats && lakeAcres ? lakeAcres / boats : Infinity, crowd = crowding(acres);
+  const boats = boatsFrom(lots.map((l) => ({ row: l.row }))) * Math.max(0.1, 1 + traffic), acres = boats && lakeAcres ? lakeAcres / boats : Infinity, crowd = crowding(acres);
   return {
     acres, crowd, word: crowd === 0 ? 'fine' : crowd < BUSY_BELOW ? 'busy' : 'crowded', mood: CROWDED_MOOD.A * crowd,
     roomB: Math.max(0, Math.floor((lakeAcres / BOAT_ACRES_GOOD - boats) / BOATS_OUT.B + 1e-9)),

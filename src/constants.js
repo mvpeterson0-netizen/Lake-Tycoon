@@ -153,8 +153,9 @@ export const REPAVE_ASK_SHARE = 0.1;       // the to-do list asks for repaving o
 // lakefront homes, but add as much runoff. Crowding is what limits B lots: a big lake has room for them, a small one does not
 // (tuned on 22 measured lakes with BLOTS=1 in tools/town-run.mjs).
 export const BOATS_OUT = { A: 0.15, B: 0.1 }; // boats on the water per home at a busy time
+export const EMPTY_HOME_BOATS = 0.5; // a home whose household left still sends out this share of its boats (weekend owners)
 export const BOAT_ACRES_GOOD = 3, BOAT_ACRES_BAD = 1.25; // acres per boat: no harm at GOOD, all of it at BAD
-export const CROWDED_MOOD = { A: -50, B: -30 };  // lakefront owners bought the lake, so they mind most
+export const CROWDED_MOOD = { A: -40, B: -30 };  // lakefront owners bought the lake, so they mind most
 export const CROWDED_VALUE = { A: 0.4, B: 0.2 }; // share of property value and of buyer interest lost on a fully crowded lake
 export const WATER_NATURAL = 70, WATER_RECOVERY = 0.01; // quality drifts back to natural
 export const WATER_RUNOFF = 0.12, WATER_WAKES = 0.25; // points a month lost per home per acre, and to wakes on a fully crowded lake
