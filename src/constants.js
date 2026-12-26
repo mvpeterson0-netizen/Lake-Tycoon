@@ -38,7 +38,7 @@ export const LOT_MAX_FT = 500;
 export const lotDepthFt = (frontageFt) => Math.max(120, Math.min(450, Math.round(frontageFt * 1.8)));
 
 /** The suggested plan leaves out a connecting road that costs more than this many times what the lots it alone opens would sell for (placeholder; the player can add it back). */
-export const LEAVE_OUT_COST_RATIO = 2;
+export const LEAVE_OUT_COST_RATIO = 4;
 
 // Extra road costs on difficult ground (placeholders, kept apart from ROAD_COST_PER_FT so they are easy to tune or switch off).
 export const TERRAIN_COSTS_ON = true;     // false = steep ground and creeks only warn, as in the first version

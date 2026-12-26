@@ -4,10 +4,10 @@
 import { data } from './data.js';
 import {
   STARTER_GRANT, FOUR_LANE_MOVE_PER_MILE, M_PER_MILE,
-  LOT_PRESETS, LOT_MIN_FT, LOT_MAX_FT, lotDepthFt, PREMIUM_PENINSULA, PREMIUM_VIEW, M_PER_FT, LEAVE_OUT_COST_RATIO, STEEP_GRADE, CREEK_MIN_CATCHMENT_CELLS,
+  LOT_PRESETS, LOT_MIN_FT, LOT_MAX_FT, lotDepthFt, PREMIUM_PENINSULA, PREMIUM_VIEW, M_PER_FT, LEAVE_OUT_COST_RATIO, STEEP_GRADE, CREEK_MIN_CATCHMENT_CELLS, ROAD_WIDTH_M,
 } from './constants.js';
 import { shoreLoops, layoutLots, floodedRoads } from './lots.js';
-import { routeNetwork, routeThrough, shortestPath, smoothPath } from './network.js';
+import { routeNetwork, routeThrough, shortestPath, smoothPath, waterDistance } from './network.js';
 import { hydrology } from './flood.js';
 import { roadCost, roadExtras, platTotals as totals, purchase } from './economy.js';
 
@@ -165,7 +165,9 @@ export function layoutPlat(dem, lake, wallCells) {
   const lotMask = rasterPolys(n, game.lots.map((l) => l.poly), 3);
   const existing = rasterPolys(n, (dem.roads || []).map((rd) => Array.from(rd.xs, (x, i) => [x, rd.ys[i]])), 1.3);
   for (let i = 0; i < existing.length; i++) if (lake.water[i]) existing[i] = 0;
+  const ringC = (game.depthFt * M_PER_FT_) / dem.cell + (ROAD_WIDTH_M / 2 + 1) / dem.cell + 0.5; // where the roads behind the lots run, in cells from the water
   const net = routeNetwork({
+    shoreDist: waterDistance(lake.water, n), ringFrom: ringC - 2.5, ringTo: ringC + 2.5,
     n, cell: dem.cell, elev: dem.elev, acc: hydrology(dem).acc, level: lake.level,
     water: lake.water, wall, noBuild: dem.noBuild || new Uint8Array(n * n), lotMask, existing,
     runs: runList.map((segs) => ({ pieces: segs.map((s) => ({ id: s.id, pts: s.pts })) })),
@@ -176,7 +178,7 @@ export function layoutPlat(dem, lake, wallCells) {
   game.links = net.links.map((l) => ({
     id: l.id, pts: l.pts, run: l.run, parent: l.parent,
     lengthFt: l.lengthM / M_PER_FT_, newLengthFt: l.newLengthM / M_PER_FT_, planned: true, built: false, active: true,
-    stub: l.newLengthM < 3 && l.lengthM < 80, // roads that merely touch: kept in the network, not drawn or pickable
+    stub: l.newLengthM < 3 && l.lengthM < 18, // roads that merely touch: kept in the network, not drawn or pickable
   }));
   game.runs = runList.map((segs, ri) => ({
     segs: segs.map((s) => s.id), attach: net.attach[ri] || 0, unreachable: net.unreachable.includes(ri),
@@ -381,7 +383,7 @@ function measure(link) {
   const t = terrainOf(link.pts, (c) => !game.net.existing[c] && game.net.pieceAt[c] < 0);
   link.lengthFt = t.lengthFt;
   link.newLengthFt = t.newLengthFt;
-  link.stub = link.newLengthFt < 10 && link.lengthFt < 262;
+  link.stub = link.newLengthFt < 10 && link.lengthFt < 60; // roads that merely touch; anything longer is drawn
   link.steepFt = t.steepFt; link.creeks = t.creeks;
   link.extras = roadExtras(t);
   link.extra = link.extras.total;

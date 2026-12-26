@@ -244,6 +244,8 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
       const poly = [P[k], P[k1], Q[k1], Q[k]];
       const ar = polyArea(poly);
       if (ar < 0.55 * F * D || ar > 2.2 * F * D) continue;
+      // a wedge (the back edge much shorter than the frontage, as at the head of an inlet) has no room for a road of its own
+      if (Math.hypot(Q[k1][0] - Q[k][0], Q[k1][1] - Q[k][1]) < 0.4 * F) continue;
       let bad = false;
       for (const v of [0.12, 0.5, 0.88]) {
         for (const u of [0.15, 0.5, 0.85]) {

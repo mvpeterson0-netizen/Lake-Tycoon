@@ -6,7 +6,7 @@
 // (depressions), and staying out of the lots. It never crosses open water or an existing lake.
 // It can run over the dam crest, and it reuses existing public roads at a fraction of the cost.
 
-export const ENTRANCE_PENALTY_CELLS = 60; // after the first entrance, joining a public road again must save more than ~600 m of plain ground
+export const ENTRANCE_PENALTY_CELLS = 3000; // route-cost units (about 3 km of plain ground, far more over rough ground): a second public-road junction must save this much, i.e. only where the lake road cannot practically go around
 export const ROUTE_MARGIN_M = 2000; // how far beyond the lots we look for an existing public road
 
 class Heap {
@@ -41,10 +41,35 @@ class Heap {
   }
 }
 
+/** Distance from open water in cells (chamfer 3-4 transform, so about 8% error at worst). Water cells are 0. */
+export function waterDistance(water, n) {
+  const INF = 1e9, d = new Float32Array(n * n);
+  for (let i = 0; i < d.length; i++) d[i] = water[i] ? 0 : INF;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const i = y * n + x; let v = d[i];
+    if (!v) continue;
+    if (x > 0) v = Math.min(v, d[i - 1] + 3);
+    if (y > 0) { v = Math.min(v, d[i - n] + 3); if (x > 0) v = Math.min(v, d[i - n - 1] + 4); if (x < n - 1) v = Math.min(v, d[i - n + 1] + 4); }
+    d[i] = v;
+  }
+  for (let y = n - 1; y >= 0; y--) for (let x = n - 1; x >= 0; x--) {
+    const i = y * n + x; let v = d[i];
+    if (!v) continue;
+    if (x < n - 1) v = Math.min(v, d[i + 1] + 3);
+    if (y < n - 1) { v = Math.min(v, d[i + n] + 3); if (x < n - 1) v = Math.min(v, d[i + n + 1] + 4); if (x > 0) v = Math.min(v, d[i + n - 1] + 4); }
+    d[i] = v;
+  }
+  for (let i = 0; i < d.length; i++) d[i] = d[i] >= INF ? 1e6 : d[i] / 3;
+  return d;
+}
+
 /** Cost of building a road across each cell, as a multiplier on distance (Infinity = cannot build). Cached lazily. */
 export function makeCost(o, pieceAt) {
   const { n, cell, elev, acc, level, water, noBuild, lotMask, existing } = o;
   const N = n * n;
+  // a lake road: the band where the roads behind the lots run is cheap to follow (and to cross small creeks in),
+  // the strip between it and the water is kept for lots
+  const sd = o.shoreDist, r0 = o.ringFrom ?? 0, r1 = o.ringTo ?? 0;
   const mulCache = new Float32Array(N).fill(-1);
   const mulOf = (i) => {
     let m = mulCache[i];
@@ -67,15 +92,20 @@ export function makeCost(o, pieceAt) {
       }
     }
     const dep = sum / cnt - elev[i];
-    if (dep > 1) m *= 1 + Math.min(5, dep * 0.8);
-    if (acc[i] >= 100) m *= 4;
+    const inBand = sd && sd[i] >= r0 && sd[i] <= r1;
+    if (dep > 1) m *= 1 + Math.min(5, dep * (inBand ? 0.3 : 0.8));
+    if (acc[i] >= 100) m *= inBand ? 1.3 : 4; // a creek near the shore is crossed (and charged for), not climbed around
     else if (acc[i] >= 25) m *= 1.5;
-    if (elev[i] < level + 1.0) m *= 3; // floodplain, the lake edge in a wet year
+    if (elev[i] < level + 1.0) m *= inBand ? 1.2 : 3; // floodplain, the lake edge in a wet year
     for (const [dx, dy] of [[3, 0], [-3, 0], [0, 3], [0, -3], [2, 2], [-2, 2], [2, -2], [-2, -2]]) {
       const xx = x + dx, yy = y + dy;
       if (xx >= 0 && yy >= 0 && xx < n && yy < n && water[yy * n + xx]) { m *= 2.5; break; }
     }
     if (lotMask[i]) m *= 12;
+    if (sd) {
+      if (sd[i] >= r0 && sd[i] <= r1) m *= 0.55;      // follow the lake road
+      else if (sd[i] < r0) m *= 2.5;                  // the lot strip
+    }
     return (mulCache[i] = m);
   };
   return { mulOf };
