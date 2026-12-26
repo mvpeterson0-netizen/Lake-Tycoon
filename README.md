@@ -36,3 +36,10 @@ spots plus 3 known ones: verdict agreed at 25 of 27, acres the grant buys were w
 (median error +2%), lots about -7%. Against the real site screen at the grade's dam height: lots about -5% median,
 cost of the real purchase about 10% under the estimate. Misses happen where a coarse valley floor sits in a slightly
 different place. All grade numbers (minimum 10 acres, 10% reserve, lot share of shoreline) are placeholders in gradecalc.js.
+
+Growth later: the grade also tries taller dams (up to 60 ft) and a second dam 0.6 to 1.8 km downstream, takes the biggest lake
+either makes, and shows it as Limited (<200 ac), Some (<800) or High. Each tier raises the lots counted for the grade word by 25%.
+These growth numbers are rough (the same site can land one tier apart between quick and full-detail terrain; 8 of 11 sites
+matched). Earthwork (digging) growth is not estimated.
+
+Growth options on the card: taller dam (up to 60 ft), up to three stages of a new dam downstream that holds the same water level (so each is built taller than the first, as the ground is lower), and digging out low shore ground (rough, placeholder price $8/yd3). Each stage's cost is what it adds over the stage before.

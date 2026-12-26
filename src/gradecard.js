@@ -5,6 +5,7 @@ const fmt = (v, d = 0) => v.toLocaleString(undefined, { maximumFractionDigits: d
 const mil = (v) => `$${fmt(v / 1e6, 1)}M`;
 /** Round so the numbers do not pretend to be exact: acres to the nearest 1, 5 or 10; lots to the nearest 5 or 10. */
 const roughAcres = (a) => (a < 20 ? Math.round(a) : a < 100 ? Math.round(a / 5) * 5 : Math.round(a / 10) * 10);
+const money = (a) => fmt(a < 200 ? roughAcres(a) : Math.round(a / 100) * 100);
 const roughLots = (n) => (n < 30 ? Math.round(n / 5) * 5 : Math.round(n / 10) * 10);
 
 export const loadingHtml = (pct) => `<div class="g-load">Grading this spot&hellip; ${pct ? `${Math.round(pct * 100)}%` : ''}</div>`;
@@ -36,5 +37,9 @@ export function gradeHtml(g) {
     tr('Cheapest lake', `${lo}${mil(s.total)} of ${mil(g.grant)}`),
     t ? tr('10 ft dam', `${t.status === 'edge' ? '&ge;' : ''}${mil(t.total)}${t.total > g.budget ? ' over' : ''}`, t.total > g.budget ? 'bad' : '') : '',
   ].join('');
-  return `${head}<table class="g-tab">${rows}</table>${meter(s.total, g.grant)}`;
+  const order = { downstream: 0, taller: 1, dig: 2 };
+  const names = { taller: (o) => `Taller dam, ${fmt(o.ft)} ft`, downstream: (o) => `Dam downstream ${o.stage}, ${fmt(o.ft)} ft`, dig: () => 'Dig the shore (rough)' };
+  const grows = [...(g.options || [])].sort((x, y) => order[x.how] - order[y.how] || (x.stage || 0) - (y.stage || 0)).map((o) => `<tr><th>${names[o.how](o)}</th><td>${o.open ? '&ge;' : ''}${money(o.acres)} ac &middot; ${fmt(roughLots(o.lots))} lots &middot; +${mil(o.cost)}</td></tr>`).join('');
+  const growth = `<tr class="g-sec"><th colspan="2">Growth later: ${g.grow ? ['Limited', 'Some', 'High'][g.grow.tier] : 'Limited'}</th></tr>${grows}`;
+  return `${head}<table class="g-tab">${rows}${growth}</table>${meter(s.total, g.grant)}`;
 }

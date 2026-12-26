@@ -51,6 +51,8 @@ test('summarise reads the cost curve: between two heights, never above the budge
   assert.equal(s.afford.open, false);
   assert.ok(s.afford.acres > 40 && s.afford.acres < 100);
   assert.ok(s.afford.total <= s.budget + 1);
+  assert.ok(s.grow && s.grow.ft === 20 && s.grow.acres === 100 && s.grow.tier === 0, 'a taller dam later makes the lake bigger');
+  assert.ok(gradeWord(s).word);
   assert.equal(summarise([row(5, 12, 5000000)], 3000000).status, 'too-costly');
   assert.equal(summarise([row(5, 4, 1000)], 3000000).status, 'no-lake'); // under the minimum useful size
   // a lake that reaches the edge of the survey is flagged open instead of pretending to be exact
