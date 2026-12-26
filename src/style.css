@@ -76,17 +76,18 @@ button.ghost { background:#ffffff22; }
 .pick.drag { padding:5px 10px; }
 .pick.low { top:auto; bottom:8px; }
 
-/* grade card under the Iowa map */
-.grade { background:#ffffff14; border-radius:12px; padding:8px 12px; font-size:14px; }
+/* grade card under the Iowa map: compact, table-like */
+.grade { background:#ffffff10; border:1px solid #ffffff1f; border-radius:6px; padding:5px 8px; font-size:12px; }
 .g-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
-.g-word { font-size:17px; } .g-word.good { color:#7fe3a1; } .g-word.ok { color:#ffd36b; } .g-word.bad { color:var(--warn); }
-.g-est { font-size:11px; opacity:.6; text-transform:uppercase; letter-spacing:.04em; }
-#sheet .g-line { margin:3px 0 0; flex:none; font-size:14px; }
-#sheet .g-sub { margin:2px 0 0; flex:none; font-size:12.5px; opacity:.8; }
-#sheet .g-fine { margin:4px 0 0; flex:none; font-size:11px; opacity:.55; }
-.g-load { opacity:.8; font-size:13px; }
-.g-meter { height:8px; border-radius:4px; background:#ffffff26; margin:6px 0 2px; overflow:hidden; }
-.g-fill { height:100%; border-radius:4px; background:#7fe3a1; }
+.g-word { font-size:13px; } .g-word.good { color:#7fe3a1; } .g-word.ok { color:#ffd36b; } .g-word.bad { color:var(--warn); }
+.g-est { font-size:10px; opacity:.55; text-transform:uppercase; }
+.g-tab { width:100%; border-collapse:collapse; margin-top:2px; font-variant-numeric:tabular-nums; }
+.g-tab th, .g-tab td { padding:1px 0; border-top:1px solid #ffffff14; font-weight:400; font-size:12px; }
+.g-tab th { text-align:left; opacity:.65; } .g-tab td { text-align:right; font-weight:600; }
+.g-tab td.bad { color:var(--warn); }
+#sheet .g-line { margin:2px 0 0; flex:none; font-size:12px; }
+.g-load { opacity:.8; font-size:12px; }
+.g-meter { height:4px; border-radius:2px; background:#ffffff26; margin:4px 0 1px; overflow:hidden; }
+.g-fill { height:100%; background:#7fe3a1; }
 .g-meter.ok .g-fill { background:#ffd36b; } .g-meter.bad .g-fill { background:#ffb454; }
-.g-sub .bad { color:var(--warn); }
 @media (min-width: 900px) { #sheet { flex-direction:row; align-items:center; } #grade { flex:1; } .sheet-row { flex:1; } }

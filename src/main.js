@@ -8,7 +8,7 @@ import { loadData } from './data.js';
 const $ = (id) => document.getElementById(id);
 let picked = null;
 const defaultMsg = $('sheet-msg').textContent;
-const selectedMsg = () => `Selected ${picked.lat.toFixed(3)}, ${picked.lon.toFixed(3)}.`;
+const selectedMsg = () => 'Spot selected.';
 
 // Quick grade of the tapped spot: coarse terrain, about 400 KB, advisory only (scouting stays available).
 let gradeToken = 0;

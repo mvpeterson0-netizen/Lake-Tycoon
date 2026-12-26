@@ -17,29 +17,24 @@ function meter(cost, grant) {
   return `<div class="g-meter ${tone}" role="img" aria-label="The cheapest useful lake costs ${Math.round(f * 100)} percent of the grant"><div class="g-fill" style="width:${Math.min(100, f * 100)}%"></div></div>`;
 }
 
+const tr = (k, v, cls = '') => `<tr><th>${k}</th><td class="${cls}">${v}</td></tr>`;
+
 export function gradeHtml(g) {
   const w = gradeWord(g);
-  const head = `<div class="g-head"><b class="g-word ${w.tone}">${w.word}</b><span class="g-est">estimate</span></div>`;
-  const fine = '<p class="g-fine">Quick estimate from coarse terrain. Scouting the spot shows the exact numbers.</p>';
-  if (g.status === 'existing-lake') {
-    return `${head}<p class="g-line">This spot is on an existing lake. Tap the land beside it, or a stream above or below it.</p>`;
-  }
-  if (g.status === 'no-lake') {
-    return `${head}<p class="g-line">No dam here makes a lake of ${MIN_LAKE_ACRES}+ acres. Look for a low, narrow valley or a creek.</p>${fine}`;
-  }
+  const head = `<div class="g-head"><b class="g-word ${w.tone}">${w.word}</b><span class="g-est">est.</span></div>`;
+  if (g.status === 'existing-lake') return `${head}<p class="g-line">On an existing lake. Tap nearby land or a stream.</p>`;
+  if (g.status === 'no-lake') return `${head}<p class="g-line">No dam here makes a ${MIN_LAKE_ACRES}+ ac lake.</p>`;
   const s = g.starter;
-  const atLeast = s.status === 'edge' ? 'at least ' : '';
+  const lo = s.status === 'edge' ? '&ge;' : '';
   if (g.status === 'too-costly') {
-    const small = `${s.status === 'edge' ? 'over ' : ''}${fmt(roughAcres(s.acres))} acres, ${fmt(s.ft)} ft dam`;
-    const why = s.total > g.grant ? `The starter grant is ${mil(g.grant)}.` : `That leaves too little of the ${mil(g.grant)} grant for roads.`;
-    return `${head}<p class="g-line">The smallest lake here (${small}) costs ${atLeast}${mil(s.total)}. ${why}</p>${meter(s.total, g.grant)}${fine}`;
+    return `${head}<table class="g-tab">${tr('Smallest lake', `${lo}${fmt(roughAcres(s.acres))} ac, ${fmt(s.ft)} ft dam`)}${tr('Cost', `${lo}${mil(s.total)} of ${mil(g.grant)}`, 'bad')}</table>${meter(s.total, g.grant)}`;
   }
   const a = g.afford, t = g.at10;
-  const line10 = t
-    ? `<p class="g-sub">The game's 10 ft starter dam here: ${t.status === 'edge' ? 'at least ' : ''}${mil(t.total)}${t.total > g.budget ? ' <b class="bad">(over the grant)</b>' : ''}.</p>`
-    : '';
-  return `${head}
-    <p class="g-line">The ${mil(g.grant)} grant buys about <b>${fmt(roughAcres(a.acres))} acres</b>${a.open ? ' or more' : ''} and <b>~${fmt(roughLots(a.lots))} lots</b>.</p>
-    <p class="g-sub">Dam up to ~${fmt(Math.round(a.ft))} ft, shoreline ~${fmt(a.shoreMi, 1)} mi. Cheapest useful lake: ${atLeast}${mil(s.total)}.</p>
-    ${meter(s.total, g.grant)}${line10}${fine}`;
+  const rows = [
+    tr('Grant buys', `${a.open ? '&ge;' : '~'}${fmt(roughAcres(a.acres))} ac, ~${fmt(roughLots(a.lots))} lots`),
+    tr('Dam, shore', `&le;${fmt(Math.round(a.ft))} ft, ${fmt(a.shoreMi, 1)} mi`),
+    tr('Cheapest lake', `${lo}${mil(s.total)} of ${mil(g.grant)}`),
+    t ? tr('10 ft dam', `${t.status === 'edge' ? '&ge;' : ''}${mil(t.total)}${t.total > g.budget ? ' over' : ''}`, t.total > g.budget ? 'bad' : '') : '',
+  ].join('');
+  return `${head}<table class="g-tab">${rows}</table>${meter(s.total, g.grant)}`;
 }
