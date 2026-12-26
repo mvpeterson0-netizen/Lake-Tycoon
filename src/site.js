@@ -11,7 +11,7 @@ import {
   game, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat, readyCount,
   budgetDam, budgetLots, lotStats, sellStats, pickCard, presetChips, frontageLabel, usd, money, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
-  layTo, layAll, plantBuy, rateSet, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
+  layTo, layAll, plantBuy, rateSet, offerAct, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
 } from './plan.js';
 import { advance } from './sim.js';
 import { DAYS_PER_YEAR, REAL_SECONDS_PER_YEAR } from './constants.js';
@@ -684,14 +684,15 @@ $('ph-sell').addEventListener('click', (ev) => {
   if (rq) {
     const id = rq.dataset.lot;
     if (id !== '') { game.sel = { type: 'lot', id: +id }; centerOn(game.lots[+id]); }
-    else $('d-utils').open = true;
+    else if (['plant', 'capacity', 'nearfull', 'rates', 'costs'].includes(rq.dataset.kind)) $('d-utils').open = true;
     refreshPanel();
     return;
   }
   const b = ev.target.closest('[data-act]');
   if (!b || b.disabled || b.closest('#sell-pick')) return;
   const [kind, what] = b.dataset.act.split('-');
-  if (kind === 'plant') plantBuy(what);
+  if (kind === 'offer') offerAct(what, b.dataset.id);
+  else if (kind === 'plant') plantBuy(what);
   else if (kind === 'layall') layAll(what);
   refreshPanel();
 });

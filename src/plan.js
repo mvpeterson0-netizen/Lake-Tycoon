@@ -12,7 +12,7 @@ import { hydrology } from './flood.js';
 import { askingPrice, cleanPrice, roadCost, roadExtras, platTotals as totals, purchase } from './economy.js';
 import {
   createSim, spend, buildPlant, setRate, requests, population, capacity, homesOn, homeValue, satisfaction,
-  appeal, dateLabel, monthIndex, saleRate as saleChance,
+  appeal, dateLabel, monthIndex, saleRate as saleChance, acceptOffer, declineOffer,
 } from './sim.js';
 import {
   WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, HOMES_PER_PLANT, FAIR_RATE_TOTAL, MAX_RATE, BANKRUPT_MONTHS, RESIDENTS,
@@ -631,11 +631,12 @@ export function drawPlat(ctx, toScreen, s) {
       ctx.stroke();
     }
   }
-  if (s > 2.2) { // houses grow with their size level; an empty home is grey
+  if (s > 2.2) { // houses grow with their size level; an empty home is grey; each sits fully inside its lot
     for (const l of game.lots) {
       if (!l.home) continue;
-      const [x, y] = toScreen(l.cx, l.cy);
-      const r = Math.max(2, s * (0.7 + 0.22 * l.home.level));
+      const sp = innerSpot(l);
+      const [x, y] = toScreen(sp.x, sp.y);
+      const r = Math.max(1.5, Math.min(s * (0.7 + 0.22 * l.home.level), sp.d * s * 0.6)); // roof is 1.5 r high, body 1.2 r wide
       ctx.fillStyle = l.home.occupied ? '#fff' : '#9aa5ab';
       ctx.fillRect(x - r, y - r * 0.6, r * 2, r * 1.3);
       ctx.fillStyle = l.home.occupied ? '#c0392b' : '#6b7479';
@@ -779,6 +780,23 @@ const meanMood = () => {
 export const clockText = () => `${dateLabel(game.sim)} &middot; Pop ${fmt(population(game.sim))}`;
 export const hudCash = () => `Cash ${usd(game.cash)}`;
 
+/** A spot well inside the lot (not just the centre, which can fall outside a bent lot) and how far it is from the nearest edge, in cells. */
+function innerSpot(l) {
+  if (l._in) return l._in;
+  const P = l.poly;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  let best = { x: l.cx, y: l.cy, d: -1 };
+  const N = 12;
+  for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) {
+    const x = x0 + ((x1 - x0) * i) / N, y = y0 + ((y1 - y0) * j) / N;
+    if (!inPoly(x, y, P)) continue;
+    let d = Infinity;
+    for (let k = 0; k < P.length; k++) d = Math.min(d, distSeg(x, y, P[k], P[(k + 1) % P.length]));
+    if (d > best.d) best = { x, y, d };
+  }
+  return (l._in = best);
+}
 const KIND_NAME = { peninsula: `Peninsula lot (+${Math.round((PREMIUM_PENINSULA - 1) * 100)}%)`, view: `Hilltop view (+${Math.round((PREMIUM_VIEW - 1) * 100)}%)`, ravine: `Ravine lot (${Math.round((1 - RAVINE_PRICE_FACTOR) * 100)}% cheaper per acre)` };
 /** One line on what difficult ground adds to a road's price (empty when nothing). */
 function extrasLine(it) {
@@ -905,13 +923,42 @@ export { LOT_MIN_FT, LOT_MAX_FT, M_PER_FT };
 
 
 // ---------- sell-phase panels: requests, water and power, prices, last month ----------
+/** The best next road: the closed lot whose road bill per lot opened is lowest and that the player can pay for now. */
+export function roadOpportunity() {
+  const sim = game.sim;
+  const closed = activeLots().filter((l) => !l.sold && !l.roadOk);
+  const market = activeLots().filter((l) => !l.sold && l.roadOk).length;
+  if (!closed.length || market >= 8) return null;
+  const cand = closed.map((l) => ({ l, m: missingFor({ type: 'lot', id: l.id }) })).filter((c) => c.m.items.length).sort((a, b) => a.m.cost - b.m.cost).slice(0, 8);
+  let best = null;
+  for (const c of cand) {
+    const have = new Set(c.m.items.map((i) => `${i.kind}${i.id}`));
+    const opens = closed.filter((o) => { const mo = missingFor({ type: 'lot', id: o.id }); return mo.items.length && mo.items.every((i) => have.has(`${i.kind}${i.id}`)); }).length;
+    const r = c.m.cost / Math.max(1, opens);
+    if (!best || r < best.r) best = { lot: c.l.id, cost: c.m.cost, opens, r };
+  }
+  return best && best.cost <= sim.cash - 20000 ? best : null;
+}
+export function offersHtml() {
+  const sim = game.sim;
+  return sim.offers.map((o) => {
+    const left = o.expires - monthIndex(sim) + 1;
+    const what = o.type === 'bulk' ? `A builder offers ${usd(o.total)} for ${o.lots.length} lots (${o.lots.map((i) => i + 1).join(', ')}), paid now. Asking is ${usd(o.asking)}.` : `A buyer offers ${usd(o.total)} for lot ${o.lots[0] + 1} (asking ${usd(o.asking)}), paid now.`;
+    return `<div class="card offer"><b>${o.type === 'bulk' ? 'Bulk offer' : 'Offer'}</b> <span class="sub">expires in ${left} ${left === 1 ? 'month' : 'months'}</span><div class="sub">${what}</div><div class="actions"><button data-act="offer-accept" data-id="${o.id}">Accept ${usd(o.total)}</button><button data-act="offer-decline" data-id="${o.id}" class="ghost">Decline</button></div></div>`;
+  }).join('');
+}
+export const offerAct = (what, id) => (what === 'accept' ? acceptOffer(game.sim, +id) : declineOffer(game.sim, +id)) || syncServices();
 export function requestsHtml() {
   const sim = game.sim;
   const rq = requests(sim);
-  if (!rq.length) return '<p class="hint">Nothing needs you right now. Sell lots, lay water and power, and watch the monthly report.</p>';
-  const icon = { water: '&#128167;', power: '&#9889;', capacity: '&#9888;', rates: '&#128176;', unhappy: '&#128577;', price: '&#127991;' };
+  const lotsReady = activeLots().some((l) => l.roadOk);
+  for (const k of ['water', 'power']) if (lotsReady && !sim.plants[k]) rq.push({ kind: 'plant', text: `Build the ${k === 'water' ? 'water works' : 'power connection'} so homes can be built` });
+  const opp = roadOpportunity();
+  if (opp) rq.push({ kind: 'road', lot: opp.lot, text: `Open ${plural(opp.opens, 'more lot')} for sale: build a road to lot ${opp.lot + 1} (${money(opp.cost)})` });
+  if (!rq.length) return offersHtml() + '<p class="hint">Nothing needs you right now. Press play and watch the monthly report.</p>';
+  const icon = { water: '&#128167;', power: '&#9889;', capacity: '&#9888;', nearfull: '&#9888;', rates: '&#128176;', costs: '&#128176;', unhappy: '&#128577;', price: '&#127991;', plant: '&#128295;', road: '&#128739;' };
   const rows = rq.slice(0, 6).map((q, i) => `<button class="req ${q.kind}" data-req="${i}" data-lot="${q.lot ?? ''}" data-kind="${q.kind}">${icon[q.kind] || ''} ${q.text}</button>`).join('');
-  return `<div class="reqs"><div class="sub">To do (${rq.length})</div>${rows}${rq.length > 6 ? `<div class="hint">and ${rq.length - 6} more</div>` : ''}</div>`;
+  return `${offersHtml()}<div class="reqs"><div class="sub">To do (${rq.length})</div>${rows}${rq.length > 6 ? `<div class="hint">and ${rq.length - 6} more</div>` : ''}</div>`;
 }
 export function utilsHtml() {
   const sim = game.sim;

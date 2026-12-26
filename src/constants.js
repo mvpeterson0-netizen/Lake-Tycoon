@@ -84,3 +84,4 @@ export const PRICE_FACTOR_MIN = 0.5; // all-lots control: share of the suggested
 export const PRICE_FACTOR_MAX = 2;
 export const PRICE_FACTOR_STEP = 0.05;
 export const PRICE_ROUND = 500; // asking prices are whole multiples of this
+export const OFFER_SINGLE_FACTOR = 0.9, OFFER_BULK_FACTOR = 0.85, OFFER_MONTHS = 2; // buyer offers: share of the asking price paid at once, and months before the offer lapses

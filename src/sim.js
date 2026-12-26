@@ -6,7 +6,7 @@
 import {
   PLANT_COST, HOMES_PER_PLANT, PLANT_UPKEEP_PER_MONTH, LINE_UPKEEP_PER_FT_MONTH, HOME_COST_PER_MONTH, FAIR_RATE_TOTAL,
   DEFAULT_RATES, MAX_RATE, BASE_SALE_RATE, PRICE_SENSITIVITY, BUILD_CHANCE, GROW_CHANCE, BUILD_VALUE, RESIDENTS,
-  MOVE_IN_SAT, LEAVE_SAT, GROW_SAT, LEAVE_MONTHS, BANKRUPT_MONTHS, DAYS_PER_YEAR,
+  OFFER_SINGLE_FACTOR, OFFER_BULK_FACTOR, OFFER_MONTHS, MOVE_IN_SAT, LEAVE_SAT, GROW_SAT, LEAVE_MONTHS, BANKRUPT_MONTHS, DAYS_PER_YEAR,
 } from './constants.js';
 
 export const DAYS_PER_MONTH = DAYS_PER_YEAR / 12;
@@ -30,7 +30,7 @@ export function createSim({ cash, lots, seed = 1 }) {
   }
   return {
     cash, day: 0, lots, rates: { ...DEFAULT_RATES }, plants: { water: 0, power: 0 }, lineFt: { water: 0, power: 0 },
-    ledger: emptyLedger(), history: [], report: null, rng: mulberry32(seed), negMonths: 0, over: null, events: [],
+    ledger: emptyLedger(), history: [], report: null, offers: [], nextOffer: 1, rng: mulberry32(seed), negMonths: 0, over: null, events: [],
   };
 }
 
@@ -105,12 +105,45 @@ export function requests(sim) {
     const waiting = owners.filter((l) => l.roadOk && l.water && l.power).length;
     if (full(sim, k) && sim.plants[k] && waiting) out.push({ kind: 'capacity', text: `The ${k === 'water' ? 'water works is' : 'power connection is'} full: ${waiting} ${waiting === 1 ? 'owner is' : 'owners are'} waiting to build` });
   }
+  for (const k of ['water', 'power']) {
+    const used = homesOn(sim, k), cap = capacity(sim, k);
+    if (cap && !full(sim, k) && used >= cap * 0.8) out.push({ kind: 'nearfull', text: `The ${k === 'water' ? 'water works' : 'power connection'} is nearly full (${used} of ${cap} homes)` });
+  }
+  const rp = sim.report;
+  if (rp && rp.homes >= 5 && rp.ledger.waterFees + rp.ledger.powerFees < (rp.ledger.waterOps + rp.ledger.powerOps) * 1.1) {
+    const cover = Math.round(((rp.ledger.waterFees + rp.ledger.powerFees) / Math.max(1, rp.ledger.waterOps + rp.ledger.powerOps)) * 100);
+    out.push({ kind: 'costs', text: `Fees cover only ${cover}% of water and power running costs` });
+  }
   const t = sim.rates.water + sim.rates.power;
   if (t > FAIR_RATE_TOTAL * 1.4 && homes(sim).length) out.push({ kind: 'rates', text: 'Residents say your rates are too high' });
   for (const l of homes(sim)) if (l.home.occupied && l.home.unhappy >= 2) out.push({ kind: 'unhappy', lot: l.id, text: `The family on lot ${l.id + 1} is thinking of leaving` });
   for (const l of sim.lots) if (l.active && !l.sold && l.roadOk && l.listedMonths >= 6 && l.price > l.suggested * 1.25) out.push({ kind: 'price', lot: l.id, text: `Lot ${l.id + 1} is priced high and not selling` });
   return out;
 }
+
+const lotsOnMarket = (sim) => sim.lots.filter((l) => l.active && !l.sold && l.roadOk);
+/** Occasional offers from buyers: take the money now at a lower price, or keep waiting for the asking price. They expire. */
+function makeOffer(sim, m) {
+  if (sim.offers.length >= 2 || sim.rng() > 0.3) return;
+  const mk = lotsOnMarket(sim).filter((l) => !sim.offers.some((o) => o.lots.includes(l.id)));
+  if (!mk.length) return;
+  const pick = (n) => mk.slice().sort(() => sim.rng() - 0.5).slice(0, n);
+  const bulk = mk.length >= 3 && sim.rng() < 0.4;
+  const lots = bulk ? pick(3) : pick(1);
+  const factor = bulk ? OFFER_BULK_FACTOR : OFFER_SINGLE_FACTOR;
+  const items = lots.map((l) => ({ id: l.id, price: Math.round((l.price * factor) / 100) * 100 }));
+  sim.offers.push({ id: sim.nextOffer++, type: bulk ? 'bulk' : 'single', items, total: items.reduce((a, i) => a + i.price, 0), asking: lots.reduce((a, l) => a + l.price, 0), lots: lots.map((l) => l.id), expires: m + OFFER_MONTHS });
+}
+export function acceptOffer(sim, id) {
+  const o = sim.offers.find((x) => x.id === id);
+  if (!o || sim.over) return false;
+  const ok = o.items.every((i) => { const l = sim.lots[i.id]; return l && l.active && !l.sold && l.roadOk; });
+  sim.offers = sim.offers.filter((x) => x !== o);
+  if (!ok) return false;
+  for (const i of o.items) { const l = sim.lots[i.id]; l.sold = true; l.soldFor = i.price; sim.cash += i.price; sim.ledger.lotSales += i.price; }
+  return true;
+}
+export function declineOffer(sim, id) { sim.offers = sim.offers.filter((x) => x.id !== id); }
 
 /** One month: sales, building, moving in and out, growth, fees and costs. Returns the report. */
 export function monthStep(sim) {
@@ -125,6 +158,8 @@ export function monthStep(sim) {
       sim.events.push({ type: 'sold', lot: l.id });
     } else l.listedMonths++;
   }
+  sim.offers = sim.offers.filter((o) => o.expires > m && o.lots.every((id) => !sim.lots[id].sold));
+  makeOffer(sim, m);
   for (const l of sim.lots) { // owners build when water and power reach them
     if (!l.active || !l.sold || l.home || !l.water || !l.power || !l.roadOk) continue;
     if (full(sim, 'water') || full(sim, 'power')) continue; // the works is full: owners wait for more capacity

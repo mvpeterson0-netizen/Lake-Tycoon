@@ -89,7 +89,7 @@ details { margin:8px 0; background:#ffffff0f; border-radius:12px; padding:6px 10
 summary { font-weight:650; font-size:14px; cursor:pointer; padding:4px 0; }
 .reqs { margin:8px 0; }
 .req { display:block; width:100%; text-align:left; margin:4px 0 0; padding:8px 10px; font-size:13px; font-weight:600; background:#ffb45433; color:var(--ink); border:1px solid #ffb45466; }
-.req.rates, .req.capacity { background:#ff6b6b33; border-color:#ff6b6b77; }
+.req.rates, .req.capacity, .req.costs {  background:#ff6b6b33; border-color:#ff6b6b77; }
 .util { margin:6px 0 12px; }
 .util .actions { flex-wrap:wrap; margin:6px 0 2px; } .util .actions button { font-size:13px; padding:8px 10px; }
 label.rate { font-size:13px; margin:6px 0 0; }
@@ -103,3 +103,5 @@ dl#sell-stats { grid-template-columns:repeat(3,1fr); }
 [hidden] { display: none !important; }
 header #back { white-space:nowrap; }
 #site-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.req.road, .req.plant { background:#2fa3d633; border-color:#2fa3d688; }
+.card.offer { border:1px solid #7fe3a188; }
