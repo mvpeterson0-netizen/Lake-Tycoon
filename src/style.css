@@ -116,7 +116,7 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 .grid th { background:var(--head); color:var(--soft); position:sticky; top:0; z-index:1; }
 .grid td { border-right:1px solid #eaedea; } .grid td:last-child { border-right:0; }
 .grid .l { text-align:left; }
-#left .grid th, #left .grid td { padding:3px 6px; }
+#left .grid th, #left .grid td { padding:3px 4px; }
 .grid td.s { background:#eaf7ec; } .grid td.v { background:#fdf6df; } .grid td.neg { color:var(--bad); }
 .grid tr.on td { background:var(--pick); }
 #lots-table tbody tr { cursor:pointer; }
