@@ -11,15 +11,15 @@ export const DAM_CREST_WIDTH_M = 6;
 export const DAM_SIDE_SLOPE = 3; // 3 horizontal : 1 vertical
 export const FREEBOARD_M = 0.9; // dam crest sits this far above the water
 
-export const COST_PER_YD3_FILL = 15; // $ per cubic yard of embankment
+export const COST_PER_YD3_FILL = 10; // $ per cubic yard of embankment
 export const SPILLWAY_FRACTION = 0.15; // extra on top of embankment cost
 export const LAND_COST_PER_ACRE = 12000; // $ per flooded acre
 export const SITE_FIXED_COST = 25000; // surveys, permits, etc.
 
 // ---- Lots and roads (milestone 2). ALL PLACEHOLDERS: easy to tune, none researched. ----
-export const STARTER_GRANT = 3000000; // never repaid. Meant to cover land + a small dam, with a little left over
+export const STARTER_GRANT = 2000000; // never repaid. Meant to cover land + a small dam, with a little left over
 export const RING_LAND_COST_PER_ACRE = 12000; // buying the shore land that becomes lots (same as flooded land for now)
-export const LOT_PRICE_PER_ACRE = 60000; // sale price follows acreage only (Michael's rule), times a premium for exceptional lots
+export const LOT_PRICE_PER_ACRE = 120000; // sale price follows acreage only (Michael's rule), times a premium for exceptional lots
 export const PREMIUM_PENINSULA = 1.6; // lot with water on several sides
 export const PREMIUM_VIEW = 1.4; // gentle rise above the water with a view
 export const ROAD_COST_PER_FT = 90; // building a two-lane lot road along the back of the lots
