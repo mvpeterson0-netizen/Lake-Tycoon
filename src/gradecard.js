@@ -37,8 +37,9 @@ export function gradeHtml(g) {
     tr('Cheapest lake', `${lo}${mil(s.total)} of ${mil(g.grant)}`),
     t ? tr('10 ft dam', `${t.status === 'edge' ? '&ge;' : ''}${mil(t.total)}${t.total > g.budget ? ' over' : ''}`, t.total > g.budget ? 'bad' : '') : '',
   ].join('');
-  const names = { taller: (o) => `Taller dam, ${fmt(o.ft)} ft`, downstream: () => 'New dam downstream', dig: () => 'Dig the shore (rough)' };
-  const grows = (g.options || []).map((o) => `<tr><th>${names[o.how](o)}</th><td>${o.open ? '&ge;' : ''}${money(o.acres)} ac &middot; ${fmt(roughLots(o.lots))} lots &middot; +${mil(o.cost)}</td></tr>`).join('');
+  const order = { downstream: 0, taller: 1, dig: 2 };
+  const names = { taller: (o) => `Taller dam, ${fmt(o.ft)} ft`, downstream: (o) => `Dam downstream ${o.stage}, ${fmt(o.ft)} ft`, dig: () => 'Dig the shore (rough)' };
+  const grows = [...(g.options || [])].sort((x, y) => order[x.how] - order[y.how] || (x.stage || 0) - (y.stage || 0)).map((o) => `<tr><th>${names[o.how](o)}</th><td>${o.open ? '&ge;' : ''}${money(o.acres)} ac &middot; ${fmt(roughLots(o.lots))} lots &middot; +${mil(o.cost)}</td></tr>`).join('');
   const growth = `<tr class="g-sec"><th colspan="2">Growth later: ${g.grow ? ['Limited', 'Some', 'High'][g.grow.tier] : 'Limited'}</th></tr>${grows}`;
   return `${head}<table class="g-tab">${rows}${growth}</table>${meter(s.total, g.grant)}`;
 }

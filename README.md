@@ -41,3 +41,5 @@ Growth later: the grade also tries taller dams (up to 60 ft) and a second dam 0.
 either makes, and shows it as Limited (<200 ac), Some (<800) or High. Each tier raises the lots counted for the grade word by 25%.
 These growth numbers are rough (the same site can land one tier apart between quick and full-detail terrain; 8 of 11 sites
 matched). Earthwork (digging) growth is not estimated.
+
+Growth options on the card: taller dam (up to 60 ft), up to three stages of a new dam downstream that holds the same water level (so each is built taller than the first, as the ground is lower), and digging out low shore ground (rough, placeholder price $8/yd3). Each stage's cost is what it adds over the stage before.

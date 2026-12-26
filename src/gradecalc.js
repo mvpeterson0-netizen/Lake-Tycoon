@@ -14,7 +14,8 @@ export const START_RESERVE = 0.1;        // keep this share of the grant for the
 export const GROWTH_MAX_FT = 60;        // future growth looks at dams up to this tall (a taller dam later, paid from income)
 export const GROWTH_TIERS = [200, 800];  // biggest lake (acres) a taller or moved dam could make later: below the first = Limited, below the second = Some, else High
 export const GROWTH_BONUS = 0.25;        // each growth tier raises the lots counted for the grade by this share (growth numbers are rough)
-export const DOWNSTREAM_M = [600, 1200, 1800]; // where a second, lower dam is tried (a later 'move the dam downstream' expansion)
+export const DOWNSTREAM_M = [600, 1200, 1800]; // where later dams are tried, one per expansion stage
+export const STAGE_MAX_FT = 90;                // a downstream dam taller than this is not offered
 const HEIGHTS_FT = [2, 3, 4, 5, 6, 8, 10, 12, 15, 18, 22, 26, 30, 36, 42, 50, 60, 72, 85, 100, 120, 145, 175, 210, 250];
 
 const acresOfLot = (frontageFt) => (frontageFt * lotDepthFt(frontageFt)) / 43560;
@@ -36,22 +37,31 @@ function rowFor(dem, dam, ft) {
   };
 }
 
-/** Lakes a second dam further down the valley could make later (a rough look: no earthwork, no exact dam spot). */
-function downstreamRows(dem, from) {
+/** Expansions by building a new dam further down the valley that holds the same water level (so it must be built higher
+ *  than the first, the ground there is lower). Each stage is a dam further down; the old dam ends up under water. */
+function downstreamStages(dem, level) {
   const cx = dem.n / 2, cy = dem.n / 2;
   const d0 = placeDam(dem, cx, cy, 6, 150);
   const mx = (d0.a.x + d0.b.x) / 2, my = (d0.a.y + d0.b.y) / 2;
   const [fx, fy] = flowDirection(dem, Math.round(mx), Math.round(my));
   const out = [];
+  let prev = 0;
   for (const dist of DOWNSTREAM_M) {
     const tx = mx + (fx * dist) / dem.cell, ty = my + (fy * dist) / dem.cell;
     if (tx < 5 || ty < 5 || tx > dem.n - 5 || ty > dem.n - 5) break;
     if (dem.noBuild && dem.noBuild[Math.round(ty) * dem.n + Math.round(tx)]) continue;
-    for (const ft of [from, 15, 22, 30, 40, 50, GROWTH_MAX_FT].filter((f) => f >= from && f <= GROWTH_MAX_FT)) {
-      const dam = placeDam(dem, tx, ty, Math.max(4, ft * M_PER_FT + FREEBOARD_M + 1.5), 150);
-      const r = rowFor(dem, dam, ft);
-      if (r.status === 'ok' || r.status === 'edge') out.push({ ...r, how: 'downstream', distM: dist });
+    let ft = 30, dam = null, hM = 0;
+    for (let k = 0; k < 2; k++) { // the dam must be as tall as the level above the valley floor it stands on
+      dam = placeDam(dem, tx, ty, Math.max(4, ft * M_PER_FT + FREEBOARD_M + 1.5), 150);
+      hM = level - damBaseElevation(dem, dam);
+      ft = Math.max(2, hM / M_PER_FT);
     }
+    if (hM <= 0 || ft > STAGE_MAX_FT) continue;
+    const r = rowFor(dem, dam, ft);
+    if ((r.status !== 'ok' && r.status !== 'edge') || r.acres < prev * 1.05) continue;
+    prev = r.acres;
+    out.push({ ...r, how: 'downstream', stage: out.length + 1, distM: dist });
+    if (r.status === 'edge') break;
   }
   return out;
 }
@@ -62,10 +72,7 @@ export const DIG_MAX_RISE_M = 3;         // only ground this far above the water
 export const DIG_DEPTH_M = 1.5;          // dug out to this far below the water level
 
 /** Rough look at digging out low shore ground to widen the lake: acres gained, dirt moved, lots, cost. Rough on purpose. */
-function digEstimate(dem, afford) {
-  const dam = placeDam(dem, dem.n / 2, dem.n / 2, Math.max(4, afford.ft * M_PER_FT + FREEBOARD_M + 1.5), 150);
-  const ft = afford.ft;
-  const lake = computeLake(dem, dam, ft * M_PER_FT);
+function digEstimate(dem, lake) {
   if (lake.status !== 'ok' || lake.acres < 1) return null;
   const { n, elev, cell } = dem;
   const R = Math.max(1, Math.round(DIG_BAND_M / cell));
@@ -121,8 +128,11 @@ export function gradeDem(dem, grant = STARTER_GRANT) {
   const g = summarise(rows, grant);
   if (g.afford) {
     // Growth by moving the dam downstream. Only tried where the grant already buys a lake.
-    const extra = downstreamRows(dem, Math.max(8, Math.round(g.afford.ft)));
-    const again = summarise(rows, grant, extra, digEstimate(dem, g.afford));
+    const ft = g.afford.ft;
+    const dam0 = placeDam(dem, dem.n / 2, dem.n / 2, Math.max(4, ft * M_PER_FT + FREEBOARD_M + 1.5), 150);
+    const lake0 = computeLake(dem, dam0, ft * M_PER_FT);
+    const ok0 = lake0.status === 'ok';
+    const again = summarise(rows, grant, ok0 ? downstreamStages(dem, lake0.level) : [], ok0 ? digEstimate(dem, lake0) : null);
     g.grow = again.grow;
     g.options = again.options;
   }
@@ -162,11 +172,14 @@ export function summarise(rows, grant = STARTER_GRANT, extra = [], dig = null) {
       options.push({ how, ft: r.ft, acres: r.acres, lots: r.lots, cost: Math.max(0, r.total - base), open: r.status === 'edge' });
     };
     add('taller', bestOf(real.filter((r) => r.ft <= GROWTH_MAX_FT && r.ft > afford.ft)));
-    add('downstream', bestOf(extra.filter((r) => r.ft <= GROWTH_MAX_FT)));
+    let prevTotal = base;
+    for (const r of extra) { // downstream stages: each costs what it adds over the stage before
+      if (r.acres > afford.acres * 1.1) options.push({ how: 'downstream', stage: r.stage, ft: r.ft, acres: r.acres, lots: r.lots, cost: r.total > prevTotal ? r.total - prevTotal : r.damCost, open: r.status === 'edge' });
+      prevTotal = Math.max(prevTotal, r.total);
+    }
     if (dig) options.push({ how: 'dig', ft: afford.ft, acres: dig.acres, lots: dig.lots, cost: dig.cost, open: false });
-    options.sort((x, y) => y.acres - x.acres);
-    if (options.length) {
-      const top = options[0];
+    const top = options.reduce((a, o) => (a && a.acres >= o.acres ? a : o), null);
+    if (top) {
       grow = { ...top, tier: GROWTH_TIERS.filter((t) => top.acres >= t).length, factor: top.acres / afford.acres };
     }
   }
