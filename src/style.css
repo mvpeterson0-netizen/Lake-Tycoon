@@ -101,3 +101,5 @@ dl#sell-stats { grid-template-columns:repeat(3,1fr); }
 .priceedit { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 14px; }
 .priceedit input { width: 7.5em; font-size: 16px; padding: 6px 8px; border-radius: 8px; border: 1px solid #3b5566; background: #10242f; color: #fff; }
 [hidden] { display: none !important; }
+header #back { white-space:nowrap; }
+#site-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
