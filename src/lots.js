@@ -4,6 +4,8 @@
 import {
   M_PER_FT, SQM_PER_ACRE, LOT_PRICE_PER_ACRE, PREMIUM_PENINSULA, PREMIUM_VIEW, ROAD_SEGMENT_M, ROAD_WIDTH_M,
   lotDepthFt, RING_GAP_MAX_UNITS, CHORD_MAX_M, BRIDGE_MAX_M, RAVINE_MAX_UNITS, RAVINE_PRICE_FACTOR, RAVINE_MIN_SIZE,
+  LOT_USE_MIN, CORNER_FROM, CORNER_FULL, CORNER_SHARE, STEEP_LOT_FROM, STEEP_LOT_FULL, STEEP_LOT_SHARE,
+  SHALLOW_FROM_FT, SHALLOW_FULL_FT, SHALLOW_SHARE, SHALLOW_REACH_M,
 } from './constants.js';
 
 /** Closed shoreline loops of a 0/1 water mask (marching squares on a lightly blurred mask). */
@@ -175,6 +177,30 @@ export function shoreBend(win, inland) {
   return dsum / win.length / el;
 }
 
+/** How far a lot narrows from one end to the other: shorter / longer of its shore edge and road edge (1 = square, small = a tight corner).
+ *  `poly` is a four-cornered outline in order: two corners on one edge, then the two on the opposite edge. */
+export function lotTaper(poly) {
+  const a = Math.hypot(poly[1][0] - poly[0][0], poly[1][1] - poly[0][1]), b = Math.hypot(poly[3][0] - poly[2][0], poly[3][1] - poly[2][1]);
+  return Math.min(a, b) / (Math.max(a, b) || 1);
+}
+/** Price factor (0..1) of a lot outline for being a tight corner. The same rule for every row of lots. */
+export const cornerFactor = (poly) => lotUse({ taper: lotTaper(poly) }).use;
+
+/** What an awkward lot is worth as a share of its ordinary price, and why.
+ *  taper = shorter / longer of the shore edge and the road edge (a tight corner), slope = rise from the shore to the road,
+ *  offshoreFt = deepest water near the shore. Points keep their premium whatever their shape.
+ *  Returns { use, flaws } with flaws as [{ why: 'corner' | 'steep' | 'shallow', share }], worst first. */
+export function lotUse({ taper = 1, slope = 0, offshoreFt = Infinity, kind = null }) {
+  const share = (v, from, full, least) => 1 - (1 - least) * Math.max(0, Math.min(1, (v - from) / (full - from)));
+  const flaws = [
+    { why: 'corner', share: kind === 'peninsula' ? 1 : share(taper, CORNER_FROM, CORNER_FULL, CORNER_SHARE) },
+    { why: 'steep', share: share(slope, STEEP_LOT_FROM, STEEP_LOT_FULL, STEEP_LOT_SHARE) },
+    { why: 'shallow', share: share(offshoreFt, SHALLOW_FROM_FT, SHALLOW_FULL_FT, SHALLOW_SHARE) },
+  ].filter((f) => f.share < 0.95).sort((a, b) => a.share - b.share);
+  return { use: Math.max(LOT_USE_MIN, flaws.reduce((a, f) => a * f.share, 1)), flaws };
+}
+const awkward = (price, use) => Math.max(500, Math.round((price * use) / 500) * 500);
+
 export function layoutLots({ n, cell, elev, water, level, blocked, loops, frontageFt, hard = () => false, wall = null }) {
   const F = (frontageFt * M_PER_FT) / cell;
   const depthFt = lotDepthFt(frontageFt);
@@ -200,6 +226,16 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
       }
     }
     return t ? w / t : 0;
+  };
+
+  // deepest water (ft) straight out from a point on the shore; (ux, uy) points inland
+  const offshoreFt = (x, y, ux, uy) => {
+    let d = 0;
+    for (let r = 10; r <= SHALLOW_REACH_M; r += 5) {
+      const i = at(x - (ux * r) / cell, y - (uy * r) / cell);
+      if (i !== null && water[i]) d = Math.max(d, level - elev[i]);
+    }
+    return d / M_PER_FT;
   };
 
   const lots = [];
@@ -303,9 +339,10 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
       const near = 30 / cell, far = 60 / cell;
       const kind = waterShare(fm[0] + ux * near, fm[1] + uy * near, Math.max(8, Math.round(80 / cell))) >= 0.42 ? 'peninsula' : null;
       const viewM = elevAt(fm[0] + ux * far, fm[1] + uy * far) - level;
+      const u = lotUse({ taper: lotTaper(poly), slope: rise, offshoreFt: offshoreFt(fm[0], fm[1], ux, uy), kind });
       lots.push({
-        id: lots.length, ring, k, m, poly, cx, cy, acres, kind, viewM, rise,
-        price: lotPrice(acres, kind),
+        id: lots.length, ring, k, m, poly, cx, cy, acres, kind, viewM, rise, use: u.use, flaws: u.flaws,
+        price: awkward(lotPrice(acres, kind), u.use),
         sold: false, seg: -1,
       });
     }
@@ -404,9 +441,12 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
           if (!clash && acres >= RAVINE_MIN_SIZE * ordinary) { // a fold, a point, or plain shore whose ordinary lots would not fit
             const cx = poly.reduce((s2, q) => s2 + q[0], 0) / poly.length, cy = poly.reduce((s2, q) => s2 + q[1], 0) / poly.length;
             register(placedLots, poly, { shrunk: shrink(poly, 0.9) });
+            const mid = P[(g0 + (g >> 1)) % m], nm = N[(g0 + (g >> 1)) % m]; // ravines and big shore lots have their own price; only the water in front counts
+            const use = lotUse({ offshoreFt: offshoreFt(mid[0], mid[1], nm[0], nm[1]) });
             lots.push({
+              use: use.use, flaws: use.flaws,
               id: lots.length, ring, k: g0, k2: g0 + g - 1, m, poly, cx, cy, acres, bend, kind: isFold ? 'ravine' : isPoint ? 'peninsula' : null, viewM: -99, rise: 0,
-              price: isFold ? Math.max(500, Math.round((lotPrice(acres, null) * RAVINE_PRICE_FACTOR) / 500) * 500) : lotPrice(acres, isPoint ? 'peninsula' : null),
+              price: awkward(lotPrice(acres, isPoint ? 'peninsula' : null), use.use * (isFold ? RAVINE_PRICE_FACTOR : 1)),
               sold: false, seg: -1, chord,
             });
             made = true;
@@ -423,7 +463,7 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
   // Hilltop views: the best few percent (gently sloping, well above the water), never more than ~6% of lots
   const cand = lots.filter((l) => !l.kind && l.viewM >= 6 && l.viewM <= 30 && l.rise > 0.02 && l.rise < 0.16)
     .sort((a, b) => b.viewM - a.viewM);
-  for (const l of cand.slice(0, Math.floor(lots.length * 0.06))) { l.kind = 'view'; l.price = lotPrice(l.acres, 'view'); }
+  for (const l of cand.slice(0, Math.floor(lots.length * 0.06))) { l.kind = 'view'; l.price = awkward(lotPrice(l.acres, 'view'), l.use); }
 
   // Suggested roads: runs of neighbouring lots on the same shoreline, cut into pieces of ~ROAD_SEGMENT_M.
   const segs = [];

@@ -57,6 +57,14 @@ export const RAVINE_MAX_UNITS = 8;     // a gap up to this many lot widths can b
 export const RAVINE_PRICE_FACTOR = 0.7; // ravine lots sell for this share of the ordinary price per acre
 export const RAVINE_MIN_SIZE = 1.3;    // and must be at least this many times an ordinary lot
 
+// Awkward lots sell for less than their acreage alone would suggest (all placeholders). Each is measured from the lot itself;
+// the shares multiply, and never go below LOT_USE_MIN. The road is not in the price: its cost per lot follows from the layout.
+export const LOT_USE_MIN = 0.35;       // the least an awkward lot is worth, as a share of its ordinary price
+export const CORNER_FROM = 0.8, CORNER_FULL = 0.45, CORNER_SHARE = 0.65; // shorter / longer of the shore edge and the road edge: full price from 0.8 up, 65% at 0.45 or less
+export const STEEP_LOT_FROM = 0.12, STEEP_LOT_FULL = 0.4, STEEP_LOT_SHARE = 0.65; // slope from the shore to the road: full price up to 12%, 65% at 40% or more
+export const SHALLOW_FROM_FT = 4, SHALLOW_FULL_FT = 1, SHALLOW_SHARE = 0.6; // deepest water within SHALLOW_REACH_M of the shore: full price from 4 ft, 60% at 1 ft or less (no room for a dock or boat)
+export const SHALLOW_REACH_M = 60;
+
 // ---- Water, power and residents (milestone 3). ALL PLACEHOLDERS: none researched, all easy to tune. ----
 export const DAYS_PER_YEAR = 360;          // 12 months of 30 days
 export const REAL_SECONDS_PER_YEAR = 540;  // a game year takes about 9 minutes at normal speed (tunable)
