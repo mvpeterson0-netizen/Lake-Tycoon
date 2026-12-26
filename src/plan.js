@@ -17,8 +17,9 @@ import {
   createSim, spend, buildPlant, setRate, requests, population, capacity, homesOn, homeValue, satisfaction,
   dateLabel, monthIndex, saleRate as saleChance, acceptOffer, declineOffer,
 } from './sim.js';
+import { syncRoads } from './town.js';
 import {
-  WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, HOMES_PER_PLANT, FAIR_RATE_TOTAL, MAX_RATE, BANKRUPT_MONTHS, RESIDENTS,
+  WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, HOMES_PER_PLANT, FAIR_RATE_TOTAL, MAX_RATE, BANKRUPT_MONTHS, RESIDENTS, TOWN_RULES_ON,
 } from './constants.js';
 
 const EARTH_C = 40075016.686;
@@ -268,7 +269,7 @@ export function buy(lake) {
   game.phase = 'sell';
   game.sel = null;
   for (const l of game.lots) { l.sold = false; l.home = null; }
-  game.sim = createSim({ cash: p.left, lots: game.lots, seed: 1 + Math.floor(Math.random() * 1e6) });
+  game.sim = createSim({ cash: p.left, lots: game.lots, seed: 1 + Math.floor(Math.random() * 1e6), rules: TOWN_RULES_ON, damCost: lake.damCost });
   game.speed = 0; // starts paused so the first roads and pipes can be planned
   syncServices();
   return true;
@@ -315,6 +316,8 @@ export function syncServices() {
     l.water = l.roadOk && items.every((it) => it.water);
     l.power = l.roadOk && items.every((it) => it.power);
   }
+  syncRoads(game.sim, [...game.segs.map((s, i) => [`s${i}`, s]), ...game.links.map((l, i) => [`l${i}`, l])]
+    .filter(([, it]) => it.active && it.built).map(([key, it]) => ({ key, ft: itemFt(it) })));
 }
 const lineRate = { water: WATER_LINE_PER_FT, power: POWER_LINE_PER_FT };
 const itemFt = (it) => it.newLengthFt ?? it.lengthFt ?? 0;

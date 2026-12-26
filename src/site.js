@@ -871,7 +871,7 @@ export async function resumeSite(s) {
   wallMask = damCells(dem, dam);
   fitView(dem.n / 2, dem.n / 2, 420);
   render();
-  const why = applySave(game, s, { applyPrices, syncServices });
+  const why = applySave(game, s, { applyPrices, syncServices, damCost: lake?.damCost || 0 });
   if (why) return fail(why);
   // The lake as it was when the land was bought, whatever the flood rules say today.
   if (s.lake.n !== dem.n * dem.n) return fail('This save does not fit the terrain data, so it cannot be opened.');

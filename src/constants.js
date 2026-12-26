@@ -85,3 +85,72 @@ export const PRICE_FACTOR_MAX = 2;
 export const PRICE_FACTOR_STEP = 0.05;
 export const PRICE_ROUND = 500; // asking prices are whole multiples of this
 export const OFFER_SINGLE_FACTOR = 0.9, OFFER_BULK_FACTOR = 0.85, OFFER_MONTHS = 2; // buyer offers: share of the asking price paid at once, and months before the offer lapses
+
+// ---- Happiness, regular tasks, loans, assessments, grants and dam upkeep (milestone 4). ALL PLACEHOLDERS, from the game plan
+// unless a line says otherwise. The rules are in mood.js and town.js.
+/** Off until the screens for these rules exist, so a player never meets a cost or complaint the game cannot show. */
+export const TOWN_RULES_ON = false;
+// Mood
+export const TASTE_SPREAD = 10;            // each household's own taste: -10 to +10, so they do not all leave together
+export const MOOD_FADE = 0.9;              // assessment and petition moods keep this share each month
+export const DRAINED_MOOD = -25;           // while the lake is empty after a dam failure
+export const SERVICES = {                  // moods add up to the plan's +10; the costs are first guesses, not in the plan
+  beach: { name: 'Beach', cost: 40000, upkeep: 150, mood: 3 },
+  ramp: { name: 'Boat ramp', cost: 60000, upkeep: 150, mood: 3 },
+  trail: { name: 'Trail', cost: 25000, upkeep: 100, mood: 2 },
+  dock: { name: 'Community dock', cost: 35000, upkeep: 100, mood: 2 },
+};
+// Road wear (the plan gives only the mood range, 0 to -10; the rest are first guesses)
+export const ROAD_WEAR_PER_YEAR = 6;       // condition points, from 100 when new or repaved
+export const ROAD_GOOD = 70, ROAD_BAD = 20; // no mood cost at ROAD_GOOD or better, the full cost at ROAD_BAD or worse
+export const ROAD_MOOD = -10;
+export const ROAD_TODO_BELOW = 60;         // a stretch worse than this joins the to-do list
+export const REPAVE_PER_FT = 4;
+// Petitions
+export const PETITION_SHARE = 0.25;        // share of households with the same complaint
+export const PETITION_MIN_HIT = 5;         // a cause counts as a complaint when it costs a household this much mood
+export const PETITION_MIN_HOMES = 4;       // first guess: no petitions from a handful of homes
+export const PETITION_MONTHS = 3, PETITION_MOOD = 5;
+export const PETITION_REST_MONTHS = 12;    // first guess: months before the same complaint can come back as a petition
+// Incidents, answered by sending a crew
+export const INCIDENTS = {
+  leak: { name: 'Pipe leak', weight: 3 },
+  line: { name: 'Power line down', weight: 3 },
+  washout: { name: 'Road washed out', weight: 2 },
+  boat: { name: 'Boat stuck', weight: 2 },
+};
+export const INCIDENT_HOMES = 120;         // monthly chance = homes / this, so about one every 3 months at 40 homes
+export const INCIDENT_MAX_CHANCE = 0.8, INCIDENT_MAX_OPEN = 2;
+export const CREW_COST_MIN = 300, CREW_COST_MAX = 900;
+export const INCIDENT_MOOD = -10, INCIDENT_GRACE_DAYS = 30; // affected homes, once it has been open this long
+// Which lot sizes buyers want now (speeds sales up or slows them down; the range is a first guess)
+export const LOT_SIZES = [{ id: 'small', name: 'Small', below: 0.3 }, { id: 'standard', name: 'Standard', below: 1 }, { id: 'large', name: 'Large', below: Infinity }]; // acres
+export const DEMAND_MIN = 0.7, DEMAND_MAX = 1.3, DEMAND_MONTHS = 3;
+// Special assessments
+export const ASSESS_MAX = 0.02;            // of property value
+export const ASSESS_MOOD_PER_PCT = -15, ASSESS_NEED_FACTOR = 0.5, ASSESS_REPEAT_FACTOR = 1.5, ASSESS_REPEAT_MONTHS = 24;
+// Loans
+export const LOAN_RATE = 0.07, LOAN_MONTHS = 240, LOAN_MIN = 10000;
+export const LOAN_VALUE_SHARE = 0.03, LOAN_LOT_SHARE = 0.25; // most that can be owed: share of property value + share of unsold lots
+// Grants, each paid in three equal parts (see grants() in town.js for the goals)
+export const GRANT_HOMES_SHARE = 0.9;      // "homes on 90% of lots"
+export const SETTLEMENT_GRANT = { opens: 50, total: 45000 };
+export const EXPANSION_GRANT_SHARE = 0.25; // of the new dam's cost
+export const EXPANSION_GRANTS = [{ opens: 60, max: 250000 }, { opens: 150, max: 500000 }, { opens: 300, max: 750000 }, { opens: 600, max: 1000000 }];
+export const MARINA_GRANT = { opens: 300, total: 360000, months: 36 };
+export const RANKS = [{ pop: 0, name: 'New lake' }, { pop: 50, name: 'Settlement' }, { pop: 150, name: 'Village' }, { pop: 300, name: 'Town' }, { pop: 600, name: 'Lake city' }];
+// Dam
+export const DAM_START_RATING = 80, DAM_INSPECTION_COST = 2000;
+export const DAM_UPKEEP = {                // yearly cost as a share of the dam's own cost, and rating points a year
+  minimal: { name: 'Minimal', share: 0.003, rating: -5 },
+  standard: { name: 'Standard', share: 0.01, rating: 0 },
+  extra: { name: 'Extra', share: 0.02, rating: 5 },
+};
+export const DAM_GRADES = [                // best first; fail = chance of failure in a year
+  { name: 'Good', from: 70, fail: 0.001, mood: 0 },
+  { name: 'Fair', from: 40, fail: 0.005, mood: -3 },
+  { name: 'Poor', from: 0, fail: 0.03, mood: -10 },
+];
+export const DAM_ORDER_SHARE = 0.05;       // repair order, share of the dam's cost
+export const DAM_FAILURE_SHARE = 0.25, DAM_DRAINED_MONTHS = 6;
+export const LAKE_FILL_MONTHS = 6;         // first guess: months for a bigger lake to fill behind a new dam

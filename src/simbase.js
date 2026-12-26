@@ -1,0 +1,37 @@
+// The parts of the town that both the month step (sim.js) and its rules (mood.js, town.js) read. No screen code.
+import { HOMES_PER_PLANT, BUILD_VALUE, RESIDENTS, DAYS_PER_YEAR } from './constants.js';
+
+export const DAYS_PER_MONTH = DAYS_PER_YEAR / 12;
+export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+export const monthIndex = (sim) => Math.floor(sim.day / DAYS_PER_MONTH);
+
+export const emptyLedger = () => ({
+  lotSales: 0, waterFees: 0, powerFees: 0, roads: 0, lines: 0, plants: 0, waterOps: 0, powerOps: 0,
+  assessments: 0, grants: 0, loanIn: 0, loanPay: 0, loanPayoff: 0, damUpkeep: 0, inspections: 0, damOrders: 0, damRepair: 0,
+  crews: 0, repave: 0, services: 0, serviceUpkeep: 0, expansion: 0,
+});
+const INCOME = ['lotSales', 'waterFees', 'powerFees', 'assessments', 'grants', 'loanIn'];
+export const ledgerIncome = (L) => INCOME.reduce((a, k) => a + L[k], 0);
+export const ledgerSpent = (L) => Object.keys(L).reduce((a, k) => a + (INCOME.includes(k) ? 0 : L[k]), 0);
+/** Fees less everything it takes to keep the town running: no lot sales, grants, one-off charges or new building. */
+export const operating = (L) => L.waterFees + L.powerFees - L.waterOps - L.powerOps - L.damUpkeep - L.inspections - L.damOrders -
+  L.crews - L.repave - L.serviceUpkeep - L.loanPay;
+
+export function spend(sim, cat, amt) { sim.cash -= amt; sim.ledger[cat] += amt; }
+export function earn(sim, cat, amt) { sim.cash += amt; sim.ledger[cat] += amt; }
+
+export const capacity = (sim, kind) => sim.plants[kind] * HOMES_PER_PLANT;
+export const homes = (sim) => sim.lots.filter((l) => l.active && l.home);
+export const occupied = (sim) => sim.lots.filter((l) => l.active && l.home && l.home.occupied);
+export const homesOn = (sim, kind) => homes(sim).filter((l) => l[kind]).length;
+export const over = (sim, kind) => homesOn(sim, kind) > capacity(sim, kind);
+/** At capacity: no new home can be connected until the works is extended. */
+export const full = (sim, kind) => homesOn(sim, kind) >= capacity(sim, kind);
+export const population = (sim) => occupied(sim).reduce((a, l) => a + RESIDENTS[l.home.level - 1], 0);
+
+export function homeValue(l, level = l.home?.level || 1) {
+  const size = clamp(Math.pow(l.acres / 0.4, 0.4), 0.8, 1.6);
+  return l.suggested + BUILD_VALUE[level - 1] * size;
+}
+/** Value of every lived-in home: what fees, assessments and loans are worked out from. */
+export const propertyValue = (sim) => occupied(sim).reduce((a, l) => a + homeValue(l), 0);

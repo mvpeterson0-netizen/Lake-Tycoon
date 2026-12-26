@@ -4,13 +4,19 @@
 //   out: sold, soldFor, home, listedMonths
 // Every number comes from constants.js (placeholders).
 import {
-  PLANT_COST, HOMES_PER_PLANT, PLANT_UPKEEP_PER_MONTH, LINE_UPKEEP_PER_FT_MONTH, HOME_COST_PER_MONTH, FAIR_RATE_TOTAL,
-  DEFAULT_RATES, MAX_RATE, BASE_SALE_RATE, PRICE_SENSITIVITY, BUILD_CHANCE, GROW_CHANCE, BUILD_VALUE, RESIDENTS,
-  OFFER_SINGLE_FACTOR, OFFER_BULK_FACTOR, OFFER_MONTHS, MOVE_IN_SAT, LEAVE_SAT, GROW_SAT, LEAVE_MONTHS, BANKRUPT_MONTHS, DAYS_PER_YEAR,
+  PLANT_COST, PLANT_UPKEEP_PER_MONTH, LINE_UPKEEP_PER_FT_MONTH, HOME_COST_PER_MONTH, FAIR_RATE_TOTAL,
+  DEFAULT_RATES, MAX_RATE, BASE_SALE_RATE, PRICE_SENSITIVITY, BUILD_CHANCE, GROW_CHANCE, RESIDENTS,
+  OFFER_SINGLE_FACTOR, OFFER_BULK_FACTOR, OFFER_MONTHS, MOVE_IN_SAT, LEAVE_SAT, GROW_SAT, LEAVE_MONTHS, BANKRUPT_MONTHS,
 } from './constants.js';
+import {
+  DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, ledgerIncome, ledgerSpent, operating, spend, capacity, homes, homesOn, full, population, homeValue,
+} from './simbase.js';
+import { moodContext, satisfaction, meanSatisfaction } from './mood.js';
+import { newTown, townMonth, townRequests, newTaste, drained, demandFor } from './town.js';
 
-export const DAYS_PER_MONTH = DAYS_PER_YEAR / 12;
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+export { DAYS_PER_MONTH, monthIndex, emptyLedger, spend, capacity, homesOn, over, full, population, homeValue } from './simbase.js';
+export { satisfaction, meanSatisfaction } from './mood.js';
+
 function mulberry32(a) {
   const r = () => {
     a |= 0; a = (a + 0x6D2B79F5) | 0;
@@ -25,10 +31,10 @@ function mulberry32(a) {
 /** The random generator's position, so a saved game carries on with the same dice. */
 export const rngState = (sim) => sim.rng.getState();
 export const setRngState = (sim, v) => sim.rng.setState(v);
-export const emptyLedger = () => ({ lotSales: 0, waterFees: 0, powerFees: 0, roads: 0, lines: 0, plants: 0, waterOps: 0, powerOps: 0 });
 
-/** Start a town. `lots` are the plan's lot objects; they are given the sim's fields. */
-export function createSim({ cash, lots, seed = 1 }) {
+/** Start a town. `lots` are the plan's lot objects; they are given the sim's fields.
+ *  `rules` adds the rules in town.js (dam upkeep, incidents, loans, grants...); `damCost` is what the dam itself cost. */
+export function createSim({ cash, lots, seed = 1, rules = false, damCost = 0 }) {
   for (const l of lots) {
     if (l.suggested == null) l.suggested = l.price;
     l.sold = !!l.sold; l.home = l.home || null; l.listedMonths = 0;
@@ -37,27 +43,14 @@ export function createSim({ cash, lots, seed = 1 }) {
   return {
     cash, day: 0, lots, rates: { ...DEFAULT_RATES }, plants: { water: 0, power: 0 }, lineFt: { water: 0, power: 0 },
     ledger: emptyLedger(), history: [], report: null, offers: [], nextOffer: 1, rng: mulberry32(seed), negMonths: 0, over: null, events: [],
+    ...(rules ? { town: newTown({ damCost, seed }) } : {}),
   };
 }
 
-export const monthIndex = (sim) => Math.floor(sim.day / DAYS_PER_MONTH);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const monthLabel = (m) => `${MONTHS[m % 12]} Y${Math.floor(m / 12) + 1}`;
 export const dateLabel = (sim) => monthLabel(monthIndex(sim));
 
-export function spend(sim, cat, amt) { sim.cash -= amt; sim.ledger[cat] += amt; }
-export const capacity = (sim, kind) => sim.plants[kind] * HOMES_PER_PLANT;
-const homes = (sim) => sim.lots.filter((l) => l.active && l.home);
-export const homesOn = (sim, kind) => homes(sim).filter((l) => l[kind]).length;
-export const over = (sim, kind) => homesOn(sim, kind) > capacity(sim, kind);
-/** At capacity: no new home can be connected until the works is extended. */
-export const full = (sim, kind) => homesOn(sim, kind) >= capacity(sim, kind);
-export const population = (sim) => homes(sim).reduce((a, l) => a + (l.home.occupied ? RESIDENTS[l.home.level - 1] : 0), 0);
-
-export function homeValue(l, level = l.home?.level || 1) {
-  const size = clamp(Math.pow(l.acres / 0.4, 0.4), 0.8, 1.6);
-  return l.suggested + BUILD_VALUE[level - 1] * size;
-}
 const maxLevel = (l) => (l.acres < 0.3 ? 2 : l.acres < 0.6 ? 3 : 4);
 
 export function buildPlant(sim, kind) {
@@ -69,21 +62,6 @@ export function buildPlant(sim, kind) {
 }
 export function setRate(sim, kind, v) { sim.rates[kind] = clamp(v, 0, MAX_RATE); }
 
-/** 0..100: how a household on this lot feels about the town. */
-export function satisfaction(sim, l) {
-  let s = 75;
-  if (!l.water) s -= 35;
-  if (!l.power) s -= 35;
-  if (l.water && over(sim, 'water')) s -= 20;
-  if (l.power && over(sim, 'power')) s -= 20;
-  const t = sim.rates.water + sim.rates.power;
-  s += t <= FAIR_RATE_TOTAL ? ((FAIR_RATE_TOTAL - t) / FAIR_RATE_TOTAL) * 12 : (-35 * (t - FAIR_RATE_TOTAL)) / FAIR_RATE_TOTAL;
-  return clamp(s, 0, 100);
-}
-export function meanSatisfaction(sim) {
-  const occ = homes(sim).filter((l) => l.home.occupied);
-  return occ.length ? occ.reduce((a, l) => a + satisfaction(sim, l), 0) / occ.length : 75;
-}
 /** How attractive the town looks to would-be buyers: happy residents and fair rates. About 0.5..1.6. */
 export function appeal(sim) {
   const t = Math.max(sim.rates.water + sim.rates.power, 0.003);
@@ -91,14 +69,14 @@ export function appeal(sim) {
   return (0.6 + (meanSatisfaction(sim) / 100) * 0.8) * rateFactor;
 }
 /** Chance per month that a lot on the market finds a buyer. */
-export function saleRate(sim, l) {
-  if (l.sold || !l.active || !l.roadOk) return 0;
+export function saleRate(sim, l, townAppeal = appeal(sim)) {
+  if (l.sold || !l.active || !l.roadOk || drained(sim)) return 0;
   const price = clamp(Math.pow(l.price / l.suggested, -PRICE_SENSITIVITY), 0.05, 3);
   const svc = l.water && l.power ? 1 : l.water || l.power ? 0.5 : 0.25;
-  return 1 - Math.exp(-BASE_SALE_RATE * price * svc * appeal(sim));
+  return 1 - Math.exp(-BASE_SALE_RATE * price * svc * townAppeal * demandFor(sim, l));
 }
 
-/** Small tasks for the player, worked out from the state (nothing is stored). */
+/** Small tasks for the player, worked out from the state (nothing is stored). With the town.js rules on, the most urgent come first. */
 export function requests(sim) {
   const out = [];
   const owners = sim.lots.filter((l) => l.active && l.sold && !l.home);
@@ -124,7 +102,9 @@ export function requests(sim) {
   if (t > FAIR_RATE_TOTAL * 1.4 && homes(sim).length) out.push({ kind: 'rates', text: 'Residents say rates are too high' });
   for (const l of homes(sim)) if (l.home.occupied && l.home.unhappy >= 2) out.push({ kind: 'unhappy', lot: l.id, text: `Lot ${l.id + 1} may move out` });
   for (const l of sim.lots) if (l.active && !l.sold && l.roadOk && l.listedMonths >= 6 && l.price > l.suggested * 1.25) out.push({ kind: 'price', lot: l.id, text: `Lot ${l.id + 1} priced high, not selling` });
-  return out;
+  if (!sim.town) return out;
+  const urgency = { unhappy: 75, water: 65, power: 65, capacity: 55, rates: 50, costs: 40, nearfull: 35, price: 20 };
+  return [...townRequests(sim), ...out.map((q) => ({ urgency: urgency[q.kind], ...q }))].sort((a, b) => b.urgency - a.urgency);
 }
 
 const lotsOnMarket = (sim) => sim.lots.filter((l) => l.active && !l.sold && l.roadOk);
@@ -142,7 +122,7 @@ function makeOffer(sim, m) {
 }
 export function acceptOffer(sim, id) {
   const o = sim.offers.find((x) => x.id === id);
-  if (!o || sim.over) return false;
+  if (!o || sim.over || drained(sim)) return false;
   const ok = o.items.every((i) => { const l = sim.lots[i.id]; return l && l.active && !l.sold && l.roadOk; });
   sim.offers = sim.offers.filter((x) => x !== o);
   if (!ok) return false;
@@ -157,22 +137,26 @@ export function monthStep(sim) {
   const r = { month: m, label: monthLabel(m), sold: 0, built: 0, movedIn: 0, movedOut: 0, grew: 0, popBefore: population(sim) };
   const rng = sim.rng;
 
+  const townAppeal = appeal(sim); // the same all through the buyers' turn: no home changes in it
   for (const l of sim.lots) { // buyers
     if (!l.active || l.sold || !l.roadOk) continue;
-    if (rng() < saleRate(sim, l)) {
+    if (rng() < saleRate(sim, l, townAppeal)) {
       l.sold = true; l.soldFor = l.price; sim.cash += l.price; sim.ledger.lotSales += l.price; r.sold++;
       sim.events.push({ type: 'sold', lot: l.id });
     } else l.listedMonths++;
   }
   sim.offers = sim.offers.filter((o) => o.expires > m && o.lots.every((id) => !sim.lots[id].sold));
-  makeOffer(sim, m);
+  if (!drained(sim)) makeOffer(sim, m);
   for (const l of sim.lots) { // owners build when water and power reach them
     if (!l.active || !l.sold || l.home || !l.water || !l.power || !l.roadOk) continue;
     if (full(sim, 'water') || full(sim, 'power')) continue; // the works is full: owners wait for more capacity
-    if (rng() < BUILD_CHANCE) { l.home = { level: 1, occupied: true, unhappy: 0 }; r.built++; r.movedIn += RESIDENTS[0]; }
+    if (rng() < BUILD_CHANCE) { l.home = { level: 1, occupied: true, unhappy: 0, ...(sim.town ? { taste: newTaste(sim) } : {}) }; r.built++; r.movedIn += RESIDENTS[0]; }
   }
+  const mood = moodContext(sim);
   for (const l of homes(sim)) { // households come, go and add rooms
-    const h = l.home, sat = satisfaction(sim, l);
+    const h = l.home;
+    if (sim.town && !h.occupied) h.taste = newTaste(sim); // a different household looks at an empty home each month
+    const sat = satisfaction(sim, l, mood);
     if (h.occupied) {
       h.unhappy = sat < LEAVE_SAT ? h.unhappy + 1 : 0;
       if (h.unhappy >= LEAVE_MONTHS) { h.occupied = false; h.unhappy = 0; r.movedOut += RESIDENTS[h.level - 1]; }
@@ -190,10 +174,11 @@ export function monthStep(sim) {
       occ.filter((l) => l[k]).length * HOME_COST_PER_MONTH[k];
   }
   const L = sim.ledger;
-  const income = L.lotSales + L.waterFees + L.powerFees;
-  const spent = L.roads + L.lines + L.plants + L.waterOps + L.powerOps;
-  sim.cash += L.waterFees + L.powerFees - L.waterOps - L.powerOps; // lot sales and builds already moved the cash
-  Object.assign(r, { ledger: { ...L }, income, spent, net: income - spent, cash: sim.cash, pop: population(sim), homes: homes(sim).length });
+  sim.cash += L.waterFees + L.powerFees - L.waterOps - L.powerOps; // everything else moved the cash when it happened
+  if (sim.town) townMonth(sim, m);
+  const income = ledgerIncome(L), spent = ledgerSpent(L);
+  Object.assign(r, { ledger: { ...L }, income, spent, net: income - spent, operating: operating(L), cash: sim.cash, pop: population(sim), homes: homes(sim).length });
+  if (sim.events.length > 200) sim.events.splice(0, sim.events.length - 200);
   sim.report = r;
   sim.history.push(r);
   sim.ledger = emptyLedger();

@@ -6,6 +6,8 @@
 // If a later version adds fields to lots or roads, old saves load without them (sim.js/plan.js defaults cover it);
 // bump SAVE_FORMAT only when a save truly cannot be read any more.
 import { createSim, setRngState, rngState, dateLabel, population } from './sim.js';
+import { upgradeSim } from './town.js';
+import { TOWN_RULES_ON } from './constants.js';
 
 export const SAVE_FORMAT = 1;
 export const SLOTS = 3;
@@ -48,7 +50,7 @@ export function pack(game, site, lake, now = Date.now()) {
     sim: {
       cash: sim.cash, day: sim.day, rates: clone(sim.rates), plants: clone(sim.plants), lineFt: clone(sim.lineFt),
       ledger: clone(sim.ledger), history: clone(sim.history), report: clone(sim.report), offers: clone(sim.offers),
-      nextOffer: sim.nextOffer, negMonths: sim.negMonths, over: sim.over, rng: rngState(sim),
+      nextOffer: sim.nextOffer, negMonths: sim.negMonths, over: sim.over, rng: rngState(sim), town: clone(sim.town),
     },
   };
 }
@@ -61,8 +63,8 @@ export function problem(s) {
 }
 
 /** Put the saved town back: lots, roads and sim go straight into `game`. `hooks` are plan.js's applyPrices and
- *  syncServices. Returns null on success, or a message for the player. */
-export function apply(game, s, { applyPrices, syncServices }) {
+ *  syncServices; `damCost` prices the dam for a save from before dam upkeep. Returns null on success, or a message for the player. */
+export function apply(game, s, { applyPrices, syncServices, damCost = 0, rules = TOWN_RULES_ON }) {
   const bad = problem(s);
   if (bad) return bad;
   const p = clone(s.plat);
@@ -77,6 +79,7 @@ export function apply(game, s, { applyPrices, syncServices }) {
   const { rng, ...rest } = s.sim;
   Object.assign(sim, clone(rest));
   setRngState(sim, rng);
+  upgradeSim(sim, { rules, damCost });
   game.sim = sim;
   applyPrices();
   syncServices();
