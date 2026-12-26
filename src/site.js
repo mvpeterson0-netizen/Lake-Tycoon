@@ -10,7 +10,7 @@ import { createGround } from './ground.js';
 import { sitePhoto, PHOTO_CREDIT } from './photo.js';
 import { drawDam } from './art.js';
 import {
-  missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
+  dockOf, missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
   game, applyPrices, syncServices, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat,
   budgetDam, budgetLots, kpis, lotsTable, pickCard, presetChips, frontageLabel, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
@@ -782,7 +782,7 @@ function frame(t) {
 }
 requestAnimationFrame(frame);
 window.__game = game; // tests and debugging
-window.__plan = { dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, advance: (d) => { const m = advance(game.sim, d); refreshPanel(); return m; }, refresh: () => refreshPanel() };
+window.__plan = { dockOf, dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, advance: (d) => { const m = advance(game.sim, d); refreshPanel(); return m; }, refresh: () => refreshPanel() };
 
 // ---------- entry ----------
 export async function openSite(lat, lon) {

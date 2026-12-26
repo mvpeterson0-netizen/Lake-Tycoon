@@ -1,6 +1,7 @@
 // Game state and screens for milestone 2: starter grant, lot sizing, suggested roads, selling lots.
 // Terrain/lake/view state stays in site.js; this module holds the money, the plat (lots + roads),
 // what is drawn on top of the terrain, and the panel text.
+import { wetness, planDock, dockPoints, waterLoops } from './docks.js';
 import { data } from './data.js';
 import { PRICE_FACTOR_MIN, PRICE_FACTOR_MAX, PRICE_FACTOR_STEP,
   STARTER_GRANT,
@@ -579,11 +580,44 @@ function lotsCutBy(sel) {
 const KIND_LINE = { peninsula: '#ffcf5a', view: '#cda6ff', ravine: '#5fdcbc' };
 const KIND_TINT = { peninsula: 'rgba(255,207,90,0.26)', view: 'rgba(205,166,255,0.26)', ravine: 'rgba(95,220,188,0.24)' };
 const TAG = { ask: '#ffffff', sold: '#a5f0ae', value: '#ffe48f' }; // the number on a lot: asking, sold for, property value
-const isWater = (x, y) => {
-  const { n } = game.dem, i = Math.floor(x), j = Math.floor(y);
-  return i >= 0 && j >= 0 && i < n && j < n && game.net.water[j * n + i] === 1;
-};
-const frameOf = (l) => lotFrame(l, isWater);
+const frameOf = (l) => lotFrame(l);
+let shoreline = { water: null };
+/** Wipe yards and lot lines off the water, so the drawn shore stays the shore. */
+function clearWater(ctx, toScreen, s) {
+  const { water } = game.net, { n } = game.dem;
+  if (shoreline.water !== water) {
+    const path = new Path2D();
+    for (const loop of waterLoops(water, n, wetness(water, n))) { loop.forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y))); path.closePath(); }
+    shoreline = { water, path };
+  }
+  const [x, y] = toScreen(0, 0);
+  ctx.save();
+  ctx.translate(x, y); ctx.scale(s, s);
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fill(shoreline.path, 'evenodd');
+  ctx.restore();
+}
+let docks = { water: null };
+/** The dock for a home of this level, or null. Worked out once for the lake as it stands; neighbours' docks never touch. */
+export function dockOf(l, level) {
+  const { water } = game.net, { n } = game.dem;
+  if (docks.water !== water || docks.lots !== game.lots) {
+    docks = { water, lots: game.lots, wet: wetness(water, n), big: new Map(), plans: new Map() };
+    const taken = [];
+    for (const o of game.lots) if (o.active) {
+      const d = plan(o, 4, taken);
+      docks.big.set(o.id, d ? dockPoints(d) : []);
+      taken.push(...docks.big.get(o.id));
+    }
+  }
+  const key = l.id * 8 + level;
+  if (!docks.plans.has(key)) docks.plans.set(key, plan(l, level, [...docks.big].flatMap(([id, pts]) => (id === l.id ? [] : pts))));
+  return docks.plans.get(key);
+}
+function plan(l, level, taken) {
+  const f = frameOf(l);
+  return planDock(f.shore, [f.dx, f.dy], level, l.id % 2 ? 1 : -1, docks.wet, taken.filter((t) => Math.abs(t.x - l.cx) < 12 && Math.abs(t.y - l.cy) < 12));
+}
 
 export function drawPlat(ctx, toScreen, s, px = 1, lines = false) {
   drawFlood(ctx, toScreen, s);
@@ -596,7 +630,7 @@ export function drawPlat(ctx, toScreen, s, px = 1, lines = false) {
       if (lotsPhase) { polyPath(ctx, toScreen, l.poly); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 0.7; ctx.stroke(); }
       continue;
     }
-    if (l.home) drawLawn(ctx, toScreen, l, s, l.home.occupied ? 0.8 : 0.5);
+    if (l.home) drawLawn(ctx, toScreen, l, s, l.home.occupied ? 0.66 : 0.45);
     else if (l.sold) drawLawn(ctx, toScreen, l, s, 0.4);
     polyPath(ctx, toScreen, l.poly);
     if (!l.sold) { ctx.fillStyle = KIND_TINT[l.kind] || 'rgba(255,255,255,0.1)'; ctx.fill(); }
@@ -604,9 +638,10 @@ export function drawPlat(ctx, toScreen, s, px = 1, lines = false) {
     ctx.lineWidth = l.home ? 0.6 : 1;
     ctx.stroke();
   }
+  if (game.net) clearWater(ctx, toScreen, s);
   ctx.lineCap = 'round';
   const roads = [...game.links.filter((l) => !l.stub), ...game.segs.filter((g) => !(sell && game.runs[g.run].unreachable))];
-  drawStreets(ctx, toScreen, chainRoads(roads.filter((r) => r.active && r.built)), rw);
+  drawStreets(ctx, toScreen, chainRoads(roads.filter((r) => r.active && r.built)), rw, s);
   const dashes = (items, color) => {
     for (const pts of chainRoads(items)) {
       linePath(ctx, toScreen, pts); ctx.strokeStyle = 'rgba(10,14,12,0.45)'; ctx.lineWidth = rw * 0.7 + 1.4; ctx.stroke();
@@ -629,17 +664,17 @@ export function drawPlat(ctx, toScreen, s, px = 1, lines = false) {
     }
   }
   const homes = game.lots.filter((l) => l.active && l.home);
-  for (const l of homes) drawDock(ctx, toScreen, l, frameOf(l), s);
+  for (const l of homes) drawDock(ctx, toScreen, l, dockOf(l, l.home.level), s);
   for (const l of homes) drawHouse(ctx, toScreen, l, frameOf(l), s, px);
   drawSelection(ctx, toScreen, rw);
-  const tags = [];
+  if (s < 3 || game.dragging) return;
+  const tags = [], chosen = game.sel?.type === 'lot' ? game.sel.id : -1;
   for (const l of game.lots) {
-    if (!l.active || game.dragging) continue;
-    const f = frameOf(l), at = l.home ? f.house : { x: l.cx, y: l.cy };
+    if (!l.active) continue;
     const [text, color] = l.home ? [short(homeValue(l)), TAG.value] : l.sold ? [short(l.soldFor), TAG.sold] : [short(l.price), TAG.ask];
-    tags.push({ l, f, text, color, x: at.x, y: at.y });
+    tags.push({ l, f: frameOf(l), text, color, dock: l.home ? dockOf(l, l.home.level) : null, rank: l.id === chosen ? Infinity : l.home ? homeValue(l) : l.sold ? l.soldFor : l.price });
   }
-  if (s >= 3) drawTags(ctx, toScreen, tags, s);
+  drawTags(ctx, toScreen, tags, s);
 }
 function drawSelection(ctx, toScreen, rw) {
   const sel = game.sel;
