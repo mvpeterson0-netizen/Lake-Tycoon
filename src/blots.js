@@ -4,10 +4,11 @@
 import {
   M_PER_FT, SQM_PER_ACRE, ROAD_WIDTH_M, PRICE_ROUND, B_PRICE_FACTOR, B_MAX_GRADE, B_MIN_ABOVE_LAKE_M, CREEK_MIN_CATCHMENT_CELLS, lotDepthFt,
 } from './constants.js';
-import { lotPrice, quadsOverlap, shrink } from './lots.js';
+import { lotPrice, lotTaper, lotUse, quadsOverlap, shrink } from './lots.js';
 import { chainRoads, distSeg, inPoly } from './art.js';
 
-export const bLotPrice = (acres) => Math.max(PRICE_ROUND, Math.round((lotPrice(acres, null) * B_PRICE_FACTOR) / PRICE_ROUND) * PRICE_ROUND);
+/** `use` = the share left after the awkward-lot rules (tight corner, slope), the same rules as for A lots. */
+export const bLotPrice = (acres, use = 1) => Math.max(PRICE_ROUND, Math.round((lotPrice(acres, null) * B_PRICE_FACTOR * use) / PRICE_ROUND) * PRICE_ROUND);
 
 const area = (q) => {
   let a = 0;
@@ -17,19 +18,19 @@ const area = (q) => {
 const bounds = (q) => q.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [Infinity, Infinity, -Infinity, -Infinity]);
 const apart = (a, b, m) => a[2] + m < b[0] || b[2] + m < a[0] || a[3] + m < b[1] || b[3] + m < a[1];
 
-/** Can this ground hold a B lot? Checks every cell inside the outline. */
-export function groundFits(poly, { n, cell, elev, acc, level, blocked }) {
+/** Average slope of the ground inside the outline, or null where a B lot cannot go (blocked, wet, a creek, too steep). */
+export function lotSlope(poly, { n, cell, elev, acc, level, blocked }) {
   const [x0, y0, x1, y1] = bounds(poly);
-  if (x0 < 2 || y0 < 2 || x1 > n - 3 || y1 > n - 3) return false;
+  if (x0 < 2 || y0 < 2 || x1 > n - 3 || y1 > n - 3) return null;
   let slope = 0, cells = 0;
   for (let y = Math.floor(y0); y <= Math.ceil(y1); y++) for (let x = Math.floor(x0); x <= Math.ceil(x1); x++) {
     if (!inPoly(x, y, poly)) continue;
     const i = y * n + x;
-    if (blocked(i) || elev[i] < level + B_MIN_ABOVE_LAKE_M || acc[i] >= CREEK_MIN_CATCHMENT_CELLS) return false;
+    if (blocked(i) || elev[i] < level + B_MIN_ABOVE_LAKE_M || acc[i] >= CREEK_MIN_CATCHMENT_CELLS) return null;
     slope += Math.hypot(elev[i + 1] - elev[i - 1], elev[i + n] - elev[i - n]) / (2 * cell);
     cells++;
   }
-  return cells > 0 && slope / cells <= B_MAX_GRADE;
+  return cells && slope / cells <= B_MAX_GRADE ? slope / cells : null;
 }
 
 /**
@@ -108,7 +109,8 @@ export function layoutBLots({ n, cell, elev, acc, level, blocked, shoreDist, roa
       if (f > off + D * 0.4 || ar < 0.55 * F * D || ar > 2.2 * F * D || back < 0.5 * F || front < 0.5 * F) continue;
       if ((poly[1][0] - poly[0][0]) * (B.p[0] - A.p[0]) + (poly[1][1] - poly[0][1]) * (B.p[1] - A.p[1]) <= 0) continue; // sides cross
       const box = bounds(poly);
-      if (!groundFits(poly, { n, cell, elev, acc, level, blocked })) continue;
+      const slope = lotSlope(poly, { n, cell, elev, acc, level, blocked });
+      if (slope === null) continue;
       if (taken.some((t) => !apart(box, t.box, 0) && quadsOverlap(shrink(poly, 0.97), t.poly))) continue;
       const hitsRoad = roadPts.some(([x, y]) => {
         if (x < box[0] - 1 || x > box[2] + 1 || y < box[1] - 1 || y > box[3] + 1) return false;
@@ -117,8 +119,9 @@ export function layoutBLots({ n, cell, elev, acc, level, blocked, shoreDist, roa
       if (hitsRoad) continue;
       taken.push({ poly: shrink(poly, 0.97), box });
       const acres = (ar * cell * cell) / SQM_PER_ACRE, own = owner[idx((k + 0.5) * step)];
+      const { use, flaws } = lotUse({ taper: lotTaper(poly), slope });
       out.push({
-        row: 'B', no: out.length + 1, [own.type]: own.id, poly, acres, kind: null, price: bLotPrice(acres), sold: false,
+        row: 'B', no: out.length + 1, [own.type]: own.id, poly, acres, kind: null, use, flaws, price: bLotPrice(acres, use), sold: false,
         cx: poly.reduce((s, p) => s + p[0], 0) / 4, cy: poly.reduce((s, p) => s + p[1], 0) / 4,
       });
     }

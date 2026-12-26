@@ -13,7 +13,7 @@ import { layoutBLots } from './blots.js';
 import {
   inPoly, distSeg, lotFrame, polyPath, linePath, smoothLine, chainRoads, drawLawn, drawStreets, drawHouse, drawDock, drawTags,
 } from './art.js';
-import { lotName, landCost, askingPrice, cleanPrice, roadCost, roadExtras, platTotals as totals, purchase, fourLaneMove } from './economy.js';
+import { lotName, landCost, askingPrice, cleanPrice, roadCost, roadExtras, platTotals as totals, purchase, fourLaneMove, openCost } from './economy.js';
 import {
   createSim, spend, buildPlant, setRate, requests, population, capacity, homesOn, homeValue, satisfaction,
   dateLabel, monthIndex, saleRate as saleChance, acceptOffer, declineOffer,
@@ -805,6 +805,13 @@ export function budgetLots(lake) {
   const first = firstSaleCost();
   h += row('Road to the first lot', money(first), p.left < first ? 'bad' : '');
   h += row(`Lot roads later, ${fmt(t.lotRoadFt / 5280, 2)} mi`, money(t.lotRoadCost)) + row(`Connecting roads later, ${fmt(t.linkFt / 5280, 2)} mi`, money(t.linkCost));
+  if (t.lots) { // what one more lot brings in and what it takes to open it, before the dam
+    const o = openCost(t);
+    h += row('Lots per 1,000 ft of road', fmt(o.per1000, 1));
+    h += row('Average lot sells for', money(t.avgPrice)) + row('Average cost to open a lot', money(o.perLot), o.perLot > t.avgPrice ? 'bad' : 'good');
+    const odd = activeLots().filter((l) => l.flaws?.length).length;
+    if (odd) h += row('Awkward lots, priced lower', fmt(odd));
+  }
   if (game.leftOut?.lots) h += row('Left out, road costs too much', plural(game.leftOut.lots, 'lot'));
   if (game.unreachableLots) h += row('No way to a road', plural(game.unreachableLots, 'lot'), 'bad');
   let n = '';
@@ -822,6 +829,8 @@ const meanMood = () => {
 export const clockText = () => dateLabel(game.sim);
 
 const KIND_NAME = { peninsula: `Peninsula, +${Math.round((PREMIUM_PENINSULA - 1) * 100)}%`, view: `Hilltop view, +${Math.round((PREMIUM_VIEW - 1) * 100)}%`, ravine: `Ravine, ${Math.round((1 - RAVINE_PRICE_FACTOR) * 100)}% less per acre` };
+const FLAW_NAME = { corner: 'Tight corner', steep: 'Steep', shallow: 'Shallow water' };
+const FLAW_SHORT = { corner: 'Corner', steep: 'Steep', shallow: 'Shallow' };
 const KIND_SHORT = { peninsula: 'Point', view: 'View', ravine: 'Ravine' };
 
 /** Every lot in one table. Tapping a line selects the lot. */
@@ -832,7 +841,7 @@ export function lotsTable() {
   const status = (l) => (l.home ? (l.home.occupied ? 'Home' : 'Empty') : l.sold ? 'Sold' : l.roadOk ? 'For sale' : 'No road');
   const rows = lots.map((l) => {
     const tone = l.home ? 'v' : l.sold ? 's' : '';
-    return `<tr data-row="${l.id}" class="${game.sel?.type === 'lot' && game.sel.id === l.id ? 'on' : ''}"><td>${lotName(l)}</td><td>${fmt(l.acres, 2)}</td><td class="l">${KIND_SHORT[l.kind] || ''}</td>` +
+    return `<tr data-row="${l.id}" class="${game.sel?.type === 'lot' && game.sel.id === l.id ? 'on' : ''}"><td>${lotName(l)}</td><td>${fmt(l.acres, 2)}</td><td class="l">${KIND_SHORT[l.kind] || FLAW_SHORT[l.flaws?.[0]?.why] || ''}</td>` +
       `<td class="${l.sold ? 's' : ''}">${short(l.sold ? l.soldFor : l.price)}</td>` +
       (sell ? `<td class="${tone}">${l.home ? short(homeValue(l)) : ''}</td><td class="l">${status(l)}</td>` : `<td>${short(l.suggested)}</td>`) + '</tr>';
   }).join('');
@@ -872,12 +881,14 @@ function lotCard(l, sel) {
   const sell = game.phase === 'sell', sim = game.sim;
   const size = `${fmt(l.acres, 2)} ac${l.row === 'B' ? ', across the road' : l.chord ? '' : `, ${fmt(game.frontageFt)} ft of waterfront`}`;
   let h = `<div class="card"><div class="ttl"><b>Lot ${lotName(l)}</b><span>${size}</span></div>`;
+  const flaws = (l.flaws || []).map((f) => row(FLAW_NAME[f.why], `${Math.round((1 - f.share) * 100)}% less`)).join('');
   let t = '';
   if (!l.active) { // a B lot that is not in the plan yet
     const c = landCost(l), ok = !sell || game.cash >= c;
-    return `${h}${table(row('Land', money(c)) + row('Suggested price', money(l.suggested)))}${actions(`<button data-act="addB" ${ok ? '' : 'disabled'}>Add lot</button>`)}</div>`;
+    return `${h}${table(flaws + row('Land', money(c)) + row('Suggested price', money(l.suggested)))}${actions(`<button data-act="addB" ${ok ? '' : 'disabled'}>Add lot</button>`)}</div>`;
   }
   if (l.kind) t += row('Type', KIND_NAME[l.kind]);
+  t += flaws;
   if (l.sold) t += row('Sold for', money(l.soldFor));
   else {
     t += row('<label for="lot-price">Asking</label>', `<input id="lot-price" type="number" inputmode="numeric" min="500" step="500" value="${l.price}">`);
@@ -933,7 +944,7 @@ export function bLotsHtml() {
   const all = game.lots.filter((l) => l.row === 'B' && roadIn(l)), on = all.filter((l) => l.on);
   if (!all.length) return note('No room for B lots across the road.');
   const sum = (ls, f) => ls.reduce((a, l) => a + f(l), 0), show = on.length ? on : all;
-  return `<div class="blots"><span>B lots across the road</span><button data-b="0" class="chip${on.length ? '' : ' on'}">None</button><button data-b="1" class="chip${on.length === all.length ? ' on' : ''}">All ${all.length}</button></div>` +
+  return `<div class="blots"><span>B lots, across the road</span><button data-b="0" class="chip${on.length ? '' : ' on'}">None</button><button data-b="1" class="chip${on.length === all.length ? ' on' : ''}">All ${all.length}</button></div>` +
     note(`${on.length || all.length} B lots: land ${money(sum(show, landCost))}, asking ${money(sum(show, (l) => l.price))}`);
 }
 
