@@ -52,7 +52,7 @@ export function pack(game, site, lake, now = Date.now()) {
     },
     sim: {
       cash: sim.cash, day: sim.day, rates: clone(sim.rates), plants: clone(sim.plants), lineFt: clone(sim.lineFt),
-      ledger: clone(sim.ledger), log: clone(sim.log), history: clone(sim.history), report: clone(sim.report), offers: clone(sim.offers),
+      ledger: clone(sim.ledger), log: clone(sim.log), news: clone(sim.news), history: clone(sim.history), report: clone(sim.report), offers: clone(sim.offers),
       nextOffer: sim.nextOffer, negMonths: sim.negMonths, over: sim.over, rng: rngState(sim), town: clone(sim.town),
     },
   };

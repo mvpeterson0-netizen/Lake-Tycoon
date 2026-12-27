@@ -9,25 +9,30 @@ import {
   DEPOSIT_SHARE, LOT_WORK, LOT_WORK_ACRES, LOT_WORK_B, LOT_WORK_STEEP, FINISHES, DEAL_WAIT_MONTHS, DEAL_FALLS, PERMITS,
   SNAGS, SNAG_CHANCE, SNAG_MAX_OPEN, SNAG_MONTHS,
 } from './constants.js';
-import { clamp, costTimes, delayWork, earn, spend, monthIndex, roll } from './simbase.js';
+import { clamp, costTimes, delayWork, earn, spend, monthIndex, roll, tell } from './simbase.js';
+import { newFamily, remember } from './household.js';
 import { lotName } from './economy.js';
 import { exact, percent } from './format.js';
 
 const name = (l) => `Lot ${lotName(l)}`;
-const tell = (sim, type, l, more) => sim.events.push({ type, day: sim.day, lot: l.id, ...more });
+const say = (sim, type, l, more) => tell(sim, type, { lot: l.id, who: l.buyer?.n, ...more });
 
 // ---------- the sale ----------
-/** A buyer signs: the deposit now, the rest at closing. Without the town rules the whole price is paid at once. */
-export function sell(sim, l, price, how) {
+/** A buyer signs: the deposit now, the rest at closing. Without the town rules the whole price is paid at once.
+ *  From a haggled offer: `who` signs, `down` the share paid now, `from` the first offer. */
+export function sell(sim, l, price, how, { who, down = DEPOSIT_SHARE, from } = {}) {
   Object.assign(l, { sold: true, soldFor: price, snag: null });
   if (!sim.town) { earn(sim, 'lotSales', price, name(l), how); return; }
-  const paid = Math.round(price * DEPOSIT_SHARE);
+  const paid = Math.round(price * down);
+  l.buyer = who || newFamily(sim);
+  remember(sim, l, 'sold', { who: l.buyer.n, amt: price });
+  say(sim, 'sold', l, { amount: price, ...(from ? { from } : {}) });
   l.deal = { paid, due: price - paid, since: monthIndex(sim), finish: l.ready?.finish || null, back: l.ready?.back || 0, done: !!l.ready };
-  earn(sim, 'lotSales', paid, name(l), `${percent(DEPOSIT_SHARE, 0)} down on ${exact(price)}, ${how}`);
+  earn(sim, 'lotSales', paid, name(l), `${percent(down, 0)} down on ${exact(price)}, ${how}`);
 }
 /** The lot is the player's again. */
 export const clearDeal = (l) => Object.assign(l, { deal: null, work: 0, snag: null });
-function backOnMarket(l) { Object.assign(clearDeal(l), { sold: false, soldFor: null, listedMonths: 0 }); }
+function backOnMarket(sim, l) { remember(sim, l, 'fell', { who: l.buyer?.n }); delete l.buyer; Object.assign(clearDeal(l), { sold: false, soldFor: null, listedMonths: 0 }); }
 
 // ---------- lot work ----------
 export const usualFinish = (sim) => sim.town?.finish || 'standard';
@@ -69,14 +74,14 @@ function close(sim, l) {
   const d = l.deal;
   if (roll(sim.town) < DEAL_FALLS) { // the buyer's bank said no: the deposit stays, and the next buyer gets a finished lot
     l.ready = { finish: d.finish, back: d.back };
-    backOnMarket(l);
-    tell(sim, 'dealFell', l, { kept: d.paid });
+    say(sim, 'dealFell', l, { kept: d.paid });
+    backOnMarket(sim, l);
     return false;
   }
   earn(sim, 'closings', d.due + d.back, [
     { what: name(l), how: 'the rest of the price', amt: d.due }, { what: name(l), how: 'the buyer pays for the lot work', amt: d.back }]);
   Object.assign(clearDeal(l), { finish: d.finish, ready: null });
-  tell(sim, 'closed', l, { amount: d.due + d.back });
+  say(sim, 'closed', l, { amount: d.due + d.back });
   return true;
 }
 /** One month of contracts and lot work, before owners start building. Returns how many sales closed. */
@@ -84,14 +89,14 @@ export function stepDeals(sim, m) {
   if (!sim.town) return 0;
   let closed = 0;
   for (const l of sim.lots) {
-    if (l.snag && m >= l.snag.due) answerSnag(sim, l.id, SNAGS[l.snag.type].options.length - 1);
+    if (l.snag && m >= l.snag.due) { say(sim, 'snagLapsed', l, { snag: l.snag.type }); answerSnag(sim, l.id, SNAGS[l.snag.type].options.length - 1); }
     if (!l.active || !l.deal) continue;
     if (l.work > 0 && --l.work <= 0) l.deal.done = true;
     if (l.deal.done) { if (!l.snag && close(sim, l)) closed++; continue; }
     if (needsWork(l) && m - l.deal.since >= DEAL_WAIT_MONTHS) {
       spend(sim, 'refunds', l.deal.paid, name(l), 'waited too long, deposit returned');
-      backOnMarket(l);
-      tell(sim, 'dealLeft', l);
+      say(sim, 'dealLeft', l);
+      backOnMarket(sim, l);
     }
   }
   drawSnags(sim, m);
@@ -141,8 +146,8 @@ export function answerSnag(sim, id, i) {
   if (o.walks && l.deal && roll(sim.town) < o.walks) {
     spend(sim, 'refunds', l.deal.paid, name(l), 'buyer walked away, deposit returned');
     if (l.deal.done) l.ready = { finish: l.deal.finish, back: l.deal.back };
-    backOnMarket(l);
-    tell(sim, 'dealLeft', l);
+    say(sim, 'dealLeft', l);
+    backOnMarket(sim, l);
   }
   return true;
 }
@@ -156,7 +161,7 @@ function drawSnags(sim, m) {
     l.snag = { type: fits[Math.floor(roll(sim.town) * fits.length)], due: m + SNAG_MONTHS };
     l.snagged = true; // one a lot is enough
     open++;
-    tell(sim, 'snag', l, { snag: l.snag.type });
+    say(sim, 'snag', l, { snag: l.snag.type });
   }
 }
 /** How the way the lot was handled colours the household's view of the town. */

@@ -46,7 +46,7 @@ export const ASKED = { weeds: 'weeds', algae: 'scum', collision: 'wreck', fuelsp
 
 /** The list with a new answer on it. The same scene started again takes the older one's place; ones long over are dropped. */
 export function addShow(shows, type, opt, day, lots = []) {
-  const d = SHOWS[type]?.[opt], left = (shows || []).filter((s) => s.until > day && SHOWS[s.type]?.[s.opt]);
+  const d = SHOWS[type]?.[opt], left = (shows || []).filter((s) => s.until > day - MONTH - 1 && /* until its result is in the monthly report */ SHOWS[s.type]?.[s.opt]);
   if (!d) return left;
   const until = day + (d.every ? d.months * MONTH : d.days);
   return [...left.filter((s) => SHOWS[s.type][s.opt].scene !== d.scene || SHOWS[s.type][s.opt].every || d.many), { type, opt, from: day, until, ...(d.many ? { lots } : {}) }];

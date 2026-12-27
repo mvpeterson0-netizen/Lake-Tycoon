@@ -113,6 +113,15 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 - None of this uses the simulation's dice, so it cannot change a game.
 - Test hooks: `window.__hold = true` stops the clock, `window.__tick(seconds)` steps it.
 
+## Households, house calls and reports
+
+- `src/household.js` gives every buyer and household a name, a kind and something they like, all from the town's seed and never from its dice. It also holds what the player does for them, limited by house calls a month: sit down with them, bring a gift (a thing from the lake, no price), promise to fix their biggest complaint, ask a favor that uses up goodwill, change the plans of a house going up, and for lots plant trees or hold an open house. Goodwill (`fam.warm`) counts in the mood, fades, and can go below zero. Each lot keeps its own short story (`lot.story`).
+- `src/visitui.js` is the visit card: the map comes in close on the lot, the clock waits, and the card lists who is there and what can be done. `src/homeui.js` draws the household on the lot card.
+- `src/haggle.js` is the talk about an offer below asking: the buyer has a hidden limit, a number of counters they will hear, and a true hint about both. `src/haggleui.js` draws it on the to-do list and the lot card.
+- `tell(sim, type, more)` in `src/simbase.js` records that something happened. It goes to `sim.events` for the news line and to `sim.news`, which becomes `news` in the month's report (kept for 12 months, saved). Use it for anything a report should mention, and give it a line in `src/reportui.js`.
+- `src/report.js` sorts a month or a year into plain data, `src/reportui.js` writes the page. A year keeps a few extra lines in `sim.town.years`. How often reports open is `sim.town.reports` ('month', 'year' or 'off').
+- `src/results.js` decides how events on the lake turned out. Fish are bigger when the lake is known for fishing.
+
 ## Lot colours and the Lots table
 
 - `src/lotstate.js` decides what is happening on a lot (no road, held back, for sale, sold, building, home, empty home) and its colour. The map, the legend, the lot card and the table all read it; what kind of lot it is (point, view, ravine) is only written, never coloured. Planned lots are white.

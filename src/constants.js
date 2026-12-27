@@ -336,3 +336,37 @@ export const GROW_LOAN_REST = 96;          // months a loan for a bigger lake as
 export const LOAN_FROM_SALES = 0.4;        // share of every closing that pays loans down while there is one; the monthly payment falls with it
 export const ROAD_LOAN_SHARE = 0.5;        // the bank also lends for a road, up to this share of what the lots it opens should sell for
 export const BANK_HELP = { rest: 12, cushion: 60000, every: 60 }; // out of cash: months without payments, cash above zero it lends, months before it helps again
+// ---- Looking after single lots (household.js) and lake event results (results.js). ALL FIRST GUESSES, checked in simulations. ----
+export const CALLS_PER_MONTH = 4;          // house calls the player has time for: each visit or gift takes one
+export const VISIT_WARM = 2;               // mood from sitting down with a household; it also shows what they like
+export const GIFTS = {                     // things from the lake, not money. Mood when it does not match what they like (`warm`) and when it does (`liked`)
+  pie: { name: 'Rhubarb pie', short: 'a rhubarb pie', warm: 3, likes: null, liked: 3 },
+  map: { name: 'Fishing spots map', short: 'your map of the fishing spots', warm: 1.5, likes: 'fishing', liked: 8 },
+  boat: { name: 'Afternoon on your boat', short: 'an afternoon on your boat', warm: 2.5, likes: 'boating', liked: 8 },
+  raft: { name: 'Homemade swim raft', short: 'a homemade swim raft', warm: 2, likes: 'swimming', liked: 8 },
+  oak: { name: 'Young oak to plant', short: 'a young oak', warm: 1.5, likes: 'gardening', liked: 8 },
+  wood: { name: 'Load of firewood', short: 'a load of firewood', warm: 2, likes: 'cookouts', liked: 8 },
+};
+export const GIFT_REST_MONTHS = 12;        // months before the same household can get another gift
+export const WARM_MAX = 12, WARM_MIN = -10, WARM_FADE = 0.94; // most mood that gifts and visits can add, and a broken promise can take; share kept each month (half gone in about 11 months)
+export const FRIEND_WARM = 5, FRIEND_MOOD = 75, FRIEND_CHANCE = 0.08, FRIEND_REST_MONTHS = 36, FRIEND_TOWN_REST = 4; // goodwill and mood it takes to bring a friend; chance a month; months before the same household, or anybody, does so again
+export const OPEN_HOUSE = { cost: 400, interest: 1.5, months: 3, rest: 9 }; // buyers come this much sooner, for this long; months between two on one lot
+export const SHADE_TREES = { cost: 900, interest: 0.1, mood: 2, value: 2500 }; // for a 0.4 acre lot; for good
+export const STORY_LINES = 8;              // lines kept of what happened on a lot
+export const WINNER_WARM = 3;              // mood of a household that wins a tournament
+export const VOW = { from: 4, months: 6, warm: 4, share: 0.5, kept: 3, broken: -12 }; // a promise to fix a complaint: mood it must cost, months to do it, goodwill at once, share of it that must go, goodwill when kept and when not
+export const FAVORS = {                    // what a household does for the player, and the goodwill it uses up
+  show: { cost: 4 },                       // shows buyers around the nearest lot for sale: an open house without the bill
+  speak: { cost: 5, mood: 1.5, rest: 6 },  // speaks up for the player: mood of every home, fading; months between two in the town
+};
+export const PLANS = {                     // one change to a house going up. months: longer or shorter; liking: how the household feels about the place afterwards, for good
+  bigger: { months: 2, liking: -4 },       // one size up, and a payment that stretches them
+  keep: { months: 1 },                     // the crew works around the old trees, which stay (see SHADE_TREES)
+  hurry: { months: -1, cost: 2500, liking: -3 }, // finished sooner, corners cut
+};
+// ---- Haggling over an offer below asking (haggle.js). FIRST GUESSES, checked in simulations. ----
+// share: how much of the gap between the offer and the asking price the buyer could still cover; rounds: counters they will sit through
+export const BUYERS = {
+  love: { weight: 3, share: [0.55, 1], rounds: 3 }, cash: { weight: 3, share: [0.1, 0.45], rounds: 2 }, bank: { weight: 2, share: [0.25, 0.55], rounds: 2 }, rival: { weight: 2, share: [0.4, 0.85], rounds: 1 }, bulk: { weight: 0, share: [0.15, 0.6], rounds: 2 },
+};
+export const HAGGLE = { far: 0.35, step: 0.6, trees: 2, down: 0.3, downCut: 0.02 }; // a counter this share of the gap above their limit counts double; share of what is left they come up; what shade trees add to their limit, times the cost; bigger deposit, and what it takes off the price

@@ -13,6 +13,9 @@ import { lotLine, usualHtml, snagTitle } from './dealui.js';
 import { startLotWork, startAllWork, answerSnag, setPermit, setFinish, openSnags } from './deals.js';
 import { improveRoads, noSidewalks } from './widelots.js';
 import { roadsHtml, keysOf } from './roadui.js';
+import { follow } from './household.js';
+import { callAct } from './visitui.js';
+import { haggleAct } from './haggleui.js';
 
 /** What the player has open or picked in these panels; not part of the game. */
 export const ui = { choice: null, loan: 50000, project: 'dam', share: 0.01 };
@@ -59,7 +62,7 @@ export function townLine(sim, q) {
 }
 
 // ---------- town ----------
-export const MOOD_NAMES = { ...COMPLAINTS, rates: 'Rates', taste: 'Easy or hard to please', assess: 'Special charge', dam: 'Dam rating', drained: 'Lake drained', services: 'Beach, ramp, trail, dock', road: 'Road wear', dust: 'Gravel dust', surface: 'Road surface', petition: 'Petitions', crowded: 'Boats', lakeWater: 'Water quality', choices: 'Your to-do answers', marina: 'Marina', restaurant: 'Restaurant', incident: 'Repairs waiting' };
+export const MOOD_NAMES = { ...COMPLAINTS, rates: 'Rates', taste: 'Easy or hard to please', assess: 'Special charge', dam: 'Dam rating', drained: 'Lake drained', services: 'Beach, ramp, trail, dock', road: 'Road wear', dust: 'Gravel dust', surface: 'Road surface', petition: 'Petitions', crowded: 'Boats', lakeWater: 'Water quality', choices: 'Your to-do answers', marina: 'Marina', restaurant: 'Restaurant', incident: 'Repairs waiting', goodwill: 'How they feel about you', trees: 'Shade trees' };
 export function townPane() {
   const sim = game.sim, t = sim.town, occ = occupied(sim).length;
   const r = T.rank(sim), near = T.nearLeaving(sim), later = (name, at, open) => (open ? '' : row(`${name} from`, `${fmt(at)} people`));
@@ -148,7 +151,7 @@ export const LEDGER_COSTS = [
   ['Lot work', ['lotWork'], -1], ['Deposits returned', ['refunds'], -1], ['Staff, tax on unsold lots', ['staff', 'lotTax'], -1],
   ['Dam upkeep', ['damUpkeep', 'inspections'], -1], ['Dam repairs', ['damOrders', 'damRepair'], -1], ['Crews', ['crews'], -1], ['Road upkeep', ['repave'], -1],
   ['Beach, ramp, trail', ['services', 'serviceUpkeep'], -1], ['Your answers', ['choiceOut'], -1], ['Loan payments', ['loanPay', 'loanPayoff'], -1], ['Expansion', ['expansion'], -1],
-  ['Marina, restaurant costs', ['marinaOps', 'restOut'], -1], ['New buildings', ['buildings'], -1],
+  ['Open houses, trees', ['gifts'], -1], ['Marina, restaurant costs', ['marinaOps', 'restOut'], -1], ['New buildings', ['buildings'], -1],
 ];
 
 // ---------- news ----------
@@ -172,6 +175,7 @@ export function newsText(e) {
     case 'petitionMet': return 'Petition settled, mood up';
     case 'petitionIgnored': return 'Petition ignored, mood down';
     case 'gamble': return `${e.text}: ${e.say || (e.won ? 'good news' : 'bad news')}${e.cash ? `, ${e.cash > 0 ? '+' : '-'}${money(Math.abs(e.cash))}` : ''}`;
+    case 'vowBroken': return `Lot ${lotName(game.lots[e.lot])}: you did not keep your promise, mood down`;
     case 'promiseBroken': return 'You broke the rate promise, mood down';
     case 'choiceLapsed': return `No answer given: ${e.title}`;
     default: return '';
@@ -194,6 +198,10 @@ export function townAct(act) {
   else if (what === 'pave') pave(keysOf(a), b);
   else if (what === 'walks') pave(noSidewalks(sim).map((r) => r.key).filter((k) => a === 'all' || k === a), 'walks');
   else if (what === 'fix') T.repave(sim, a);
+  else if (what === 'see') return { visit: +a };
+  else if (what === 'call') callAct(sim, +a, b);
+  else if (what === 'haggle') return haggleAct(sim, a, +b);
+  else if (what === 'follow') follow(sim, +a);
   else if (what === 'crew') T.sendCrew(sim, +a);
   else if (what === 'repave') for (const w of T.wornRoads(sim)) T.repave(sim, w.key);
   else if (what === 'order') T.payDamOrder(sim);
