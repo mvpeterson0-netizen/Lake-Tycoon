@@ -155,7 +155,7 @@ export function monthStep(sim) {
     if (l.build && l.active) { // under way: finished once its time is up
       if (sim.day < l.build.until - 1e-6) continue;
       l.home = { level: l.build.level, occupied: true, unhappy: 0, ...(sim.town ? { taste: newTaste(sim, l) } : {}) };
-      l.build = null;
+      l.build = null; l.snag = null; // a question about the building work is settled once the house stands
       r.built++; r.movedIn += RESIDENTS[l.home.level - 1];
       moveIn(sim, l, m);
       tell(sim, 'built', { lot: l.id, who: l.home.fam?.n, people: RESIDENTS[l.home.level - 1] });
@@ -170,7 +170,7 @@ export function monthStep(sim) {
   const mood = moodContext(sim);
   for (const l of homes(sim)) { // households come, go and add rooms
     const h = l.home;
-    if (h.work && sim.day >= h.work.until - 1e-6) { delete h.work; h.level = Math.min(RESIDENTS.length, h.level + 1); r.grew++; remember(sim, l, 'grew', { who: h.fam?.n }); tell(sim, 'grew', { lot: l.id, who: h.fam?.n, level: h.level }); }
+    if (h.work && sim.day >= h.work.until - 1e-6) { delete h.work; const was = RESIDENTS[h.level - 1]; h.level = Math.min(RESIDENTS.length, h.level + 1); r.grew++; remember(sim, l, 'grew', { who: h.fam?.n }); tell(sim, 'grew', { lot: l.id, who: h.fam?.n, people: RESIDENTS[h.level - 1] - was }); }
     if (sim.town && !h.occupied) h.taste = newTaste(sim, l); // a different household looks at an empty home each month
     const sat = satisfaction(sim, l, mood);
     if (h.occupied) {

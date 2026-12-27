@@ -32,6 +32,7 @@ import { initWhy, refreshWhy, closeWhy } from './explain.js';
 import { at } from './why.js';
 import { DAYS_PER_MONTH } from './simbase.js';
 import { townPane, damPane, moneyPane, townAct, newsText, askKey } from './townui.js';
+import { initReport, reportDue, refreshReport, closeReport, reportOpen } from './reportui.js';
 import { apply as applySave, unrle } from './save.js';
 import { DAYS_PER_YEAR, REAL_SECONDS_PER_YEAR } from './constants.js';
 import { createLively } from './lively.js';
@@ -807,6 +808,7 @@ function updateHud() {
 }
 function showPhase() {
   const p = game.phase;
+  closeReport(false);
   closeWhy();
   stopTool();
   if (p !== 'sell') closeNaming();
@@ -894,6 +896,7 @@ function refreshPanel() {
       asked = askKey(game.sim);
     }
     $('report').innerHTML = reportHtml();
+    refreshReport();
     showTabs();
     showOver();
   }
@@ -1096,6 +1099,7 @@ addEventListener('pointerup', () => { if (sliding) { sliding = false; refreshPan
 $('clock').addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-speed]');
   if (!b) return;
+  if (+b.dataset.speed) closeReport(false); // playing on puts away a report left open behind the map
   game.speed = +b.dataset.speed;
   updateHud();
 });
@@ -1143,15 +1147,21 @@ function runClock(dt) {
     applyPrices(); // lot prices move with the size of the town
     showFill();
     const news = game.sim.events.filter((e) => e.day > from).map(newsText).filter(Boolean).slice(0, 3);
-    toast([reportToast(made[made.length - 1]), ...news].join('<br>'));
+    if (!reportDue(made)) toast([reportToast(made[made.length - 1]), ...news].join('<br>'));
     refreshPanel();
   } else {
     showClock();
     if (game.sim.town && askKey(game.sim) !== asked) refreshPanel();
   }
 }
+initReport({
+  show: (id) => { game.sel = { type: 'lot', id }; centerOn(game.lots[id]); openTab('Selected'); refreshPanel(); },
+  todo: () => openTab('To do'),
+  changed: () => { if (game.phase === 'sell') updateHud(); },
+});
 requestAnimationFrame(frame);
 window.__lively = lively; window.__tick = tick; // test hooks
+window.__report = { due: reportDue, open: reportOpen };
 window.__game = game; // tests and debugging
 window.__plan = { dockOf, spotOf, slipsFor, setAllB, additions, addB, dropB, layB, dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, planGrowth, tapDam: (x, y) => newDam(x, y), advance: (d) => { const m = advance(game.sim, d); if (m.length) { applyPrices(); showFill(); } refreshPanel(); return m; }, refresh: () => refreshPanel() };
 

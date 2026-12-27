@@ -328,17 +328,17 @@ export const BANK_HELP = { rest: 12, cushion: 60000, every: 60 }; // out of cash
 export const CALLS_PER_MONTH = 4;          // house calls the player has time for: each visit or gift takes one
 export const VISIT_WARM = 2;               // mood from stopping by; it also shows what the household likes
 export const GIFTS = {                     // cost, mood when it does not match what they like (`warm`) and when it does (`liked`)
-  basket: { name: 'Fruit basket', cost: 80, warm: 3, likes: null, liked: 3 },
-  tackle: { name: 'Rods and tackle', cost: 220, warm: 1.5, likes: 'fishing', liked: 8 },
-  kayak: { name: 'Two kayaks', cost: 650, warm: 2.5, likes: 'boating', liked: 10 },
-  raft: { name: 'Swim raft', cost: 350, warm: 2, likes: 'swimming', liked: 8 },
-  garden: { name: 'Garden bed', cost: 260, warm: 1.5, likes: 'gardening', liked: 8 },
-  firepit: { name: 'Fire pit', cost: 320, warm: 2.5, likes: 'cookouts', liked: 8 },
+  basket: { name: 'Fruit basket', cost: 40, warm: 3, likes: null, liked: 3 },
+  tackle: { name: 'Rods and tackle', cost: 120, warm: 1.5, likes: 'fishing', liked: 8 },
+  kayak: { name: 'Two kayaks', cost: 300, warm: 2.5, likes: 'boating', liked: 10 },
+  raft: { name: 'Swim raft', cost: 160, warm: 2, likes: 'swimming', liked: 8 },
+  garden: { name: 'Garden bed', cost: 110, warm: 1.5, likes: 'gardening', liked: 8 },
+  firepit: { name: 'Fire pit', cost: 140, warm: 2.5, likes: 'cookouts', liked: 8 },
 };
 export const GIFT_REST_MONTHS = 12;        // months before the same household can get another gift
 export const WARM_MAX = 12, WARM_FADE = 0.94; // most mood that gifts and visits can add; share kept each month (half gone in about 11 months)
-export const FRIEND_WARM = 5, FRIEND_MOOD = 75, FRIEND_CHANCE = 0.03, FRIEND_REST_MONTHS = 36, FRIEND_TOWN_REST = 6; // goodwill and mood it takes to bring a friend; chance a month; months before the same household, or anybody, does so again
-export const OPEN_HOUSE = { cost: 600, interest: 1.5, months: 3, rest: 9 }; // buyers come this much sooner, for this long; months between two on one lot
-export const SHADE_TREES = { cost: 1800, interest: 0.1, mood: 2, value: 2500 }; // for a 0.4 acre lot; for good
+export const FRIEND_WARM = 5, FRIEND_MOOD = 75, FRIEND_CHANCE = 0.08, FRIEND_REST_MONTHS = 36, FRIEND_TOWN_REST = 4; // goodwill and mood it takes to bring a friend; chance a month; months before the same household, or anybody, does so again
+export const OPEN_HOUSE = { cost: 400, interest: 1.5, months: 3, rest: 9 }; // buyers come this much sooner, for this long; months between two on one lot
+export const SHADE_TREES = { cost: 900, interest: 0.1, mood: 2, value: 2500 }; // for a 0.4 acre lot; for good
 export const STORY_LINES = 8;              // lines kept of what happened on a lot
 export const WINNER_WARM = 3;              // mood of a household that wins a tournament

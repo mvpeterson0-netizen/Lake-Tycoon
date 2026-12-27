@@ -39,9 +39,12 @@ import {
 } from './sim.js';
 import { repriceLots } from './widelots.js';
 import { stepsHtml, dealRows, snagHtml, finishHtml, permitHtml, wishRows, niceRoadButton } from './dealui.js';
+import { familyRows, moodRows, callsHtml, lotCareButtons, careRows, storyHtml } from './homeui.js';
 import { costTimes, jobShare, jobMonths } from './simbase.js';
 import { LOT_STATES, PLANNED, lotState, waitsFor } from './lotstate.js';
 import { syncRoads, borrow, loanRoom, roadLoanRoom, growLoanRoom, growGrant, startExpansion, addLots, takeLots, expanding, drained, grants, nearLeaving } from './town.js';
+import { plural as familyPlural } from './household.js';
+import { pastReports } from './reportui.js';
 import { lakeUse, extraBoats, acresPerBoat, damGrade } from './mood.js';
 import { status } from './flows.js';
 import { townLine, LEDGER_LINES, LEDGER_COSTS } from './townui.js';
@@ -1220,6 +1223,7 @@ function lotCard(l, sel) {
     return `${h}${table(flaws + row('Land', money(c)) + row('Suggested price', money(l.suggested)) + useAfter([l]))}${actions(`<button data-act="addB" ${ok ? '' : 'disabled'}>Add lot</button>`)}</div>`;
   }
   if (sell) t += row('Status', `<b class="st" style="--st:${lookOf(l).line}">${lookOf(l).name}</b>`);
+  if (sell && sim.town) t += familyRows(sim, l);
   if (l.kind) t += row('Type', KIND_NAME[l.kind]);
   t += flaws;
   if (l.sold) t += row('Sold for', `$${priceText(l.soldFor)}`) + dealRows(sim, l);
@@ -1234,7 +1238,7 @@ function lotCard(l, sel) {
     if (l.home) {
       t += row('Property value', tap(`value:${l.id}`, money(valueNow(game.sim, l))));
       t += row(l.home.occupied ? 'People' : 'Home', l.home.occupied ? RESIDENTS[l.home.level - 1] : 'Empty');
-      if (l.home.occupied) t += row('Mood', Math.round(satisfaction(sim, l)));
+      if (l.home.occupied) t += sim.town ? moodRows(sim, l) : row('Mood', Math.round(satisfaction(sim, l)));
       t += row('Fees a year', tap(`fees:${l.id}`, money(valueNow(game.sim, l) * (sim.rates.water * !!l.water + sim.rates.power * !!l.power))));
       if (l.home.work) t += row('Adding on', `${plural(jobMonths(sim, l.home.work), 'month')} left`);
     } else if (l.build) t += row('Building', `${plural(jobMonths(sim, l.build), 'month')} left`);
@@ -1242,9 +1246,10 @@ function lotCard(l, sel) {
     else if (l.held && !l.sold) t += row('Held back', 'not for sale');
     else if (l.roadOk && !l.sold) t += priceInterest(l) ? row('Chance of sale this month', `${Math.round(saleChance(sim, l) * 100)}%`) : row('Priced too high', 'no buyers', 'bad');
     if (!l.roadOk) { const b = buildLine(sel); t += b.rows; btn += b.btn; } else btn += utilButtons(sel);
-    btn += (l.sold ? '' : niceRoadButton(sim, l)) + lotButtons(l);
+    btn += (l.sold ? '' : niceRoadButton(sim, l)) + lotCareButtons(sim, l) + lotButtons(l);
+    t += careRows(sim, l);
   }
-  return `${h}${sell ? stepsHtml(l) + snagHtml(sim, l) + finishHtml(sim, l) : ''}${table(t)}${sell ? permitHtml(sim, l) : ''}${actions(btn)}</div>`;
+  return `${h}${sell ? stepsHtml(l) + snagHtml(sim, l) + finishHtml(sim, l) : ''}${table(t)}${sell ? callsHtml(sim, l) + permitHtml(sim, l) : ''}${actions(btn)}${sell ? storyHtml(l) : ''}</div>`;
 }
 /** The road around the lake: the pieces the lots sit on and the stretches that join them. */
 const isMainRoad = (sel) => sel.type === 'seg' || (sel.type === 'link' && !!game.links[sel.id].ring);
@@ -1346,7 +1351,7 @@ export function offersHtml() {
   return sim.offers.map((o) => {
     const left = o.expires - monthIndex(sim) + 1;
     const what = o.type === 'bulk' ? `Lots ${o.lots.map((i) => lotName(sim.lots[i])).join(', ')}` : `Lot ${lotName(sim.lots[o.lots[0]])}`;
-    return `<div class="offer"><span><b>${what}: ${money(o.total)} offered</b><small>asking ${money(o.asking)}, ${plural(left, 'month')} left</small></span><button data-act="offer-accept" data-id="${o.id}">Accept</button><button data-act="offer-decline" data-id="${o.id}" class="ghost">Decline</button></div>`;
+    return `<div class="offer"><span><b>${what}: ${money(o.total)} offered</b><small>${o.friend ? `a friend of the ${familyPlural(o.friend.n)}, ` : ''}asking ${money(o.asking)}, ${plural(left, 'month')} left</small></span><button data-act="offer-accept" data-id="${o.id}">Accept</button><button data-act="offer-decline" data-id="${o.id}" class="ghost">Decline</button></div>`;
   }).join('');
 }
 export const offerAct = (what, id) => (what === 'accept' ? acceptOffer(game.sim, +id) : declineOffer(game.sim, +id)) || syncServices();
@@ -1391,10 +1396,10 @@ export const monthRows = () => [
 /** Income and spending, the last three months side by side. Every figure opens its own card. */
 export function reportHtml() {
   const H = game.sim.history.slice(-3);
-  if (!H.length) return note('The first month is not over yet.');
+  if (!H.length) return note('The first month is not over yet. A report comes at the end of every month.');
   const line = (name, key, f, cls = '') => `<tr class="${cls}"><td class="l">${name}</td>${H.map((r) => { const v = f(r); return `<td class="${v < 0 ? 'neg' : ''}">${Math.round(v) ? tap(`month:${r.month}:${key}`, money(v)) : '–'}</td>`; }).join('')}</tr>`;
   const number = (name, key, f) => `<tr><td class="l">${name}</td>${H.map((r) => `<td>${f(r) ? (r.log ? tap(`month:${r.month}:${key}`, fmt(f(r))) : fmt(f(r))) : '–'}</td>`).join('')}</tr>`;
-  let h = `<table class="grid"><thead><tr><th class="l"></th>${H.map((r) => `<th>${r.label}</th>`).join('')}</tr></thead><tbody>`;
+  let h = `${pastReports()}<table class="grid"><thead><tr><th class="l"></th>${H.map((r) => `<th>${r.label}</th>`).join('')}</tr></thead><tbody>`;
   for (const [name, cats, sign, always] of monthRows()) {
     if (always || H.some((r) => cats.some((k) => r.ledger[k]))) h += line(name, cats.join('+'), (r) => cats.reduce((a, k) => a + (r.ledger[k] || 0), 0) * sign);
   }

@@ -7,7 +7,7 @@ import * as K from './constants.js';
 import { landCost, lotName, openCost } from './economy.js';
 import { monthLabel, dateLabel, HOME_SIZE } from './sim.js';
 import { occupied, population, homesOn, capacity, homeValue, townPrice, costTimes } from './simbase.js';
-import { crowdNow, crowdValue, valueNow, propertyValue, moodSummary, damGrade, BASE_MOOD } from './mood.js';
+import { crowdNow, crowdValue, valueNow, propertyValue, moodSummary, moodParts, satisfaction, damGrade, BASE_MOOD } from './mood.js';
 import { storyValue } from './story.js';
 import { marinaValue } from './marina.js';
 import { debt, loanTerms, loanRoom, nearLeaving, assessPreview, growGrant } from './town.js';
@@ -230,6 +230,11 @@ explain('mood', () => {
   if (!occupied(s).length) return null;
   const lines = [{ what: 'Everyone starts at', text: BASE_MOOD }, ...moodSummary(s).filter((p) => Math.abs(p.value) >= 0.05).map((p) => ({ what: MOOD_NAMES[p.key] || p.key, text: sign(p.value) }))];
   return { title: 'Mood, out of 100', lines, total: { what: 'Average', text: fmt(meanMood()) }, note: leaving ? `${count(leaving, 'home')} close to leaving. A home empties after ${K.LEAVE_MONTHS} months below ${K.LEAVE_SAT}.` : '', ...(s.town ? { go: ['People', 'See complaints'] } : {}) };
+});
+explain('lotmood', (id) => {
+  const s = sim(), l = s?.lots[id];
+  if (!l?.home?.occupied) return null;
+  return { title: `Mood, lot ${lotName(l)}`, lines: [{ what: 'Everyone starts at', text: BASE_MOOD }, ...moodParts(s, l).filter((p) => Math.abs(p.value) >= 0.05).sort((a, b) => a.value - b.value).map((p) => ({ what: MOOD_NAMES[p.key] || p.key, text: sign(p.value) }))], total: { what: 'Mood, 0 to 100', text: fmt(satisfaction(s, l)) } };
 });
 explain('people', () => {
   const s = sim(), occ = occupied(s);

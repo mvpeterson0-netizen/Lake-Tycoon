@@ -12,7 +12,7 @@ import { DAYS_PER_MONTH, clamp, monthIndex, occupied, spend, tell } from './simb
 import { lotName } from './economy.js';
 import { satisfaction, moodContext } from './mood.js';
 
-const NAMES = ['Olson', 'Miller', 'Hansen', 'Nguyen', 'Becker', 'Garcia', 'Schmidt', 'Carter', 'Larson', 'Patel', 'Meyer', 'Johnson', 'Vander Ploeg', 'Lopez', 'Petersen', 'Walsh', 'Novak', 'Brown', 'Christensen', 'Kim', 'Dvorak', 'Reed', 'Jensen', 'Morales', 'Hoffman', 'Bailey', 'Sorensen', 'Tran', 'Kruse', 'Foster', 'De Vries', 'Wagner', 'Ramirez', 'Nelson', 'Haugen', 'Coleman', 'Fischer', 'Murphy', 'Anderson', 'Singh', 'Voss', 'Bennett', 'Lindgren', 'Ortiz', 'Kowalski', 'Hayes', 'Bauer', 'Sullivan', 'Erickson', 'Price', 'Schultz', 'Diaz', 'Knudsen', 'Porter', 'Weber', 'Ellis', 'Thompson', 'Ibarra', 'Swanson', 'Keller'];
+const NAMES = ['Olson', 'Miller', 'Hansen', 'Nguyen', 'Becker', 'Garcia', 'Schmidt', 'Carter', 'Larson', 'Patel', 'Meyer', 'Johnson', 'Vander Ploeg', 'Lopez', 'Petersen', 'Walsh', 'Novak', 'Brown', 'Christensen', 'Kim', 'Dvorak', 'Reed', 'Jensen', 'Morales', 'Hoffman', 'Bailey', 'Sorensen', 'Pham', 'Kruse', 'Foster', 'De Vries', 'Wagner', 'Ramirez', 'Nelson', 'Haugen', 'Coleman', 'Fischer', 'Murphy', 'Anderson', 'Singh', 'Voss', 'Bennett', 'Lindgren', 'Ortiz', 'Kowalski', 'Hayes', 'Bauer', 'Sullivan', 'Erickson', 'Price', 'Schultz', 'Diaz', 'Knudsen', 'Porter', 'Weber', 'Ellis', 'Thompson', 'Ibarra', 'Swanson', 'Keller'];
 /** Kinds of household, and what each may like. `weight`: how common. */
 export const KINDS = {
   kids: { name: 'Family with kids', weight: 4, likes: ['swimming', 'swimming', 'boating', 'fishing'] },

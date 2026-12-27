@@ -106,6 +106,13 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 - None of this uses the simulation's dice, so it cannot change a game.
 - Test hooks: `window.__hold = true` stops the clock, `window.__tick(seconds)` steps it.
 
+## Households, house calls and reports
+
+- `src/household.js` gives every buyer and household a name, a kind and something they like, all from the town's seed and never from its dice. It also holds what the player does for single lots: stop by, gifts, shade trees, open houses, following a lot. Goodwill (`fam.warm`) counts in the mood and fades. Each lot keeps its own short story (`lot.story`). `src/homeui.js` draws all of it on the lot card.
+- `tell(sim, type, more)` in `src/simbase.js` records that something happened. It goes to `sim.events` for the news line and to `sim.news`, which becomes `news` in the month's report (kept for 12 months, saved). Use it for anything a report should mention, and give it a line in `src/reportui.js`.
+- `src/report.js` sorts a month or a year into plain data, `src/reportui.js` writes the page. A year keeps a few extra lines in `sim.town.years`. How often reports open is `sim.town.reports` ('month', 'year' or 'off').
+- `src/results.js` decides how events on the lake turned out. Fish are bigger when the lake is known for fishing.
+
 ## Lot colours and the Lots table
 
 - `src/lotstate.js` decides what is happening on a lot (no road, held back, for sale, sold, building, home, empty home) and its colour. The map, the legend, the lot card and the table all read it; what kind of lot it is (point, view, ravine) is only written, never coloured. Planned lots are white.
