@@ -913,7 +913,8 @@ export function drawPlat(ctx, toScreen, s, px = 1, lines = false) {
     }
     if (l.home) drawLawn(ctx, toScreen, l, s, l.home.occupied ? 0.66 : 0.45);
     else if (l.sold) drawLawn(ctx, toScreen, l, s, 0.4);
-    if (l.build) drawDirt(ctx, toScreen, l, s, jobShare(game.sim, l.build));
+    if (l.work > 0) drawDirt(ctx, toScreen, l, s, 0.5); // cleared and graded before the owner builds
+    else if (l.build) drawDirt(ctx, toScreen, l, s, l.build.bare ? Math.max(0.12, jobShare(game.sim, l.build)) : jobShare(game.sim, l.build));
     polyPath(ctx, toScreen, l.poly);
     const look = lookOf(l);
     ctx.fillStyle = look.tint; ctx.fill();

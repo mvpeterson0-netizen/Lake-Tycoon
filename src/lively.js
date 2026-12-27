@@ -315,6 +315,12 @@ export function createLively(water, air) {
       const [X, Y] = toScreen((dam.a.x + dam.b.x) / 2, (dam.a.y + dam.b.y) / 2);
       bar(X, Y - Math.max(16, s * 1.8), 44, ds);
     }
+    // lots being cleared and graded
+    if (s > 3.6) for (const l of game.lots) if (l.active && l.work > 0 && seenAt(l.cx, l.cy, 6 * s)) {
+      const f = lotFrame(l), u = 0.8 * Math.sin(now * 0.35 + l.id), a = Math.atan2(f.dx, -f.dy) + (Math.cos(now * 0.35 + l.id) < 0 ? Math.PI : 0);
+      machine(ax, toScreen, s, 'dozer', l.cx - f.dy * u, l.cy + f.dx * u, a, now + l.id, 1.3);
+      if (moving && Math.random() < 0.04) puff(l.cx - f.dy * u, l.cy + f.dx * u, 0.9);
+    }
     // homes going up and being enlarged
     if (s > 2.2) for (const l of game.lots) {
       const job = l.active && (l.build || l.home?.work);
@@ -408,6 +414,7 @@ export function createLively(water, air) {
     if (!running()) return '';
     const sim = game.sim;
     let k = '';
+    for (const l of game.lots) if (l.work > 0) k += `w${l.id} `;
     for (const l of game.lots) { const job = l.active && (l.build || l.home?.work); if (job) k += `${l.id}.${Math.floor(jobShare(sim, job) * STAGES)} `; }
     for (const p of sim.town?.marina?.piers || []) if (p.build > 0) k += `p${p.lot}.${Math.floor(siteShare(sim, p.build) * 40)} `;
     const r = sim.town?.rest;
