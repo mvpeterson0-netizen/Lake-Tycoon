@@ -14,7 +14,7 @@ import { shoreLoops } from './lots.js';
 import {
   addB, dropB, setAllB, layB, bLotsHtml, dockOf, spotOf, slipsFor, missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
   game, money, startEstimate, borrowAndBuild, applyPrices, syncServices, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat,
-  budgetDam, budgetLots, kpis, pickCard, presetChips, frontageLabel, resetGame,
+  budgetDam, budgetLots, kpis, statusRow, pickCard, presetChips, frontageLabel, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
   startGrowth, cancelGrowth, shiftGrowth, fitTown, budgetGrow, buyGrowth, growBudget, finishGrowth, fillShare,
   mendDamRoads,
@@ -28,6 +28,9 @@ import { drawNames } from './namesmap.js';
 import { askName, offerNames, closeNaming } from './nameui.js';
 import { escapeHtml } from './names.js';
 import { shoreAct } from './marinaui.js';
+import { initWhy, refreshWhy, closeWhy } from './explain.js';
+import { at } from './why.js';
+import { DAYS_PER_MONTH } from './simbase.js';
 import { townPane, damPane, moneyPane, townAct, newsText, askKey } from './townui.js';
 import { apply as applySave, unrle } from './save.js';
 import { DAYS_PER_YEAR, REAL_SECONDS_PER_YEAR } from './constants.js';
@@ -737,6 +740,9 @@ $('zout').addEventListener('click', () => {
 });
 $('grow').addEventListener('click', () => grow());
 
+at.lake = () => lake;
+initWhy({ root: $('site'), card: $('why'), over: $('stage'), open: (tab) => openTab(tab) });
+
 // ---------- phases: dam -> lots -> sell ----------
 const tabOf = {}; // open tab per phase on phones; null = closed, so the map fills the screen
 const FIRST_TAB = { dam: 'Dam', lots: 'Lot size', sell: 'To do' };
@@ -764,16 +770,26 @@ $('tabs').addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-tab]');
   if (b) openTab(tabOf[game.phase] === b.dataset.tab ? null : b.dataset.tab);
 });
+/** The date, and a bar that fills as the month goes by. */
+function showClock() {
+  const text = clockText();
+  if ($('clock-text').textContent !== text) $('clock-text').textContent = text;
+  $('month-fill').style.width = `${((game.sim.day % DAYS_PER_MONTH) / DAYS_PER_MONTH) * 100}%`;
+}
 function updateHud() {
   $('kpis').innerHTML = kpis(lake);
+  $('status').classList.toggle('hidden', game.phase !== 'sell');
+  refreshWhy();
   if (game.phase === 'sell') {
-    $('clock-text').innerHTML = clockText();
+    $('status').innerHTML = statusRow();
+    showClock();
     for (const b of $('clock').querySelectorAll('[data-speed]')) b.classList.toggle('on', +b.dataset.speed === game.speed);
     $('clock').classList.toggle('hint-play', game.speed === 0 && !game.sim.report && game.sim.day === 0);
   }
 }
 function showPhase() {
   const p = game.phase;
+  closeWhy();
   stopTool();
   if (p !== 'sell') closeNaming();
   $('pick').classList.add('hidden');
@@ -1040,7 +1056,7 @@ $('site-body').addEventListener('click', (ev) => {
     else if (rq.dataset.road) {
       const [type, rid] = rq.dataset.road.split('-'), it = (type === 'seg' ? game.segs : game.links)[+rid], mid = it.pts[it.pts.length >> 1];
       game.sel = { type, id: +rid }; centerOn({ cx: mid[0], cy: mid[1] }); openTab('Selected');
-    } else if (['plant', 'capacity', 'nearfull', 'rates', 'costs'].includes(rq.dataset.kind)) openTab('Utilities');
+    } else if (['plant', 'capacity'].includes(rq.dataset.kind)) openTab('Utilities');
     refreshPanel();
     return;
   }
@@ -1094,7 +1110,7 @@ function frame(t) {
     toast([reportToast(made[made.length - 1]), ...news].join('<br>'));
     refreshPanel();
   } else {
-    $('clock-text').innerHTML = clockText();
+    showClock();
     if (game.sim.town && askKey(game.sim) !== asked) refreshPanel();
   }
 }

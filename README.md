@@ -27,6 +27,9 @@ Open a site directly with `#site=lat,lon`, e.g. `/#site=40.84,-92.88`.
 - `src/grow.js` holds the rules: suggested spot, what goes under, the old dam, moved roads, the bill, filling. `plan.js` keeps new lots and roads as drafts (`batch` = expansion number) until the player pays, so leaving puts everything back.
 - Homes and sold lots under the new water are bought out at `BUY_OUT_FACTOR` times their value. The old dam is always taken down. Short flooded stretches of road are led round; a road over the old dam is taken up and everyone who used it gets another way out (`reconnect`), built with the works. A dam that cuts lots off or stands on them is refused.
 - New lots also fill open shore within `GROW_LOT_REACH_M` of the new water and start where the old lots end, and the lake road is joined up (`closeRing`).
+- Upper dam: where the lake would run up a river past the largest survey, a second wall ends it (`dam.up`, `upperDam` in `grow.js`). It is placed by itself, can be dragged, moved or removed, and stays when the lake grows again (`built`, not paid for twice). `growDam` turns a dam to the narrowest way across where the stream bends, and `facing` puts the water on the side of today's lake, because a flat river does not show which way it runs.
+- Roads at a dam run along its top (`src/damroad.js`), also in games saved before that (`mendDamRoads`).
+- Outside the survey the map shows plain aerial photos (`aroundPhoto`).
 - The lake fills over `LAKE_FILL_MONTHS`; new lots sell once it is full. `game.filling` is saved; older saves open without them.
 - Paying for it: the first expansion gets a grant the day work starts (`EXPANSION_GRANTS`, once enough people have lived here), and from `GROW_LOAN_FROM` people the bank lends up to `GROW_LOAN_BILL` of the bill or `GROW_LOAN_LOTS` of what the new lots should sell for, whichever is less (`growLoanRoom`).
 - All `GROW_*`, `OLD_DAM_*` and buy-out numbers are placeholders.
@@ -69,6 +72,12 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 - Crowding (`BOATS_OUT`, `BOAT_ACRES_*`, `CROWDED_*`): homes put boats on the lake, empty ones half as many. Fewer acres per boat costs mood, property value, buyer interest and water quality, most of all for A lots. `BLOTS=1 node tools/town-run.mjs lakes.json 15 15` compares no, half and every B lot on lakes measured with their B lots.
 - `ANSWERS=all node tools/town-run.mjs lakes.json 20` compares the answers to each question, one at a time.
 - `node tools/town-run.mjs lakes.json [games] [years]` plays measured lakes for many years under different choices.
+
+## Tap a value to see the sum behind it
+
+- `src/explain.js` is the shared part: wrap a value in `tap(key, text)` and register `explain(key, () => ({ title, lines, total, note, go }))` once. Its header comment lists the fields. `src/why.js` holds the cards for the site budget, lots, monthly table, status row, loans and a bigger lake.
+- `spend()` and `earn()` in `src/simbase.js` take what an amount was for and how it was worked out. They are kept in `sim.log`, then in each month's report for the last 12 months, and saved. Parts must add up to the amount (`test/explain.test.js`).
+- `src/flows.js` works out what repeats every month. The month step books water and power from it, and the status row under the top figures shows the same numbers. Standing conditions go there, not on the to-do list, which holds only things the player can finish.
 
 ## Main road, drawn roads and names
 

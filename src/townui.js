@@ -1,5 +1,6 @@
 // Panels and to-do lines for the rules in town.js and choices.js. Returns HTML; buttons carry data-town for site.js to pass to townAct.
 import { game, money, fmt, canPay, growBlock } from './plan.js';
+import { tap } from './explain.js';
 import * as K from './constants.js';
 import * as T from './town.js';
 import { complaints, moodSummary, acresPerBoat, damGrade, crowdMood, lakeUse, waterMood, mod, extraBoats, COMPLAINTS } from './mood.js';
@@ -9,7 +10,7 @@ import { marinaGrantHead } from './marinaui.js';
 import { lotName } from './economy.js';
 
 /** What the player has open or picked in these panels; not part of the game. */
-const ui = { choice: null, loan: 50000, project: 'dam', share: 0.01 };
+export const ui = { choice: null, loan: 50000, project: 'dam', share: 0.01 };
 const row = (k, v, cls = '') => `<tr class="${cls}"><th>${k}</th><td>${v}</td></tr>`;
 const table = (rows) => `<table class="kv">${rows}</table>`;
 const head = (t, right = '') => `<div class="ttl"><b>${t}</b><span>${right}</span></div>`;
@@ -50,7 +51,7 @@ export function townLine(sim, q) {
 }
 
 // ---------- town ----------
-const REASON = { ...COMPLAINTS, rates: 'Rates', taste: 'Easy or hard to please', assess: 'Special charge', dam: 'Dam rating', drained: 'Lake drained', services: 'Beach, ramp, trail, dock', road: 'Road wear', petition: 'Petitions', crowded: 'Boats', lakeWater: 'Water quality', choices: 'Your to-do answers', marina: 'Marina', restaurant: 'Restaurant', incident: 'Repairs waiting' };
+export const MOOD_NAMES = { ...COMPLAINTS, rates: 'Rates', taste: 'Easy or hard to please', assess: 'Special charge', dam: 'Dam rating', drained: 'Lake drained', services: 'Beach, ramp, trail, dock', road: 'Road wear', petition: 'Petitions', crowded: 'Boats', lakeWater: 'Water quality', choices: 'Your to-do answers', marina: 'Marina', restaurant: 'Restaurant', incident: 'Repairs waiting' };
 export function townPane() {
   const sim = game.sim, t = sim.town, occ = occupied(sim).length;
   const r = T.rank(sim), near = T.nearLeaving(sim), later = (name, at, open) => (open ? '' : row(`${name} from`, `${fmt(at)} people`));
@@ -60,7 +61,7 @@ export function townPane() {
   if (occ) {
     const sum = moodSummary(sim).filter((p) => Math.abs(p.value) >= 0.05);
     const total = 75 + sum.reduce((a, p) => a + p.value, 0);
-    h += head('Mood, out of 100') + table(row('Everyone starts at', 75) + sum.map((p) => row(REASON[p.key] || p.key, signed(p.value), p.value <= -5 ? 'bad' : '')).join('') + row('Average mood', Math.round(Math.max(0, Math.min(100, total))), 'total'));
+    h += head('Mood, out of 100') + table(row('Everyone starts at', 75) + sum.map((p) => row(MOOD_NAMES[p.key] || p.key, signed(p.value), p.value <= -5 ? 'bad' : '')).join('') + row('Average mood', Math.round(Math.max(0, Math.min(100, total))), 'total'));
     const top = complaints(sim).slice(0, 3);
     if (top.length) h += head('Complaints', 'homes') + table(top.map((c) => row(c.text, `${c.homes} of ${occ}`)).join(''));
   }
@@ -70,12 +71,13 @@ export function townPane() {
 }
 
 // ---------- dam, lake and roads ----------
+export const failCost = (sim) => sim.town.dam.cost * K.DAM_FAILURE_SHARE * Math.max(0, 1 - mod(sim, 'damCover'));
 export function damPane() {
   const sim = game.sim, t = sim.town, d = t.dam, g = damGrade(d.rating);
   let h = '';
   if (d.drainLeft > 0) h += `<p class="note bad">Dam failed. The lake is empty for ${plural(d.drainLeft, 'more month')} and no lots sell.</p>`;
   h += table(row('Rating', `${d.rating}, ${g.name.toLowerCase()}`, g.mood < 0 ? 'bad' : '') + row('Chance of failure a year', `${(g.fail * 100).toFixed(1)}%`) +
-    row(mod(sim, 'damCover') ? 'A failure would cost, insured' : 'A failure would cost', money(d.cost * K.DAM_FAILURE_SHARE * Math.max(0, 1 - mod(sim, 'damCover')))));
+    row(mod(sim, 'damCover') ? 'A failure would cost, insured' : 'A failure would cost', tap('damfail', money(failCost(sim)))));
   h += head('Upkeep a year') + chips('upkeep', Object.entries(K.DAM_UPKEEP).map(([id, u]) => ({ id, name: `${u.name} ${money(d.cost * u.share)}`, sub: u.rating ? `rating ${signed(u.rating)}` : 'holds rating' })), d.upkeep);
   if (d.order) h += `<div class="actions">${btn('order', `Repair the dam ${money(d.order.cost)}`, { off: sim.cash < d.order.cost })}</div>`;
   if (t.acres) {
@@ -104,13 +106,13 @@ const loanChoices = (room) => {
 export function moneyPane() {
   const sim = game.sim, t = sim.town, room = T.loanRoom(sim), debt = T.debt(sim);
   let h = head('Loans', `${Math.round(K.LOAN_RATE * 1000) / 10}%, ${K.LOAN_MONTHS / 12} years`);
-  h += table(row('Owed', money(debt)) + row('Can still borrow', money(room)));
+  h += table(row('Owed', debt ? tap('debt', money(debt)) : money(0)) + row('Can still borrow', tap('room', money(room))));
   const amounts = loanChoices(room);
   if (amounts.length) {
     if (!amounts.includes(ui.loan)) ui.loan = amounts.find((v) => v >= ui.loan) || amounts.at(-1);
     const terms = T.loanTerms(ui.loan), run = sim.report ? sim.report.operating ?? null : null;
     h += chips('loan', amounts.map((v, i) => ({ id: v, name: money(v), sub: i === amounts.length - 1 ? 'most' : '' })), ui.loan);
-    h += table(row('Payment a month', money(terms.payment)) + row('Interest in all', money(terms.interest)) +
+    h += table(row('Payment a month', tap('payment', money(terms.payment))) + row('Interest in all', tap('interest', money(terms.interest))) +
       (run == null ? '' : row('Running profit, now and after', `${money(run)}, ${money(run - terms.payment)}`, run - terms.payment < 0 ? 'bad' : '')));
     h += `<div class="actions">${btn(`borrow:${ui.loan}`, `Borrow ${money(ui.loan)}`)}</div>`;
   }
@@ -122,7 +124,7 @@ export function moneyPane() {
   else {
     h += chips('project', projects.map((x) => ({ id: x.id, name: x.name, sub: x.needed ? 'needed' : '' })), ui.project);
     h += chips('share', [0.005, 0.01, 0.015, 0.02].map((v) => ({ id: v, name: `${v * 100}%` })), ui.share);
-    h += table(row('Raises', money(p.raised)) + row('Mood', signed(p.mood), 'bad') + (p.repeat ? row('Second charge within 2 years', '1.5x mood') : '') +
+    h += table(row('Raises', tap('assess', money(p.raised))) + row('Mood', signed(p.mood), 'bad') + (p.repeat ? row('Second charge within 2 years', '1.5x mood') : '') +
       row('People likely to leave', p.leaving || 'None', p.leaving ? 'bad' : ''));
     h += `<div class="actions">${btn('assess', `Charge ${money(p.raised)}`)}</div>`;
   }
