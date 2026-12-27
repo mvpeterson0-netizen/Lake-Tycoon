@@ -12,16 +12,17 @@ import {
   DAM_START_RATING, DAM_INSPECTION_COST, DAM_UPKEEP, DAM_GRADES, DAM_ORDER_SHARE, DAM_FAILURE_SHARE, DAM_DRAINED_MONTHS, LAKE_FILL_MONTHS,
   ASKS_PER_MONTH, FOLLOW_KEEP_MONTHS, CHOICE_MIN_HOMES, CHOICE_MAX_OPEN, CHOICE_MONTHS, CHOICE_MOOD_MIN, CHOICE_MOOD_MAX, BROKEN_PROMISE_MOOD, REPAVE_ASK_SHARE,
   WATER_NATURAL, WATER_RECOVERY, WATER_RUNOFF, WATER_WAKES, BOAT_ACRES_GOOD,
-  LEAVE_SAT, LEAVE_MONTHS, FAIR_RATE_TOTAL, BANKRUPT_MONTHS, RESIDENTS, BUY_OUT_FACTOR,
+  LEAVE_SAT, LEAVE_MONTHS, FAIR_RATE_TOTAL, BANKRUPT_MONTHS, RESIDENTS, BUY_OUT_FACTOR, SNAGS,
 } from './constants.js';
-import { DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, operating, spend, earn, homes, occupied, population, full, startWork } from './simbase.js';
+import { DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, operating, spend, earn, homes, occupied, population, full, roll, startWork } from './simbase.js';
 import { lotName } from './economy.js';
 import { COMPLAINTS, complaints, damGrade, roadKey, moodContext, moodParts, mod, acresPerBoat, crowdNow, crowdValue, propertyValue, valueNow, BASE_MOOD } from './mood.js';
 import { CHOICES, choiceTitle, choiceOptions, effectLines } from './choices.js';
 import { stepMarina, marinaGrantTotal, loseBuildings, slipsRented, slipsOpen } from './marina.js';
-import { damLine, loanLines } from './flows.js';
+import { damLine, loanLines, billLines } from './flows.js';
 import { fmt, exact, percent } from './format.js';
 import { addShow } from './shows.js';
+import { clearDeal, lotLiking, waitingLots, lotWork, patience, openSnags } from './deals.js';
 import { newStory, scores, sway, fadeStory, storySales, storySpending, storyIncidents, naturalWater, askWeight } from './story.js';
 
 const newDam = (cost) => ({ cost, condition: DAM_START_RATING, rating: DAM_START_RATING, upkeep: 'standard', order: null, drainLeft: 0, failures: 0 });
@@ -34,7 +35,7 @@ export function newTown({ damCost = 0, acres = 0, seed = 1 } = {}) {
     loans: [], grants: {}, expansions: [], marina: null, rest: null, // the last two: see marina.js
     acres, water: WATER_NATURAL, mods: [], choices: [], choiceRest: {}, choiceMood: 0, gambles: [], promise: null, story: newStory(seed), places: {}, began: {}, // where the player's additions stand and when work on them began (amenities.js)
     shows: [], // shows: answers that can be seen on the map for a while (shows.js)
-    busy: 0, seenOffer: 1, seenId: 1, askedRepave: false,
+    finish: 'standard', permit: 'any', busy: 0, seenOffer: 1, seenId: 1, askedRepave: false,
     peakPop: 0, profits: [], marinaMonths: 0,
   };
 }
@@ -57,16 +58,11 @@ export function upgradeSim(sim, { rules = false, damCost = 0, acres = 0 } = {}) 
   return sim;
 }
 
-function roll(t) { // mulberry32, with its position kept in the town so a save carries on with the same dice
-  t.dice = (t.dice + 0x6D2B79F5) | 0;
-  let x = Math.imul(t.dice ^ (t.dice >>> 15), 1 | t.dice);
-  x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
-  return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
-}
 const tell = (sim, type, more) => sim.events.push({ type, day: sim.day, ...more });
 const ready = (sim, cost = 0) => !!sim.town && !sim.over && sim.cash >= cost;
 
-export const newTaste = (sim) => Math.round((roll(sim.town) * 2 - 1) * TASTE_SPREAD);
+/** A household's own taste, with what it makes of its lot when `l` is given. */
+export const newTaste = (sim, l) => clamp(Math.round((roll(sim.town) * 2 - 1) * TASTE_SPREAD) + (l ? lotLiking(l) : 0), -TASTE_SPREAD, TASTE_SPREAD);
 export const drained = (sim) => !!sim.town && sim.town.dam.drainLeft > 0;
 
 // ---------- what buyers want ----------
@@ -192,7 +188,7 @@ export function assess(sim, project, share) {
 export const debt = (sim) => (sim.town?.loans || []).reduce((a, l) => a + l.balance, 0);
 /** The most that can be owed in total. Unsold lots count at the suggested price, so a high asking price does not raise it. */
 export const loanLimit = (sim) => propertyValue(sim) * LOAN_VALUE_SHARE +
-  sim.lots.reduce((a, l) => a + (l.active && !l.sold ? l.suggested : 0), 0) * LOAN_LOT_SHARE;
+  sim.lots.reduce((a, l) => a + (l.active && (!l.sold || l.deal) ? l.suggested : 0), 0) * LOAN_LOT_SHARE;
 export const loanRoom = (sim) => (sim.town ? Math.max(0, loanLimit(sim) - debt(sim)) : 0);
 /** What a loan costs, for the player to see before signing. */
 export function loanTerms(amount) {
@@ -304,7 +300,7 @@ export function addLots(sim, lots) {
 }
 /** Lots the bigger lake takes: the household moves away and nothing can be built there again. The money is part of the expansion's bill. */
 export function takeLots(sim, ids) {
-  for (const id of ids) Object.assign(sim.lots[id], { gone: true, active: false, sold: false, build: null, home: null, site: null });
+  for (const id of ids) Object.assign(clearDeal(sim.lots[id]), { gone: true, active: false, sold: false, build: null, home: null, site: null });
   loseBuildings(sim, ids);
   forget(sim, ids);
 }
@@ -316,13 +312,13 @@ function forget(sim, ids) {
   t.choices = t.choices.filter((c) => !c.lots.some((id) => out.has(id)));
 }
 /** What it costs to buy a sold lot back, with the home on it if there is one. */
-export const buyBackCost = (sim, l) => (l.sold ? BUY_OUT_FACTOR * (l.home || l.build ? valueNow(sim, l) : l.soldFor || 0) : 0);
+export const buyBackCost = (sim, l) => (l.sold ? BUY_OUT_FACTOR * (l.home || l.build ? valueNow(sim, l) : l.deal ? l.deal.paid : l.soldFor || 0) : 0);
 /** Buy it back: the household leaves, and the lot is the player's again, off the market. */
 export function buyBack(sim, id) {
   const l = sim.lots[id], cost = l && buyBackCost(sim, l);
   if (!l?.active || !l.sold || !ready(sim, cost)) return false;
   spend(sim, 'buildings', cost, `Lot ${lotName(l)} bought back`, `${exact(cost / BUY_OUT_FACTOR)} × ${BUY_OUT_FACTOR}`);
-  Object.assign(l, { sold: false, soldFor: null, build: null, home: null, listedMonths: 0, held: true, custom: null, price: l.suggested });
+  Object.assign(clearDeal(l), { sold: false, soldFor: null, build: null, home: null, listedMonths: 0, held: true, custom: null, price: l.suggested });
   forget(sim, [id]);
   return true;
 }
@@ -523,6 +519,7 @@ export function townMonth(sim, m) {
   stepExpansion(sim);
   stepDam(sim, m);
   for (const type of stepMarina(sim, { crowd: crowdNow(sim), drained: drained(sim), roll })) tell(sim, type);
+  for (const b of billLines(sim)) spend(sim, b.cat, b.amt, b.what, b.how);
   stepLoans(sim);
   drawIncident(sim);
   drawChoices(sim, m);
@@ -564,6 +561,12 @@ export function townRequests(sim) {
   const worn = wornRoads(sim);
   for (const c of openChoices(sim)) out.push({ kind: 'choice', id: c.id, lot: c.lots[0], urgency: 45, text: `${c.title}, ${c.months} ${c.months === 1 ? 'month' : 'months'} to answer` });
   if (repaveDue(sim)) out.push({ kind: 'repave', key: worn[0].key, lot: sim.lots.find((l) => roadKey(l) === worn[0].key)?.id, cost: repaveCost(sim, worn[0].key), urgency: 30, text: `${worn.length} worn road ${worn.length === 1 ? 'stretch' : 'stretches'} to repave` });
+  for (const l of openSnags(sim)) { const left = Math.max(1, l.snag.due - m + 1); out.push({ kind: 'snag', lot: l.id, urgency: 72, text: `Lot ${lotName(l)}: ${SNAGS[l.snag.type].title.toLowerCase()}, ${left} ${left === 1 ? 'month' : 'months'} to answer` }); }
+  const ready = waitingLots(sim);
+  if (ready.length) {
+    const cost = ready.reduce((a, l) => a + lotWork(sim, l).total, 0), left = Math.min(...ready.map((l) => patience(sim, l)));
+    out.push({ kind: 'lotwork', lot: ready[0].id, count: ready.length, cost, urgency: left <= 2 ? 85 : 68, text: `${ready.length} sold ${ready.length === 1 ? 'lot' : 'lots'} to get ready, $${Math.round(cost / 1000)}k${left <= 2 ? `, a buyer leaves in ${left} ${left === 1 ? 'month' : 'months'}` : ''}` });
+  }
   return out;
 }
 /** Households one bad month or more into leaving. */

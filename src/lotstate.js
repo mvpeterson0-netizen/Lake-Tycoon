@@ -7,6 +7,7 @@ export const LOT_STATES = {
   held: { name: 'Held back', line: '#e9e4d4', tint: 'rgba(150,160,156,0.30)' },
   sale: { name: 'For sale', line: '#4fe58a', tint: 'rgba(60,220,120,0.30)' },
   sold: { name: 'Sold', line: '#5cbcff', tint: 'rgba(60,160,255,0.34)' },
+  work: { name: 'Lot work', line: '#ffe14d', tint: 'rgba(255,220,70,0.32)' },
   building: { name: 'Building', line: '#ffa63d', tint: 'rgba(255,150,40,0.36)' },
   home: { name: 'Home', line: '#d9b0ff', tint: 'rgba(200,150,255,0.10)' },
   empty: { name: 'Empty home', line: '#ff7a6e', tint: 'rgba(255,90,80,0.26)' },
@@ -17,7 +18,7 @@ export const PLANNED = { name: 'Planned lot', line: '#ffffff', tint: 'rgba(255,2
 
 export function lotState(sim, l) {
   if (l.home) return l.home.occupied ? 'home' : 'empty';
-  if (l.sold) return l.build ? 'building' : 'sold';
+  if (l.sold) return l.build ? 'building' : l.work > 0 ? 'work' : 'sold';
   if (!l.roadOk) return 'noroad';
   return l.held ? 'held' : 'sale';
 }
@@ -25,6 +26,7 @@ export function lotState(sim, l) {
 /** What a sold lot is waiting for before its owner can build (lines: both water and power); '' when nothing is missing. */
 export function waitsFor(sim, l) {
   if (!l.roadOk) return 'road';
+  if (l.deal) return l.deal.done ? 'the buyer to pay' : 'lot work';
   if (!l.water || !l.power) return l.water ? 'power' : l.power ? 'water' : 'lines';
   return full(sim, 'water') ? 'bigger water works' : full(sim, 'power') ? 'bigger power link' : '';
 }

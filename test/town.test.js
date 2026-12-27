@@ -6,6 +6,7 @@ import { complaints, moodParts, moodSummary } from '../src/mood.js';
 import * as T from '../src/town.js';
 import { townPrice } from '../src/simbase.js';
 import { pack, apply } from '../src/save.js';
+import { startAllWork } from '../src/deals.js';
 
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) <= e, `${a} is not ${b}`);
 const town = ({ n = 20, cash = 500000, damCost = 400000, seed = 3, rules = true, homes = 0 } = {}) => {
@@ -17,7 +18,7 @@ const town = ({ n = 20, cash = 500000, damCost = 400000, seed = 3, rules = true,
   sim.ledger = Object.fromEntries(Object.keys(sim.ledger).map((k) => [k, 0]));
   return sim;
 };
-const run = (sim, months) => { for (let i = 0; i < months && !sim.over; i++) advance(sim, 30); };
+const run = (sim, months) => { for (let i = 0; i < months && !sim.over; i++) { startAllWork(sim); advance(sim, 30); } };
 const calm = (sim) => { sim.town.incidents = [{ day: 1e9, lots: [] }, { day: 1e9, lots: [] }]; return sim; }; // no new incidents: two are already waiting
 
 test('without the rules nothing new happens and no town state is kept', () => {
@@ -31,7 +32,7 @@ test('every dollar is in the monthly report', () => {
   T.borrow(sim, 50000); T.buildService(sim, 'beach');
   let before = 900000 - 2 * K.PLANT_COST.water; // the plants were bought before the ledger was cleared
   for (let i = 0; i < 120; i++) {
-    advance(sim, 30);
+    startAllWork(sim); advance(sim, 30);
     near(sim.report.net, sim.cash - before, 1e-4);
     before = sim.cash;
     for (const q of T.openIncidents(sim)) T.sendCrew(sim, q.id);

@@ -34,7 +34,7 @@ test('a purchase must leave the first road payable, from cash or a day-one loan'
   assert.deepEqual(firstRoadCheck({ left: 50000, first: 45000 }), { ok: true, short: 0, loan: 0 });
   const tight = firstRoadCheck({ left: 20000, first: 45000, room: 400000 });
   assert.ok(tight.ok && tight.short === 25000 && 20000 + tight.loan >= 45000);
-  assert.equal(firstRoadCheck({ left: 44000, first: 45000, room: 400000 }).loan, 11000);
+  assert.equal(firstRoadCheck({ left: 44000, first: 45000, room: 400000 }).loan, 21000);
   assert.ok(firstRoadCheck({ left: 20000, first: 45000, room: 26500 }).ok, 'the spare is dropped when the bank lends less');
   assert.equal(firstRoadCheck({ left: 20000, first: 45000, room: 24000 }).ok, false);
   assert.equal(firstRoadCheck({ left: -1, first: 1000, room: 400000 }).ok, false);

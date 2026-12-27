@@ -25,6 +25,7 @@ export const SITE_FIXED_COST = 25000; // surveys, permits, etc.
 export const STARTER_GRANT = 2000000; // never repaid. Meant to cover land + a small dam, with a little left over
 export const RING_LAND_COST_PER_ACRE = 12000; // buying the shore land that becomes lots (same as flooded land for now)
 export const LOT_PRICE_PER_ACRE = 120000; // sale price follows acreage only (Michael's rule), times a premium for exceptional lots
+export const LOT_FULL_ACRES = 0.5, LOT_EXTRA_PER_ACRE = 45000; // the land past the first half acre sells for less an acre; otherwise a few very wide lots earn many times what the same shore does in ordinary ones
 export const PREMIUM_PENINSULA = 1.6; // lot with water on several sides
 export const PREMIUM_VIEW = 1.4; // gentle rise above the water with a view
 export const ROAD_COST_PER_FT = 90; // building a two-lane lot road along the back of the lots
@@ -181,7 +182,7 @@ export const ASSESS_MOOD_PER_PCT = -15, ASSESS_NEED_FACTOR = 0.5, ASSESS_REPEAT_
 // Loans
 export const LOAN_RATE = 0.07, LOAN_MONTHS = 240, LOAN_MIN = 10000;
 export const LOAN_VALUE_SHARE = 0.03, LOAN_LOT_SHARE = 0.25; // most that can be owed: share of property value + share of unsold lots
-export const FIRST_ROAD_SPARE = 10000;      // a day-one loan for the first road brings this much extra, for the first months' running costs
+export const FIRST_ROAD_SPARE = 20000;      // a day-one loan for the first road brings this much extra, for the first lots' work and running costs
 export const FIRST_ROAD_WINDING = 2;       // before lots are laid out the first road is guessed at this many times the straight distance (measured: 0.2 to 8 times on 11 lakes)
 // Expansion loan: the bank lends more for a bigger lake than for anything else, because the new lots pay it back
 export const GROW_LOAN_FROM = 50;          // people living here before the bank offers it
@@ -259,3 +260,43 @@ export const RESTAURANT = {
   mood: 3, emptyMood: -2,
 };
 export const MARINA_STORY = { visitors: { buzz: 0.08, fish: -0.03 }, restaurant: { buzz: 0.03 } }; // pushes a month on what the lake is known for
+// ---- From the sale to the home (deals.js), the monthly bills and rising costs. ALL PLACEHOLDERS, none researched; tuned in simulations. ----
+export const DEPOSIT_SHARE = 0.1;          // paid when the buyer signs; the rest at closing, once the lot is ready
+export const LOT_WORK = {                  // getting a lot ready; `ground` parts grow with the lot, `shore` only on the lakefront
+  clear: { name: 'Clear the trees', cost: 3000, ground: true },
+  grade: { name: 'Grade the ground', cost: 4500, ground: true },
+  hookup: { name: 'Driveway and hookups', cost: 3000 },
+  shore: { name: 'Shore protection', cost: 1500, shore: true },
+};
+export const LOT_WORK_ACRES = 0.45, LOT_WORK_B = 0.6, LOT_WORK_STEEP = 1.6; // lot size the costs are for; share for a lot across the road; ground work on a steep lot
+export const FINISHES = {                  // cost and what the buyer adds at closing (shares), months, and the household's liking for the town
+  basic: { name: 'Basic', cost: 0.65, back: 1, months: 1, taste: -4 },
+  standard: { name: 'Standard', cost: 1, back: 1.1, months: 2, taste: 0 },
+  premium: { name: 'Premium', cost: 1.7, back: 1.15, months: 3, taste: 4 },
+};
+export const DEAL_WAIT_MONTHS = 8;         // a buyer whose lot nobody has started on leaves, with the deposit
+export const DEAL_FALLS = 0.05;            // chance that the buyer's loan falls through at closing
+export const PERMITS = {                   // home sizes 1 to 4: what owners start with, may grow to, and how soon they break ground
+  small: { name: 'Small only', start: 1, most: 1, pace: 1.6 },
+  any: { name: 'Any size', start: 1, most: 4, pace: 1 },
+  large: { name: 'Medium and up', start: 2, most: 4, pace: 0.6 },
+};
+// Surprises. The last answer is free and is what happens when nobody answers. cost: $; pays: share of the cost the buyer adds at closing;
+// months: delay; taste: the household's liking; mood: the whole town's, fading; walks: chance that the buyer leaves.
+export const SNAGS = {
+  soil: { title: 'Soft ground', when: 'work', options: [{ label: 'Truck in gravel', cost: 4000, text: 'work goes on' }, { label: 'Let it settle', months: 2, text: '2 months later' }] },
+  tile: { title: 'Old farm drain found', when: 'work', options: [{ label: 'Move the drain', cost: 2500, text: 'dry yard' }, { label: 'Cap it', taste: -6, text: 'wet yard, owner less happy' }] },
+  seawall: { title: 'Buyer wants a seawall', when: 'work', shore: true, options: [{ label: 'Build it', cost: 6000, pays: 1.35, months: 1, text: 'buyer pays 35% on top, 1 month later' }, { label: 'Say no', walks: 0.25, text: '1 in 4 buyers walk away' }] },
+  builder: { title: 'Builder is behind', when: 'build', options: [{ label: 'Pay a second crew', cost: 3000, text: 'on time' }, { label: 'Wait', months: 2, text: '2 months later' }] },
+  setback: { title: 'House drawn too close to the neighbor', when: 'build', options: [{ label: 'Make them redraw', months: 1, text: '1 month later' }, { label: 'Allow it', mood: -2, text: 'neighbors less happy' }] },
+};
+export const SNAG_CHANCE = { work: 0.12, build: 0.06 }, SNAG_MAX_OPEN = 2, SNAG_MONTHS = 2; // a month on each lot; open at once; months to answer
+export const BILLS_FROM_MONTH = 6;         // the first half year has no such bills
+export const LOT_TAX_SHARE = 0.01;         // property tax and mowing on lots not sold yet, share of the suggested price a year
+export const STAFF_PER_HOME = 20;          // office and grounds staff, $ a month per lived-in home
+export const COST_RISE = 0.5;              // roads, lines and lot work get dearer half as fast as lot prices when the town grows
+// ---- Wide lots (widelots.js): what their buyers expect. PLACEHOLDERS, tuned in simulations. ----
+export const WIDE_FROM_ACRES = 0.6;        // a lot this size or smaller is an ordinary one (100 ft of waterfront is about 0.4)
+export const WIDE_PRICE_CUT = 0.5;         // with none of the wishes met, the land past the first half acre is worth this much less
+export const WIDE_SLOWER = 0.5;            // and the lot is this much less likely to sell in a month
+export const NICE_ROAD_PER_FT = 80;        // curbs, lights and trees along a road that is already built
