@@ -322,17 +322,6 @@ export function drawDam(ctx, toScreen, dam, s, handles) {
   }
 }
 
-/** An earlier dam, now inside the lake. With a road on it the two halves stay above the water and a bridge spans the gap; otherwise it is gone. */
-export function drawOldDam(ctx, toScreen, d, s) {
-  if (!d.road) return;
-  const len = Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y) || 1, gap = Math.min(0.2, 2 / len); // half the gap, as a share of the dam
-  const at = (t) => toScreen(d.a.x + (d.b.x - d.a.x) * t, d.a.y + (d.b.y - d.a.y) * t);
-  ctx.lineCap = 'butt';
-  const line = (t0, t1, w, c) => { const [ax, ay] = at(t0), [bx, by] = at(t1); ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); };
-  for (const [t0, t1] of [[0, d.mid - gap], [d.mid + gap, 1]]) { line(t0, t1, Math.max(5, s * 1.9), '#7d7f55'); line(t0, t1, Math.max(2.5, s * 1.1), '#a9a47f'); }
-  line(d.mid - gap, d.mid + gap, Math.max(3, s * 1.15), '#d9d6cc');
-}
-
 // ---------- the number on each lot ----------
 const hit = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
 /** Upright box around a turned rectangle, in cells. */

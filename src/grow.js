@@ -1,11 +1,11 @@
 // A bigger lake: a new dam further down the valley that holds the same water level, so it stands taller than the one before.
 // Pure functions on plain arrays (DEM cell units, like flood.js and lots.js), so node tests and simulations can run them.
 import {
-  M_PER_FT, M_PER_MILE, GROW_SUGGEST_SHARE, FREEBOARD_M, MAX_DAM_HEIGHT_FT, SQM_PER_ACRE, LAND_COST_PER_ACRE, SITE_FIXED_COST, OLD_DAM_BRIDGE_COST, OLD_DAM_REMOVE_SHARE,
+  M_PER_FT, M_PER_MILE, GROW_SUGGEST_SHARE, FREEBOARD_M, MAX_DAM_HEIGHT_FT, SQM_PER_ACRE, LAND_COST_PER_ACRE, SITE_FIXED_COST, OLD_DAM_REMOVE_SHARE,
   GROW_MIN_SHARE, LOT_FLOODED_SHARE, BUY_OUT_FACTOR,
 } from './constants.js';
 import { placeDam, computeLake, damBaseElevation, damCells, snapToValley, hydrology } from './flood.js';
-import { distSeg, inPoly } from './art.js';
+import { inPoly } from './art.js';
 
 /** A dam across the valley at (x, y), long enough to hold `level`; null where the ground is already above the water. */
 export function growDam(dem, level, x, y) {
@@ -96,40 +96,8 @@ export function lotsUnder(lots, newWet, old, n) {
 /** Lots the dam itself would stand on. */
 export const lotsOnDam = (lots, cells, n) => lots.filter((l) => cells.some((i) => { const x = i % n, y = (i / n) | 0; return Math.abs(x - l.cx) < 60 && Math.abs(y - l.cy) < 60 && inPoly(x, y, l.poly); }));
 
-/** Where along the dam (0 to 1) the ground is lowest: the middle of the valley, where the gap for boats goes. */
-export function damLow(dem, dam) {
-  let best = 0.5, low = Infinity;
-  for (let k = 5; k <= 35; k++) {
-    const t = k / 40, i = Math.round(dam.a.y + (dam.b.y - dam.a.y) * t) * dem.n + Math.round(dam.a.x + (dam.b.x - dam.a.x) * t);
-    if (dem.elev[i] < low - 1e-6) { low = dem.elev[i]; best = t; }
-  }
-  return best;
-}
-/** Does any of these roads run along the top of the dam, over the middle of the valley at `mid` (see damLow)? */
-export function roadOnDam(dam, roads, mid = 0.5) {
-  const vx = dam.b.x - dam.a.x, vy = dam.b.y - dam.a.y, l2 = vx * vx + vy * vy || 1;
-  return roads.some((r) => {
-    let on = false; // the road counts when a stretch of it on the dam passes the middle, not when it only crosses the dam's end
-    for (let k = 1; k < r.pts.length && !on; k++) {
-      const [p, q] = [r.pts[k - 1], r.pts[k]], ts = [p, q].map(([x, y]) => ((x - dam.a.x) * vx + (y - dam.a.y) * vy) / l2);
-      const x = p[0] + (q[0] - p[0]) * 0.5, y = p[1] + (q[1] - p[1]) * 0.5;
-      on = Math.min(...ts) <= mid && Math.max(...ts) >= mid && distSeg(x, y, [dam.a.x, dam.a.y], [dam.b.x, dam.b.y]) < 2.5;
-    }
-    return on;
-  });
-}
-/** What becomes of the dam that ends up inside the lake: with a road on it, it stays and gets a bridge over a gap for boats;
- *  without one it is taken down below the water. */
-export const oldDamCost = (road, damCost) => (road ? OLD_DAM_BRIDGE_COST : damCost * OLD_DAM_REMOVE_SHARE);
-/** Cells an old dam with a road on it takes up, a little wider than the wall, so its road does not count as flooded. */
-export function causewayMask(dem, dams) {
-  const { n } = dem, m = new Uint8Array(n * n);
-  for (const d of dams) if (d.road) for (const i of damCells(dem, d)) {
-    const x = i % n, y = (i / n) | 0;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (x + dx >= 0 && y + dy >= 0 && x + dx < n && y + dy < n) m[(y + dy) * n + x + dx] = 1;
-  }
-  return m;
-}
+/** The dam that ends up inside the lake is always taken down. */
+export const oldDamCost = (damCost) => damCost * OLD_DAM_REMOVE_SHARE;
 
 const even = (pts, step = 1) => { // the same line with points no further than `step` apart
   const out = [pts[0]];
@@ -141,7 +109,7 @@ const even = (pts, step = 1) => { // the same line with points no further than `
 };
 /** Take a road off the parts that go under. `wet(x, y)` says where; `route(from, to)` finds a dry way between two points, and
  *  `rejoin(from, atStart)` a way from the road to whatever it met at an end that goes under. Each returns points in order, or null.
- *  Returns null when nothing is wet, { pts, moved: cells of new road } or { lost: true } when there is no way round. */
+ *  Returns null when nothing is wet, { pts, moved: cells of new road, wet: cells under water } or { lost: true } when there is no way round. */
 export function dryRoute(pts, wet, route, rejoin) {
   const P = even(pts), W = P.map(([x, y]) => wet(x, y));
   if (!W.some(Boolean)) return null;
@@ -162,7 +130,7 @@ export function dryRoute(pts, wet, route, rejoin) {
     i = j;
     if (i < P.length && out.length) out.pop(); // the road carries on from its own point
   }
-  return { pts: out, moved };
+  return { pts: out, moved, wet: W.filter(Boolean).length };
 }
 
 /** What a lot the lake takes costs the player: nothing if unsold, else its value and something on top. `value` = what it is worth now. */
@@ -191,7 +159,7 @@ export function padMask(mask, n, off) {
   return out;
 }
 /** The survey grew: slide everything in the town to its new cells. */
-export function shiftTown({ lots = [], segs = [], links = [], dams = [] }, off) {
+export function shiftTown({ lots = [], segs = [], links = [] }, off) {
   const move = (pts) => pts?.map(([x, y]) => [x + off, y + off]);
   for (const l of lots) { l.poly = move(l.poly); l.cx += off; l.cy += off; if (l.chord) l.chord = move(l.chord); }
   for (const s of segs) s.pts = move(s.pts);
@@ -200,5 +168,4 @@ export function shiftTown({ lots = [], segs = [], links = [], dams = [] }, off) 
     if (l.join) l.join = [l.join[0] + off, l.join[1] + off];
     if (l.suggested) { l.suggested.pts = move(l.suggested.pts); l.suggested.via = move(l.suggested.via); }
   }
-  for (const d of dams) if (d) for (const e of ['a', 'b']) { d[e].x += off; d[e].y += off; }
 }

@@ -109,6 +109,37 @@ function resample(P, step) {
   return out;
 }
 
+/** Points around a loop that already has lots on part of it: every open stretch between them is divided evenly, so new lots start right beside the old ones.
+ *  Returns { P, open: [{ i0, i1, before, after }] } (point indexes, and the ids of the lots at either side), or null when no lot touches the loop. */
+function resampleOpen(dense, step, lots) {
+  const Q = resample(dense, 0.25);
+  if (!Q) return null;
+  const m = Q.length, who = Q.map(([x, y]) => {
+    for (const l of lots) {
+      if (Math.abs(x - l.box[0]) > l.box[2] || Math.abs(y - l.box[1]) > l.box[2]) continue;
+      for (let i = 0; i < l.poly.length; i++) {
+        const [ax, ay] = l.poly[i], [bx, by] = l.poly[(i + 1) % l.poly.length], vx = bx - ax, vy = by - ay, l2 = vx * vx + vy * vy || 1;
+        const t = ((x - ax) * vx + (y - ay) * vy) / l2;
+        if (t > 0 && t < 1 && Math.hypot(x - ax - vx * t, y - ay - vy * t) < 1) return l.id;
+      }
+    }
+    return -1;
+  });
+  const first = who.findIndex((w, i) => w >= 0 && who[(i + 1) % m] !== w);
+  if (first < 0) return null;
+  const P = [], open = [];
+  for (let k = 1; k <= m;) { // walk once round, starting where a lot ends
+    const free = who[(first + k) % m] < 0;
+    let e = k;
+    while (e <= m && (who[(first + e) % m] < 0) === free) e++;
+    const len = (e - k) * 0.25, parts = Math.max(1, Math.round(len / step)), i0 = P.length;
+    if (!free || len < 0.6 * step) { if (free || !P.length || len > step) P.push(Q[(first + k) % m]); if (len > 1.6 * step) for (let j = 1; j < parts; j++) P.push(Q[(first + k + Math.round((j * (e - k)) / parts)) % m]); k = e; continue; }
+    for (let j = 0; j < parts; j++) P.push(Q[(first + k + Math.round((j * (e - k)) / parts)) % m]);
+    open.push({ i0, i1: P.length, before: who[(first + k - 1) % m], after: who[(first + e) % m] });
+    k = e;
+  }
+  return P.length < 3 ? null : { P, open };
+}
 
 // ---- small geometry helpers (convex quads and segments) ----
 const cross2 = (ax, ay, bx, by) => ax * by - ay * bx;
@@ -201,7 +232,7 @@ export function lotUse({ taper = 1, slope = 0, offshoreFt = Infinity, kind = nul
 }
 const awkward = (price, use) => Math.max(500, Math.round((price * use) / 500) * 500);
 
-export function layoutLots({ n, cell, elev, water, level, blocked, loops, frontageFt, hard = () => false, wall = null }) {
+export function layoutLots({ n, cell, elev, water, level, blocked, loops, frontageFt, hard = () => false, wall = null, keep = null }) {
   const F = (frontageFt * M_PER_FT) / cell;
   const depthFt = lotDepthFt(frontageFt);
   const D = (depthFt * M_PER_FT) / cell;
@@ -269,9 +300,28 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
   };
   const register = (map, pts, item) => { for (const c of cellsOf(pts)) (map.get(c) || map.set(c, []).get(c)).push(item); };
 
+  // a town that is there already: its lots and roads stay clear, and new lots start where its lots end
+  const ends = [], town = (keep?.lots || []).map((l) => {
+    const c = l.poly.reduce((a, p) => [a[0] + p[0] / l.poly.length, a[1] + p[1] / l.poly.length], [0, 0]);
+    return { ...l, box: [...c, 2 + Math.max(...l.poly.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1])))] };
+  });
+  for (const poly of [...town.map((l) => l.poly), ...(keep?.solid || [])]) register(placedLots, poly, { shrunk: shrink(poly, 0.9) });
+  for (const r of keep?.roads || []) for (let i = 1; i < r.length; i++) register(placedEdges, [r[i - 1], r[i]], { a: r[i - 1], b: r[i] });
+
+  const gentle = (A, B, inland) => { // a curve from A to B, bowed a little inland
+    const Lc = Math.hypot(B[0] - A[0], B[1] - A[1]), nl = Math.hypot(...inland) || 1, bulge = Math.min(0.08 * Lc, 2.5);
+    const C = [(A[0] + B[0]) / 2 + (inland[0] / nl) * bulge, (A[1] + B[1]) / 2 + (inland[1] / nl) * bulge];
+    const steps = Math.max(2, Math.ceil(Lc / 1.2)), out = [];
+    for (let t = 0; t <= steps; t++) {
+      const u = t / steps, v = 1 - u;
+      out.push([v * v * A[0] + 2 * v * u * C[0] + u * u * B[0], v * v * A[1] + 2 * v * u * C[1] + u * u * B[1]]);
+    }
+    return out;
+  };
+
   loops.forEach((raw, ring) => {
-    const dense = smoothLoop(raw, 2);
-    const P = resample(dense, F);
+    const dense = smoothLoop(raw, 2), fit = town.length ? resampleOpen(dense, F, town) : null;
+    const P = fit ? fit.P : resample(dense, F);
     if (!P) return;
     const m = P.length;
     // inland normals: rotate the tangent, then flip the ring so it points away from the water
@@ -347,12 +397,66 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
       });
     }
 
+    /** One lot on the g lot widths of shore from g0 on, in front of the road `chord`. `free`: where that road meets an old one; an ordinary-sized corner is enough there. */
+    const foldLot = (g0, g, chord, gapLog, free = null) => {
+      const typical = F * D; // area of an ordinary lot, in cells
+      const front = [];
+      for (let t = 0; t <= g; t++) front.push(P[(g0 + t) % m]);
+      const poly = [...front, ...chord.slice().reverse()];
+      // a fold goes inland of the straight line between its ends (a ravine or inlet); a point bulges out toward the water
+      const win = [];
+      for (let t = -2; t <= g + 2; t++) win.push(P[(((g0 + t) % m) + m) % m]); // look a little beyond the gap so a short gap has a shape
+      const bend = shoreBend(win, [N[g0][0] + N[(g0 + g) % m][0], N[g0][1] + N[(g0 + g) % m][1]]);
+      // a stretch of shore whose lot backs pinch together is a point even if its overall bend is gentle
+      let pinch = 0;
+      for (let t = 0; t < g; t++) pinch += convex[(g0 + t) % m];
+      const isPoint = bend < -0.03 || (bend < 0.05 && pinch >= Math.max(1, g / 3));
+      const isFold = !isPoint && bend > 0.03;
+      (lots.__dbg ||= []).push({ g, bend: +bend.toFixed(3) });
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const [x, y] of poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      let land = 0, clash = false;
+      // a lot whose outline crosses itself (the shore doubles back through the chord) is not a lot
+      for (let e1 = 0; e1 < poly.length && !clash; e1++) {
+        for (let e2 = e1 + 2; e2 < poly.length; e2++) {
+          if (e1 === 0 && e2 === poly.length - 1) continue;
+          if (segsCross(poly[e1], poly[(e1 + 1) % poly.length], poly[e2], poly[(e2 + 1) % poly.length])) { clash = true; break; }
+        }
+      }
+      for (let y = Math.floor(y0); y <= Math.ceil(y1) && !clash; y++) {
+        for (let x = Math.floor(x0); x <= Math.ceil(x1); x++) {
+          if (!pointInQuad(x, y, poly)) continue;
+          const ci = at(x, y);
+          if (ci === null || (hard(ci) && !(free && Math.hypot(x - free[0], y - free[1]) < 2.5)) || (wall && wall[ci])) { clash = true; break; }
+          if (!water[ci]) land++;
+          for (const o of nearby(placedLots, [[x, y]])) if (pointInQuad(x, y, o.shrunk)) { clash = true; break; }
+          if (clash) break;
+        }
+      }
+      const acres = (land * cell * cell) / SQM_PER_ACRE;
+      const ordinary = (typical * cell * cell) / SQM_PER_ACRE;
+      gapLog.pinch = pinch; gapLog.why = clash ? 'clash' : !(isFold || isPoint) ? 'neutral' : acres < RAVINE_MIN_SIZE * ordinary ? 'small' : 'made'; gapLog.bend = +bend.toFixed(2); gapLog.ac = +acres.toFixed(2);
+      if (!clash && acres >= (free ? 0.6 : RAVINE_MIN_SIZE) * ordinary) { // a fold, a point, or plain shore whose ordinary lots would not fit
+        const cx = poly.reduce((s2, q) => s2 + q[0], 0) / poly.length, cy = poly.reduce((s2, q) => s2 + q[1], 0) / poly.length;
+        register(placedLots, poly, { shrunk: shrink(poly, 0.9) });
+        const mid = P[(g0 + (g >> 1)) % m], nm = N[(g0 + (g >> 1)) % m]; // ravines and big shore lots have their own price; only the water in front counts
+        const use = lotUse({ offshoreFt: offshoreFt(mid[0], mid[1], nm[0], nm[1]) });
+        lots.push({
+          use: use.use, flaws: use.flaws,
+          id: lots.length, ring, k: g0, k2: g0 + g - 1, m, poly, cx, cy, acres, bend, kind: isFold ? 'ravine' : isPoint ? 'peninsula' : null, viewM: -99, rise: 0,
+          price: awkward(lotPrice(acres, isPoint ? 'peninsula' : null), use.use * (isFold ? RAVINE_PRICE_FACTOR : 1)),
+          sold: false, seg: -1, chord,
+        });
+        return true;
+      }
+      return false;
+    };
+
     // ---- gaps along this shoreline: the lake road crosses them in a gentle line instead of swinging inland
     const accepted = new Map();
     for (const l of lots) if (l.ring === ring) accepted.set(l.k, l);
     const ks = [...accepted.keys()].sort((a, b) => a - b);
     if (ks.length >= 2) {
-      const typical = F * D; // area of an ordinary lot, in cells
       for (let i = 0; i < ks.length; i++) {
         const a = ks[i], b = ks[(i + 1) % ks.length];
         const g = (((b - a - 1) % m) + m) % m; // rejected lots between them
@@ -363,16 +467,7 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
         const A = R[g0], B = R[b];
         const Lc = Math.hypot(B[0] - A[0], B[1] - A[1]);
         if (Lc * cell > CHORD_MAX_M) { gapLog.why = 'chord long'; continue; }
-        // a gentle curve, bowed a little inland
-        const nx = N[g0][0] + N[b][0], ny = N[g0][1] + N[b][1], nl = Math.hypot(nx, ny) || 1;
-        const bulge = Math.min(0.08 * Lc, 2.5);
-        const C = [(A[0] + B[0]) / 2 + (nx / nl) * bulge, (A[1] + B[1]) / 2 + (ny / nl) * bulge];
-        const steps = Math.max(2, Math.ceil(Lc / 1.2));
-        const chord = [];
-        for (let t = 0; t <= steps; t++) {
-          const u = t / steps, v = 1 - u;
-          chord.push([v * v * A[0] + 2 * v * u * C[0] + u * u * B[0], v * v * A[1] + 2 * v * u * C[1] + u * u * B[1]]);
-        }
+        const chord = gentle(A, B, [N[g0][0] + N[b][0], N[g0][1] + N[b][1]]), steps = chord.length - 1;
         // can the road go there? (no existing lake or road, no more than a narrow inlet of water, nothing in the way)
         let ok = true, wet = 0;
         // beside the dam the road follows the dam top (the router finds it), not a chord over the water
@@ -402,59 +497,31 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
         // sell the whole fold of the shore as one ravine lot when it fits
         let made = false;
         if (g <= RAVINE_MAX_UNITS) {
-          const front = [];
-          for (let t = 0; t <= g; t++) front.push(P[(g0 + t) % m]);
-          const poly = [...front, ...chord.slice().reverse()];
-          // a fold goes inland of the straight line between its ends (a ravine or inlet); a point bulges out toward the water
-          const win = [];
-          for (let t = -2; t <= g + 2; t++) win.push(P[(((g0 + t) % m) + m) % m]); // look a little beyond the gap so a short gap has a shape
-          const bend = shoreBend(win, [N[g0][0] + N[b][0], N[g0][1] + N[b][1]]);
-          // a stretch of shore whose lot backs pinch together is a point even if its overall bend is gentle
-          let pinch = 0;
-          for (let t = 0; t < g; t++) pinch += convex[(g0 + t) % m];
-          const isPoint = bend < -0.03 || (bend < 0.05 && pinch >= Math.max(1, g / 3));
-          const isFold = !isPoint && bend > 0.03;
-          (lots.__dbg ||= []).push({ g, bend: +bend.toFixed(3) });
-          let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-          for (const [x, y] of poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-          let land = 0, clash = false;
-          // a lot whose outline crosses itself (the shore doubles back through the chord) is not a lot
-          for (let e1 = 0; e1 < poly.length && !clash; e1++) {
-            for (let e2 = e1 + 2; e2 < poly.length; e2++) {
-              if (e1 === 0 && e2 === poly.length - 1) continue;
-              if (segsCross(poly[e1], poly[(e1 + 1) % poly.length], poly[e2], poly[(e2 + 1) % poly.length])) { clash = true; break; }
-            }
-          }
-          for (let y = Math.floor(y0); y <= Math.ceil(y1) && !clash; y++) {
-            for (let x = Math.floor(x0); x <= Math.ceil(x1); x++) {
-              if (!pointInQuad(x, y, poly)) continue;
-              const ci = at(x, y);
-              if (ci === null || hard(ci) || (wall && wall[ci])) { clash = true; break; }
-              if (!water[ci]) land++;
-              for (const o of nearby(placedLots, [[x, y]])) if (pointInQuad(x, y, o.shrunk)) { clash = true; break; }
-              if (clash) break;
-            }
-          }
-          const acres = (land * cell * cell) / SQM_PER_ACRE;
-          const ordinary = (typical * cell * cell) / SQM_PER_ACRE;
-          gapLog.pinch = pinch; gapLog.why = clash ? 'clash' : !(isFold || isPoint) ? 'neutral' : acres < RAVINE_MIN_SIZE * ordinary ? 'small' : 'made'; gapLog.bend = +bend.toFixed(2); gapLog.ac = +acres.toFixed(2);
-          if (!clash && acres >= RAVINE_MIN_SIZE * ordinary) { // a fold, a point, or plain shore whose ordinary lots would not fit
-            const cx = poly.reduce((s2, q) => s2 + q[0], 0) / poly.length, cy = poly.reduce((s2, q) => s2 + q[1], 0) / poly.length;
-            register(placedLots, poly, { shrunk: shrink(poly, 0.9) });
-            const mid = P[(g0 + (g >> 1)) % m], nm = N[(g0 + (g >> 1)) % m]; // ravines and big shore lots have their own price; only the water in front counts
-            const use = lotUse({ offshoreFt: offshoreFt(mid[0], mid[1], nm[0], nm[1]) });
-            lots.push({
-              use: use.use, flaws: use.flaws,
-              id: lots.length, ring, k: g0, k2: g0 + g - 1, m, poly, cx, cy, acres, bend, kind: isFold ? 'ravine' : isPoint ? 'peninsula' : null, viewM: -99, rise: 0,
-              price: awkward(lotPrice(acres, isPoint ? 'peninsula' : null), use.use * (isFold ? RAVINE_PRICE_FACTOR : 1)),
-              sold: false, seg: -1, chord,
-            });
-            made = true;
-          }
+          made = foldLot(g0, g, chord, gapLog);
         }
         if (!gapLog.why) gapLog.why = 'too many for a ravine lot';
         if (!made) joins.push({ a: accepted.get(a).id, b: accepted.get(b).id, pts: chord });
       }
+    }
+    for (const o of fit?.open || []) { // where the lake road behind the new lots meets the old one, with a lot on the corner between them if there is room
+      const side = (end) => {
+        const mine = lots.filter((l) => l.ring === ring && l.k >= o.i0 && l.k < o.i1).sort((a, b) => a.k - b.k), l = end ? mine.at(-1) : mine[0];
+        const old = town.find((t) => t.id === (end ? o.after : o.before));
+        if (!l || !old?.road) return;
+        const from = end ? (l.k2 ?? l.k) + 1 : o.i0, g = end ? o.i1 - from : l.k - o.i0;
+        if (g > RING_GAP_MAX_UNITS) return;
+        const pt = l.chord ? l.chord.at(end ? -1 : 0) : R[(end ? from : l.k) % m], shore = P[(end ? o.i1 : o.i0) % m];
+        const E = [old.road[0], old.road.at(-1)].sort((a, b) => Math.hypot(a[0] - shore[0], a[1] - shore[1]) - Math.hypot(b[0] - shore[0], b[1] - shore[1]))[0];
+        const chord = end ? gentle(pt, E, N[from % m]) : gentle(E, pt, N[o.i0]), Lc = Math.hypot(E[0] - pt[0], E[1] - pt[1]);
+        const clear = Lc * cell <= CHORD_MAX_M && chord.every(([x, y], t) => {
+          const i = at(x, y), near = Math.hypot(x - E[0], y - E[1]) < 2.5;
+          if (i === null || water[i] || (hard(i) && !near)) return false;
+          return !t || ![...nearby(placedLots, [chord[t - 1], [x, y]])].some((q) => segHitsQuad(chord[t - 1], [x, y], q.shrunk));
+        });
+        if (clear && g > 0 && g <= RAVINE_MAX_UNITS && foldLot(from % m, g, chord, {}, E)) return; // its road runs right up to the old one
+        ends.push({ lot: l.id, old: old.id, pt, pts: clear ? (end ? chord.slice().reverse() : chord) : null });
+      };
+      side(false); side(true);
     }
     lots.__rings ||= [];
     lots.__rings[ring] = { P, N, Q, m, roadOff };
@@ -515,7 +582,7 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
     }
   }
   delete lots.__rings;
-  return { lots, segs, depthFt, joins: joins.map((j) => ({ pieceA: lots[j.a].seg, pieceB: lots[j.b].seg, pts: j.pts, from: j.from, to: j.to })) };
+  return { lots, segs, depthFt, ends: ends.map((e) => ({ piece: lots[e.lot].seg, old: e.old, pt: e.pt, pts: e.pts })), joins: joins.map((j) => ({ pieceA: lots[j.a].seg, pieceB: lots[j.b].seg, pts: j.pts, from: j.from, to: j.to })) };
 }
 
 export function lotPrice(acres, kind) {

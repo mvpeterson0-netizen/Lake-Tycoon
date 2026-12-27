@@ -8,7 +8,7 @@ import { loadData, data, loadLocalRoads } from './data.js';
 import { drawOverlays } from './overlay.js';
 import { createGround } from './ground.js';
 import { sitePhoto, PHOTO_CREDIT } from './photo.js';
-import { drawDam, drawOldDam } from './art.js';
+import { drawDam } from './art.js';
 import { growDam, growLake, growHeight, suggestDam, fillingWater, growBill, oldDamCost, padMask } from './grow.js';
 import { shoreLoops } from './lots.js';
 import {
@@ -235,8 +235,6 @@ function draw() {
   }, { site: true, photo: !!ground?.photo, dry: lake && (game.flood?.runs.length || game.growing) ? dryPath : null });
   ctx.setTransform(px, 0, 0, px, 0, 0);
 
-  for (const d of game.oldDams) drawOldDam(ctx, toScreen, d, view.s);
-  if (game.growing) drawOldDam(ctx, toScreen, game.growing.oldDam, view.s);
   if (game.filling) drawDam(ctx, toScreen, game.filling.dam, view.s, false);
   if (dam) drawDam(ctx, toScreen, dam, view.s, false);
   // pipes and wires show on request, and on phones while the utilities tab is open
@@ -301,7 +299,7 @@ function renderGrow(settled = true) {
   g.bill = null;
   if (lake.status === 'ok') {
     if (settled) fitTown(dem, lake, wallMask);
-    else g.bill = growBill({ lake, oldDam: oldDamCost(g.oldDam.road, game.sim.town.dam.cost), moveCost: game.flood.moveCost });
+    else g.bill = growBill({ lake, oldDam: oldDamCost(game.sim.town.dam.cost), moveCost: game.flood.moveCost });
   }
   $('warn').textContent = lake.status === 'edge' ? (dem.size >= SITE_MAX_M ? 'The lake runs past the largest survey. Move the dam up the valley.' : 'Surveying more land…') : GROW_WARN[lake.status] || '';
   const b = lake.status === 'ok' && settled ? budgetGrow(lake) : { html: '', ok: false };
@@ -346,7 +344,7 @@ function showFill() {
   lake = { ...lake, water: full ? f.final : fillingWater(dem, f.dam, f.level, f.start, f.final, share), level: f.level, spill: null, status: 'ok' };
   game.net = { water: lake.water };
   if (full) {
-    finishGrowth(dam);
+    finishGrowth();
     dam = f.dam;
     curFt = growHeight(dem, dam, f.level) / M_PER_FT;
     lake.acres = f.acres;

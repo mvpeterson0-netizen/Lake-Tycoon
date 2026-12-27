@@ -25,8 +25,9 @@ Open a site directly with `#site=lat,lon`, e.g. `/#site=40.84,-92.88`.
 
 - "Plan a dam downstream" (Dam panel) pauses the clock and reuses the dam and lot screens. The new dam holds the same water level, so it is taller; a lake can grow several times.
 - `src/grow.js` holds the rules: suggested spot, what goes under, the old dam, moved roads, the bill, filling. `plan.js` keeps new lots and roads as drafts (`batch` = expansion number) until the player pays, so leaving puts everything back.
-- Homes and sold lots under the new water are bought out at `BUY_OUT_FACTOR` times their value. Flooded roads are led round. A dam that cuts lots off or stands on them is refused. An old dam with a road on it stays, with a bridge; otherwise it is taken down.
-- The lake fills over `LAKE_FILL_MONTHS`; new lots sell once it is full. `game.oldDams` and `game.filling` are saved; older saves open without them.
+- Homes and sold lots under the new water are bought out at `BUY_OUT_FACTOR` times their value. The old dam is always taken down. Short flooded stretches of road are led round; a road over the old dam is taken up and everyone who used it gets another way out (`reconnect`), built with the works. A dam that cuts lots off or stands on them is refused.
+- New lots also fill open shore within `GROW_LOT_REACH_M` of the new water and start where the old lots end, and the lake road is joined up (`closeRing`).
+- The lake fills over `LAKE_FILL_MONTHS`; new lots sell once it is full. `game.filling` is saved; older saves open without them.
 - All `GROW_*`, `OLD_DAM_*` and buy-out numbers are placeholders.
 
 ## Known limits
