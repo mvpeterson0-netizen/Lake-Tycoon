@@ -92,9 +92,7 @@ header { display:flex; align-items:stretch; background:var(--paper); border-bott
 .key.hidden { display:none; }
 #tagkey { margin-left:auto; }
 .key i { width:9px; height:9px; border:1px solid #0006; margin-left:5px; }
-.k-ask { background:#fff; } .k-sold { background:#a5f0ae; } .k-value { background:#ffe48f; }
-.k-point { background:#ffcf5a; } .k-view { background:#cda6ff; } .k-ravine { background:#5fdcbc; } .k-link { background:#a4e2ff; }
-.k-b { background:#ffb08a; }
+.k-plan { background:#fff; } .k-spare { border-style:dashed !important; } .k-main { background:#ffd977; } .k-link { background:#a4e2ff; }
 .blots { display:flex; align-items:center; border-top:1px solid var(--rule); border-bottom:1px solid var(--rule); } .blots span { flex:1; padding:0 8px; } .blots .chip { flex:0 0 72px; min-height:32px; border-left:1px solid var(--rule); border-right:0; }
 .pane > .key { padding:4px 8px 6px; flex-wrap:wrap; }
 
@@ -121,6 +119,18 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 .grid td.s { background:#eaf7ec; } .grid td.v { background:#fdf6df; } .grid td.neg { color:var(--bad); }
 .grid tr.on td { background:var(--pick); }
 #lots-table tbody tr { cursor:pointer; }
+/* what is happening to a lot: the same colour on the map, in the legend and here */
+.st { display:inline-block; background:color-mix(in srgb, var(--st) 45%, #fff); border-left:4px solid var(--st); padding:0 6px; font-weight:600; color:var(--ink); }
+.lots .status small { color:var(--soft); font-size:11px; margin-left:6px; }
+.lots.live td:first-child { box-shadow:inset 4px 0 0 var(--st); padding-left:10px !important; font-weight:600; }
+.lots.live tbody tr:not(.on) td { background:color-mix(in srgb, var(--st) 9%, #fff); }
+.lots th { padding:0 !important; } .lots th button { width:100%; min-height:30px; border:0; border-radius:0; background:none; color:var(--soft); font-weight:600; text-align:inherit; padding:0 6px; }
+.lots th span { display:inline-block; width:11px; font-size:8px; text-align:right; } .lots th:not([aria-sort=none]) button { color:var(--ink); }
+.states { display:flex; overflow-x:auto; scrollbar-width:none; gap:4px; padding:4px 8px 6px; }
+.states button { flex:none; min-height:28px; padding:0 7px; font-size:11px; background:var(--paper); color:var(--ink); border-color:#b9c0b8; } .states button[aria-pressed=true] { background:#d9e8df; border-color:var(--go); }
+@media (max-width:500px), (min-width:900px) { .lots th button { padding:0 3px; } .lots td { padding:3px 4px !important; } .lots .status small { margin-left:4px; } .lots .status small:not(.sold) { display:none; } .states { gap:3px; } .states button { padding:0 5px; } }
+@media (min-width:900px) { .states { flex-wrap:wrap; } #left .lots td, #left .lots th button { padding-left:3px !important; padding-right:3px !important; } #left .lots td:first-child { padding-left:8px !important; } #left .lots .status small { display:none; } .st { padding:0 4px; } }
+.states i { display:inline-block; width:9px; height:9px; border:1px solid #0006; margin-right:4px; }
 .slide { display:flex; align-items:center; gap:8px; padding:2px 8px; }
 .slide label { white-space:nowrap; } .slide b { min-width:36px; text-align:right; font-variant-numeric:tabular-nums; }
 .pane > input[type=range] { width:calc(100% - 16px); margin:0 8px; }
@@ -132,7 +142,7 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 .chip.on { background:#d9e8df; }
 .actions { display:flex; flex-wrap:wrap; gap:6px; padding:6px 8px; }
 .ttl { display:flex; justify-content:space-between; gap:8px; padding:4px 8px; background:var(--head); border-bottom:1px solid var(--rule); }
-#lot-price { width:104px; height:28px; font-size:16px; text-align:right; padding:0 4px; border:1px solid #8fa197; border-radius:2px; background:#fff; color:var(--ink); } /* 16px stops iPhones zooming in on it */
+#lot-price { width:84px; height:28px; font-size:16px; text-align:right; padding:0 4px; border:1px solid #8fa197; border-radius:2px; background:#fff; color:var(--ink); } /* 16px stops iPhones zooming in on it */
 .req { display:block; width:100%; min-height:30px; text-align:left; font-weight:500; white-space:normal; background:var(--paper); color:var(--ink); border:0; border-bottom:1px solid var(--rule); border-left:3px solid #d99a1c; border-radius:0; padding:4px 8px; }
 .req.rates, .req.capacity, .req.costs, .req.unhappy { border-left-color:var(--bad); }
 .req.road, .req.blots, .req.plant { border-left-color:#3d7ea8; }
@@ -148,7 +158,7 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 .slotpick { position:absolute; left:8px; right:8px; bottom:30px; max-width:420px; background:var(--paper); border:1px solid #0005; border-radius:3px; z-index:6; }
 .slotpick > button { margin:6px 10px; }
 .save-btn { background:var(--paper); color:var(--ink); border-color:#b9c0b8; } .save-btn.bad { color:var(--bad); border-color:var(--bad); }
-@media (max-width:500px) { #tagkey { display:none; } } /* the lots table shows the same colours */
+@media (max-width:640px) { #bar { flex-wrap:wrap; row-gap:3px; } #bar > #tagkey { order:9; flex:1 0 100%; margin:0; } } /* the colours get their own line under the clock */
 
 /* wide screens: tables down both sides, the map between them */
 @media (min-width: 900px) {
@@ -157,7 +167,7 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
   #kpis { justify-content:flex-end; } #kpis div { flex:0 0 auto; min-width:76px; padding:3px 12px; border-right:0; border-left:1px solid var(--rule); }
   #scout:not(.hidden) { display:grid; grid-template:auto auto minmax(0,1fr) / 340px minmax(0,1fr); }
   #scout header { grid-column:1 / -1; } #map { grid-area:2 / 2 / 4 / 3; } .saves { grid-area:2 / 1; } #sheet { grid-area:3 / 1; border-top:0; }
-  #site-body { display:grid; grid-template:minmax(0,1fr) auto / 284px minmax(0,1fr) 312px; }
+  #site-body { display:grid; grid-template:minmax(0,1fr) auto / 316px minmax(0,1fr) 312px; }
   #left { order:0; } #stage { order:1; } #right { order:2; } #bar { order:3; }
   #left, #right { display:flex; flex-direction:column; min-height:0; overflow:auto; background:var(--paper); }
   #left { border-right:1px solid var(--rule); } #right { border-left:1px solid var(--rule); }

@@ -22,12 +22,13 @@ import { estimateLots, GRADE_FRONTAGE_FT } from './gradecalc.js';
 import {
   inPoly, distSeg, lotFrame, polyPath, linePath, smoothLine, chainRoads, drawLawn, drawStreets, drawHouse, drawDock, drawTags,
 } from './art.js';
-import { lotName, landCost, askingPrice, cleanPrice, roadCost, roadExtras, platTotals as totals, purchase, fourLaneMove, openCost, firstRoadCheck } from './economy.js';
+import { lotName, landCost, askingPrice, cleanPrice, priceText, roadCost, roadExtras, platTotals as totals, purchase, fourLaneMove, openCost, firstRoadCheck } from './economy.js';
 import {
   createSim, spend, buildPlant, setRate, requests, population, capacity, homesOn, valueNow, satisfaction,
   dateLabel, monthIndex, saleRate as saleChance, acceptOffer, declineOffer,
 } from './sim.js';
 import { townPrice, priceLot } from './simbase.js';
+import { LOT_STATES, PLANNED, lotState, waitsFor } from './lotstate.js';
 import { syncRoads, borrow, loanRoom, loanTerms, growLoanRoom, growGrant, startExpansion, addLots, takeLots, expanding, drained, grants } from './town.js';
 import { lakeUse, extraBoats, acresPerBoat } from './mood.js';
 import { townLine, LEDGER_LINES, LEDGER_COSTS } from './townui.js';
@@ -747,10 +748,6 @@ function lotsCutBy(sel) {
 }
 
 // ---------- drawing (on top of the ground; `s` = CSS px per cell, `px` = device pixels per CSS pixel) ----------
-const KIND_LINE = { peninsula: '#ffcf5a', view: '#cda6ff', ravine: '#5fdcbc' };
-const KIND_TINT = { peninsula: 'rgba(255,207,90,0.26)', view: 'rgba(205,166,255,0.26)', ravine: 'rgba(95,220,188,0.24)' };
-const B_LINE = '#ffb08a', B_TINT = 'rgba(255,176,138,0.24)';
-const TAG = { ask: '#ffffff', sold: '#a5f0ae', value: '#ffe48f' }; // the number on a lot: asking, sold for, property value
 const frameOf = (l) => lotFrame(l);
 let shoreline = { water: null };
 /** Wipe yards and lot lines off the water, so the drawn shore stays the shore. */
@@ -847,6 +844,9 @@ function plan(l, level, taken) {
   return planDock(f.shore, [f.dx, f.dy], level, l.id % 2 ? 1 : -1, docks.wet, taken.filter((t) => Math.abs(t.x - l.cx) < 12 && Math.abs(t.y - l.cy) < 12));
 }
 
+/** Colour of a lot: what is happening to it, or plain while it is only a plan. */
+const lookOf = (l) => (game.sim && (game.phase === 'sell' || !isDraft(l)) ? LOT_STATES[lotState(game.sim, l)] : PLANNED);
+
 export function drawPlat(ctx, toScreen, s, px = 1, lines = false) {
   drawFlood(ctx, toScreen, s);
   if (game.phase === 'dam' && !game.growing) return;
@@ -863,16 +863,16 @@ export function drawPlat(ctx, toScreen, s, px = 1, lines = false) {
         polyPath(ctx, toScreen, l.poly); ctx.setLineDash([4, 3]); ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 0.9; ctx.stroke(); ctx.setLineDash([]);
       } else if (isSpare(l)) {
         if (game.dragging || !isDraft(l)) continue;
-        polyPath(ctx, toScreen, l.poly); ctx.setLineDash([3, 3]); ctx.strokeStyle = lotsPhase ? 'rgba(255,176,138,0.85)' : 'rgba(255,176,138,0.6)'; ctx.lineWidth = 0.9; ctx.stroke(); ctx.setLineDash([]);
+        polyPath(ctx, toScreen, l.poly); ctx.setLineDash([3, 3]); ctx.strokeStyle = lotsPhase ? 'rgba(255,255,255,0.7)' : 'rgba(255,255,255,0.4)'; ctx.lineWidth = 0.9; ctx.stroke(); ctx.setLineDash([]);
       } else if (lotsPhase && isDraft(l) && l.row !== 'B') { polyPath(ctx, toScreen, l.poly); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 0.7; ctx.stroke(); }
       continue;
     }
     if (l.home) drawLawn(ctx, toScreen, l, s, l.home.occupied ? 0.66 : 0.45);
     else if (l.sold) drawLawn(ctx, toScreen, l, s, 0.4);
     polyPath(ctx, toScreen, l.poly);
-    if (!l.sold) { ctx.fillStyle = (l.row === 'B' ? B_TINT : KIND_TINT[l.kind]) || 'rgba(255,255,255,0.1)'; ctx.fill(); }
-    ctx.strokeStyle = l.home ? 'rgba(235,235,215,0.3)' : l.sold ? 'rgba(165,240,174,0.8)' : (l.row === 'B' ? B_LINE : KIND_LINE[l.kind]) || 'rgba(255,255,255,0.75)';
-    ctx.lineWidth = l.home ? 0.6 : 1;
+    const look = lookOf(l);
+    ctx.fillStyle = look.tint; ctx.fill();
+    ctx.strokeStyle = look.line; ctx.lineWidth = l.home?.occupied ? 0.8 : 1.2;
     ctx.stroke();
   }
   if (game.net && !game.flatGround) clearWater(ctx, toScreen, s); // without WebGL the lake is painted on this very canvas
@@ -910,7 +910,7 @@ export function drawPlat(ctx, toScreen, s, px = 1, lines = false) {
   const ghosted = new Set(sell ? ghosts().map((g) => g.lot) : []), tags = [], chosen = game.sel?.type === 'lot' ? game.sel.id : -1;
   for (const l of game.lots) {
     if (!l.active || ghosted.has(l.id)) continue;
-    const [text, color] = l.home ? [short(valueNow(game.sim, l)), TAG.value] : l.sold ? [short(l.soldFor), TAG.sold] : [short(l.price), TAG.ask];
+    const text = short(l.home ? valueNow(game.sim, l) : l.sold ? l.soldFor : l.price), color = l.home ? lookOf(l).line : '#fff';
     tags.push({ l, f: frameOf(l), text, color, dock: l.home ? dockOf(l, l.home.level) : null, rank: l.id === chosen ? Infinity : l.home ? valueNow(game.sim, l) : l.sold ? l.soldFor : l.price });
   }
   drawTags(ctx, toScreen, tags, s);
@@ -920,8 +920,8 @@ function drawSelection(ctx, toScreen, rw) {
   if (!sel) return;
   if (sel.type === 'lot') {
     polyPath(ctx, toScreen, game.lots[sel.id].poly);
-    ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 4; ctx.stroke();
-    ctx.strokeStyle = '#ff9a1f'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,0,0,0.75)'; ctx.lineWidth = 6; ctx.stroke();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke(); // white: orange means a home is being built
     return;
   }
   const it = itemOf(sel);
@@ -1072,23 +1072,8 @@ export const clockText = () => dateLabel(game.sim);
 
 const KIND_NAME = { peninsula: `Peninsula, +${Math.round((PREMIUM_PENINSULA - 1) * 100)}%`, view: `Hilltop view, +${Math.round((PREMIUM_VIEW - 1) * 100)}%`, ravine: `Ravine, ${Math.round((1 - RAVINE_PRICE_FACTOR) * 100)}% less per acre` };
 const FLAW_NAME = { corner: 'Tight corner', steep: 'Steep', shallow: 'Shallow water' };
-const FLAW_SHORT = { corner: 'Corner', steep: 'Steep', shallow: 'Shallow' };
-const KIND_SHORT = { peninsula: 'Point', view: 'View', ravine: 'Ravine' };
-
-/** Every lot in one table. Tapping a line selects the lot. */
-export function lotsTable() {
-  const sell = game.phase === 'sell';
-  const lots = activeLots();
-  if (!lots.length) return note('No lots fit here.');
-  const status = (l) => (l.home ? (l.home.occupied ? 'Home' : 'Empty') : l.sold ? 'Sold' : l.held ? 'Held' : l.roadOk ? 'For sale' : 'No road');
-  const rows = lots.map((l) => {
-    const tone = l.home ? 'v' : l.sold ? 's' : '';
-    return `<tr data-row="${l.id}" class="${game.sel?.type === 'lot' && game.sel.id === l.id ? 'on' : ''}"><td>${lotName(l)}</td><td>${fmt(l.acres, 2)}</td><td class="l">${KIND_SHORT[l.kind] || FLAW_SHORT[l.flaws?.[0]?.why] || ''}</td>` +
-      `<td class="${l.sold ? 's' : ''}">${short(l.sold ? l.soldFor : l.price)}</td>` +
-      (sell ? `<td class="${tone}">${l.home ? short(valueNow(game.sim, l)) : ''}</td><td class="l">${status(l)}</td>` : `<td>${short(l.suggested)}</td>`) + '</tr>';
-  }).join('');
-  return `<table class="grid"><thead><tr><th>Lot</th><th>Acres</th><th class="l">Type</th><th>${sell ? 'Price' : 'Asking'}</th>${sell ? '<th>Value</th><th class="l">Status</th>' : '<th>Suggested</th>'}</tr></thead><tbody>${rows}</tbody></table>`;
-}
+export const FLAW_SHORT = { corner: 'Corner', steep: 'Steep', shallow: 'Shallow' };
+export const KIND_SHORT = { peninsula: 'Point', view: 'View', ravine: 'Ravine' };
 
 function buildLine(sel) {
   const m = missingFor(sel);
@@ -1133,13 +1118,14 @@ function lotCard(l, sel) {
     const c = landCost(l), ok = !sell || canPay(c);
     return `${h}${table(flaws + row('Land', money(c)) + row('Suggested price', money(l.suggested)) + useAfter([l]))}${actions(`<button data-act="addB" ${ok ? '' : 'disabled'}>Add lot</button>`)}</div>`;
   }
+  if (sell) t += row('Status', `<b class="st" style="--st:${lookOf(l).line}">${lookOf(l).name}</b>`);
   if (l.kind) t += row('Type', KIND_NAME[l.kind]);
   t += flaws;
-  if (l.sold) t += row('Sold for', money(l.soldFor));
+  if (l.sold) t += row('Sold for', `$${priceText(l.soldFor)}`);
   else {
-    t += row('<label for="lot-price">Asking</label>', `<input id="lot-price" type="number" inputmode="numeric" min="500" step="500" value="${l.price}">`);
+    t += row('<label for="lot-price">Asking</label>', `<input id="lot-price" type="text" inputmode="decimal" autocomplete="off" value="${priceText(l.price)}">`);
     t += `<tr><td colspan="2" class="steps">${[...PRICE_STEPS.map((v) => -v).reverse(), ...PRICE_STEPS].map((v) => `<button class="ghost" data-step="${v}" ${l.price + v < PRICE_ROUND ? 'disabled' : ''}>${v < 0 ? '&minus;' : '+'}${Math.abs(v) / 1000}k</button>`).join('')}</td></tr>`;
-    t += row('Suggested', `${money(l.suggested)}${l.custom != null ? ' <button data-act="priceReset" class="ghost small">Use</button>' : ''}`);
+    t += row('Suggested', `$${priceText(l.suggested)}${l.custom != null ? ' <button data-act="priceReset" class="ghost small">Use</button>' : ''}`);
   }
   let btn = l.row === 'B' && !sell ? '<button data-act="dropB" class="ghost">Remove</button>' : '';
   if (sell) {
@@ -1148,7 +1134,7 @@ function lotCard(l, sel) {
       t += row(l.home.occupied ? 'People' : 'Home', l.home.occupied ? RESIDENTS[l.home.level - 1] : 'Empty');
       if (l.home.occupied) t += row('Mood', Math.round(satisfaction(sim, l)));
       t += row('Fees a year', money(valueNow(game.sim, l) * (sim.rates.water * !!l.water + sim.rates.power * !!l.power)));
-    } else if (l.sold) t += row('Building', l.water && l.power ? 'Soon' : `Waiting for ${l.water ? 'power' : l.power ? 'water' : 'water and power'}`);
+    } else if (l.sold) t += row('Building', lotState(sim, l) === 'building' ? 'Now' : `Needs ${waitsFor(sim, l).replace('lines', 'water and power') || 'a builder'}`);
     else if (l.held) t += row('Held back', 'not for sale');
     else if (l.roadOk) t += row('Chance of sale this month', `${Math.round(saleChance(sim, l) * 100)}%`);
     if (!l.roadOk) { const b = buildLine(sel); t += b.rows; btn += b.btn; } else btn += utilButtons(sel);
