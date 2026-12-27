@@ -300,3 +300,8 @@ export const WIDE_FROM_ACRES = 0.6;        // a lot this size or smaller is an o
 export const WIDE_PRICE_CUT = 0.5;         // with none of the wishes met, the land past the first half acre is worth this much less
 export const WIDE_SLOWER = 0.5;            // and the lot is this much less likely to sell in a month
 export const NICE_ROAD_PER_FT = 80;        // curbs, lights and trees along a road that is already built
+// ---- Loans that come and go (town.js): a way back for a town in trouble. PLACEHOLDERS, tuned in simulations. ----
+export const GROW_LOAN_REST = 18;          // months a loan for a bigger lake asks for interest only: the lake fills and the first new lots sell
+export const LOAN_FROM_SALES = 0.35;       // share of every closing that pays loans down while there is one; the monthly payment falls with it
+export const ROAD_LOAN_SHARE = 0.5;        // the bank also lends for a road, up to this share of what the lots it opens should sell for
+export const BANK_HELP = { rest: 12, cushion: 60000, every: 60 }; // out of cash: months of interest only, cash above zero it lends, months before it helps again

@@ -12,7 +12,7 @@ import {
   DAM_START_RATING, DAM_INSPECTION_COST, DAM_UPKEEP, DAM_GRADES, DAM_ORDER_SHARE, DAM_FAILURE_SHARE, DAM_DRAINED_MONTHS, LAKE_FILL_MONTHS,
   ASKS_PER_MONTH, FOLLOW_KEEP_MONTHS, CHOICE_MIN_HOMES, CHOICE_MAX_OPEN, CHOICE_MONTHS, CHOICE_MOOD_MIN, CHOICE_MOOD_MAX, BROKEN_PROMISE_MOOD, REPAVE_ASK_SHARE,
   WATER_NATURAL, WATER_RECOVERY, WATER_RUNOFF, WATER_WAKES, BOAT_ACRES_GOOD,
-  LEAVE_SAT, LEAVE_MONTHS, FAIR_RATE_TOTAL, BANKRUPT_MONTHS, RESIDENTS, BUY_OUT_FACTOR, SNAGS,
+  LEAVE_SAT, LEAVE_MONTHS, FAIR_RATE_TOTAL, BANKRUPT_MONTHS, RESIDENTS, BUY_OUT_FACTOR, SNAGS, LOAN_FROM_SALES, ROAD_LOAN_SHARE, BANK_HELP,
 } from './constants.js';
 import { DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, operating, spend, earn, homes, occupied, population, full, roll, startWork } from './simbase.js';
 import { lotName } from './economy.js';
@@ -191,8 +191,9 @@ export const loanLimit = (sim) => propertyValue(sim) * LOAN_VALUE_SHARE +
   sim.lots.reduce((a, l) => a + (l.active && (!l.sold || l.deal) ? l.suggested : 0), 0) * LOAN_LOT_SHARE;
 export const loanRoom = (sim) => (sim.town ? Math.max(0, loanLimit(sim) - debt(sim)) : 0);
 /** What a loan costs, for the player to see before signing. */
+const paymentFor = (amount, months) => (amount * LOAN_RATE) / 12 / (1 - (1 + LOAN_RATE / 12) ** -months);
 export function loanTerms(amount) {
-  const i = LOAN_RATE / 12, payment = (amount * i) / (1 - (1 + i) ** -LOAN_MONTHS);
+  const payment = paymentFor(amount, LOAN_MONTHS);
   return { payment, months: LOAN_MONTHS, interest: payment * LOAN_MONTHS - amount };
 }
 /** What the bank lends towards a bigger lake that costs `bill`, whose new lots should sell for `value`. Never less than an ordinary loan.
@@ -202,9 +203,10 @@ export function growLoanRoom(sim, bill, value) {
   if (!sim.town || population(sim) < GROW_LOAN_FROM) return room;
   return Math.max(room, Math.min(bill * GROW_LOAN_BILL, value * GROW_LOAN_LOTS) - debt(sim));
 }
-export function borrow(sim, amount, room = loanRoom(sim)) {
+/** `rest`: months of interest only before the loan is paid down. */
+export function borrow(sim, amount, room = loanRoom(sim), rest = 0) {
   if (!ready(sim, -Infinity) || !(amount >= LOAN_MIN) || amount > room) return false;
-  sim.town.loans.push({ id: sim.town.nextId++, amount, balance: amount, payment: loanTerms(amount).payment });
+  sim.town.loans.push({ id: sim.town.nextId++, amount, balance: amount, payment: loanTerms(amount).payment, left: LOAN_MONTHS, rest });
   earn(sim, 'loanIn', amount, 'New loan', `${percent(LOAN_RATE)} over ${LOAN_MONTHS / 12} years`);
   return true;
 }
@@ -218,11 +220,36 @@ export function repayLoan(sim, id, amount = Infinity) {
   sim.town.loans = sim.town.loans.filter((x) => x.balance > 0.005);
   return true;
 }
+/** What the bank lends for a road when the lots it opens should sell for `value`: the ordinary room, or more on those lots alone. */
+export const roadLoanRoom = (sim, value) => (sim.town ? Math.max(loanRoom(sim), value * ROAD_LOAN_SHARE) : 0);
+/** Out of cash: the bank asks for interest only for a while and lends enough to stand on, once in some years. { amount } or null. */
+export function bankHelp(sim) {
+  const t = sim.town;
+  if (!t || sim.over || sim.cash >= 0 || (t.helped != null && monthIndex(sim) - t.helped < BANK_HELP.every)) return null;
+  return { amount: Math.ceil((BANK_HELP.cushion - sim.cash) / 1000) * 1000 };
+}
+export function takeBankHelp(sim) {
+  const h = bankHelp(sim);
+  if (!h || !borrow(sim, h.amount, h.amount, BANK_HELP.rest)) return false;
+  for (const l of sim.town.loans) l.rest = Math.max(l.rest || 0, BANK_HELP.rest);
+  sim.town.helped = monthIndex(sim);
+  sim.negMonths = 0;
+  return true;
+}
 function stepLoans(sim) {
   for (const l of sim.town.loans) {
-    const owed = l.balance * (1 + LOAN_RATE / 12), pay = Math.min(l.payment, owed);
-    spend(sim, 'loanPay', pay, loanLines(l));
-    l.balance = owed - pay;
+    const parts = loanLines(l);
+    spend(sim, 'loanPay', parts.reduce((a, x) => a + x.amt, 0), parts);
+    l.balance -= parts[1]?.amt || 0;
+    if (l.rest > 0) l.rest--; else l.left = Math.max(1, (l.left ?? LOAN_MONTHS) - 1);
+  }
+  let share = Math.min(sim.ledger.closings * LOAN_FROM_SALES, sim.cash);
+  for (const l of sim.town.loans) { // the oldest loan first
+    const pay = Math.min(share, l.balance);
+    if (!(pay > 1)) break;
+    spend(sim, 'loanPayoff', pay, 'Loan paid down from lot sales', `${percent(LOAN_FROM_SALES, 0)} of what buyers paid at closing`);
+    share -= pay; l.balance -= pay;
+    l.payment = paymentFor(l.balance, l.left ?? LOAN_MONTHS);
   }
   sim.town.loans = sim.town.loans.filter((x) => x.balance > 0.005);
 }
@@ -535,13 +562,14 @@ export function townMonth(sim, m) {
 /** Ways out of the red that would work right now, for the bankruptcy warning. */
 export function waysOut(sim) {
   const out = [];
+  if (bankHelp(sim)) out.push('bank');
   if (loanRoom(sim) >= LOAN_MIN) out.push('borrow');
   if (occupied(sim).length) out.push('assess');
   if (occupied(sim).length && sim.rates.water + sim.rates.power < FAIR_RATE_TOTAL * 1.2) out.push('rates');
   if (sim.lots.some((l) => l.active && !l.sold && l.roadOk && !l.held) && !drained(sim)) out.push('prices');
   return out;
 }
-const WAY_TEXT = { borrow: 'borrow', assess: 'charge an assessment', rates: 'raise rates', prices: 'cut lot prices' };
+const WAY_TEXT = { bank: 'ask the bank for help', borrow: 'borrow', assess: 'charge an assessment', rates: 'raise rates', prices: 'cut lot prices' };
 /** To-do lines from these rules, each with an `urgency` (higher first). */
 export function townRequests(sim) {
   const t = sim.town, out = [], m = monthIndex(sim);

@@ -44,7 +44,7 @@ import { lakeUse, extraBoats, acresPerBoat, damGrade } from './mood.js';
 import { status } from './flows.js';
 import { townLine, LEDGER_LINES, LEDGER_COSTS } from './townui.js';
 import {
-  WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, FIRST_ROAD_SPARE, HOMES_PER_PLANT, FAIR_RATE_TOTAL, MAX_RATE, BANKRUPT_MONTHS, RESIDENTS, TOWN_RULES_ON, GROW_TODO_CASH, ROAD_COST_PER_FT, B_LAND_COST_PER_ACRE, BUY_OUT_FACTOR, GROW_TODO_SOLD, GROW_LOT_REACH_M, EXPANSION_GRANT_SHARE, GROW_LOAN_CUSHION_MONTHS, LAKE_FILL_MONTHS, LOAN_LOT_SHARE, LOAN_MIN, FIRST_ROAD_WINDING,
+  WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, FIRST_ROAD_SPARE, HOMES_PER_PLANT, FAIR_RATE_TOTAL, MAX_RATE, BANKRUPT_MONTHS, RESIDENTS, TOWN_RULES_ON, GROW_TODO_CASH, ROAD_COST_PER_FT, B_LAND_COST_PER_ACRE, BUY_OUT_FACTOR, GROW_TODO_SOLD, GROW_LOT_REACH_M, EXPANSION_GRANT_SHARE, GROW_LOAN_CUSHION_MONTHS, GROW_LOAN_REST, LAKE_FILL_MONTHS, LOAN_LOT_SHARE, LOAN_MIN, FIRST_ROAD_WINDING,
 } from './constants.js';
 
 const EARTH_C = 40075016.686;
@@ -1682,7 +1682,7 @@ export function growLines(lake) {
 /** Pay for the works. The town carries on at once; the new lots wait until the lake is full. */
 export function buyGrowth(lake, dam) {
   const g = game.growing, sim = game.sim, t = growTotal(), parts = growLines(lake);
-  if (!t.ok || (t.loan && !borrow(sim, t.loan, t.room))) return false;
+  if (!t.ok || (t.loan && !borrow(sim, t.loan, t.room, GROW_LOAN_REST))) return false;
   const fresh = game.lots.splice(g.lots);
   if (!startExpansion(sim, { damCost: g.bill.dam, landCost: t.total - g.bill.dam, acres: lake.acres, parts })) { game.lots.push(...fresh); return false; }
   addLots(sim, fresh);

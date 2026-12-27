@@ -36,11 +36,11 @@ export function utilityLines(sim) {
 export const damLine = (d) => ({ cat: 'damUpkeep', what: `Dam upkeep, ${DAM_UPKEEP[d.upkeep].name.toLowerCase()}`, how: `${exact(d.cost)} dam × ${percent(DAM_UPKEEP[d.upkeep].share)} ÷ 12`, amt: (d.cost * DAM_UPKEEP[d.upkeep].share) / 12 });
 /** This month's payment on a loan, split into interest and what comes off the debt. */
 export function loanLines(l) {
-  const interest = (l.balance * LOAN_RATE) / 12, pay = Math.min(l.payment, l.balance + interest);
+  const interest = (l.balance * LOAN_RATE) / 12, pay = l.rest > 0 ? interest : Math.min(l.payment, l.balance + interest);
   return [
     { cat: 'loanPay', what: 'Loan interest', how: `${exact(l.balance)} owed × ${percent(LOAN_RATE)} ÷ 12`, amt: interest },
     { cat: 'loanPay', what: 'Loan paid down', how: `${exact(pay)} payment − ${exact(interest)} interest`, amt: pay - interest },
-  ];
+  ].filter((x) => x.amt);
 }
 
 /** Staff, and tax and mowing on unsold lots, for one month. */
