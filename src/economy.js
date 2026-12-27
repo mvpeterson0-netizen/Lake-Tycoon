@@ -75,6 +75,17 @@ export function askingPrice(lot, factor = 1) {
   if (lot.custom != null) return lot.custom;
   return Math.max(PRICE_ROUND, Math.round((lot.suggested * factor) / PRICE_ROUND) * PRICE_ROUND);
 }
+/** A lot price written out in full: 28k, 28.5k, 1.2M. */
+export function priceText(v) {
+  return v >= 1e6 && v % 10000 === 0 ? `${v / 1e6}M` : `${Math.round(v / 100) / 10}k`;
+}
+/** Read a typed price: 28k, 28.5k, 28000, $28,000 and 1.2M all work, and a bare number under 1,000 means thousands. null if it is not a price. */
+export function parsePrice(text) {
+  const m = /^(\d+\.?\d*|\.\d+)([km]?)$/i.exec(String(text).replace(/[$,\s]/g, ''));
+  if (!m || !(Number(m[1]) > 0)) return null;
+  const n = Number(m[1]), unit = m[2].toLowerCase();
+  return n * (unit === 'm' ? 1e6 : unit === 'k' || n < 1000 ? 1000 : 1);
+}
 /** Clamp a typed price to a sensible whole-dollar asking price (at least one rounding step). */
 export function cleanPrice(v) {
   const n = Math.round(Number(v) / PRICE_ROUND) * PRICE_ROUND;
