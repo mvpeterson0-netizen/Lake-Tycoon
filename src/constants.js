@@ -141,11 +141,41 @@ export const TOWN_RULES_ON = true;
 export const TASTE_SPREAD = 10;            // each household's own taste: -10 to +10, so they do not all leave together
 export const MOOD_FADE = 0.9;              // assessment and petition moods keep this share each month
 export const DRAINED_MOOD = -25;           // while the lake is empty after a dam failure
-export const SERVICES = {                  // moods add up to the plan's +10; the costs are first guesses, not in the plan
-  beach: { name: 'Beach', cost: 20000, upkeep: 75, mood: 3 },
-  ramp: { name: 'Boat ramp', cost: 30000, upkeep: 75, mood: 3 },
-  trail: { name: 'Trail', cost: 12000, upkeep: 50, mood: 2 },
-  dock: { name: 'Community dock', cost: 18000, upkeep: 50, mood: 2 },
+// What residents want. Each lived-in home is one of these three, so no answer or rule can please everybody. ALL FIRST GUESSES.
+// share: how many newcomers there are of each. rates, crowd, water: how strongly they feel about high rates, crowding and the water (1 is average).
+export const SIDES = {
+  lively: { name: 'Lively', wants: 'boats and events', share: 0.36, rates: 0.8, crowd: 0.7, water: 0.8 },
+  quiet: { name: 'Quiet', wants: 'peace and clear water', share: 0.36, rates: 0.8, crowd: 1.3, water: 1.5 },
+  thrifty: { name: 'Thrifty', wants: 'low bills', share: 0.28, rates: 1.5, crowd: 1, water: 0.6 },
+};
+export const SIDE_FADE = 0.93;                                 // share of that mood kept each month: half is gone in about 10 months
+export const B_SIDE = { lively: 1, quiet: 0.7, thrifty: 1.6 }; // homes across the road: more who watch their bills
+export const SIDE_MOOD_MIN = -26, SIDE_MOOD_MAX = 10;          // limits of the fading mood that answers leave with one side
+export const SIDE_PULL = 0.08, SIDE_BUZZ = { lively: 0.05, quiet: -0.05 }; // how strongly the rules, and a lively or quiet name, draw one side and put off another
+// Lake rules (rules.js). 'usual' changes nothing. sides: standing mood. mods: shares, as in choices.js. money: $ a month, [fixed, for each home].
+export const RULE_REST_MONTHS = 12;        // a rule that was just changed stays this long
+export const RULE_BACKLASH = 0.75;         // the side that loses by a change is sore by this much more, for a while
+export const LAKE_RULES = {
+  boats: { name: 'Boat rules', levels: [
+    { id: 'open', name: 'No limits', mods: { traffic: 0.15, incidents: 0.1 }, sides: { lively: 5, quiet: -6 } },
+    { id: 'usual', name: 'Usual rules' },
+    { id: 'calm', name: 'No wakes after six', mods: { traffic: -0.12 }, sides: { lively: -4, quiet: 3 } },
+    { id: 'small', name: 'Small motors only', mods: { traffic: -0.35, sales: -0.15 }, sides: { lively: -12, quiet: 6 } }] },
+  shore: { name: 'Shore rules', levels: [
+    { id: 'mown', name: 'Lawns to the water', mods: { runoff: 0.25, sales: 0.08 }, sides: { thrifty: 2, quiet: -4 } },
+    { id: 'usual', name: 'Usual rules' },
+    { id: 'strip', name: 'Reeds along the shore', mods: { runoff: -0.25 }, sides: { lively: -3, quiet: 3 }, money: [-100, -8] },
+    { id: 'strict', name: 'No lawn chemicals', mods: { runoff: -0.5, sales: -0.1 }, sides: { lively: -2, quiet: 5, thrifty: -5 }, money: [-150, -12] }] },
+  guests: { name: 'Visitors', levels: [
+    { id: 'usual', name: 'Residents only' },
+    { id: 'weekday', name: 'Weekday passes', mods: { traffic: 0.06 }, sides: { quiet: -3, thrifty: 2 }, money: [80, 9] },
+    { id: 'open', name: 'Passes every day', mods: { traffic: 0.2, incidents: 0.15 }, sides: { lively: -2, quiet: -8, thrifty: 4 }, money: [200, 24] }] },
+};
+export const SERVICES = {                  // `sides`: mood by what a household wants; `mood`: the average. traffic: boats it brings. Costs are first guesses
+  beach: { name: 'Beach', cost: 20000, upkeep: 75, mood: 2, sides: { lively: 5, quiet: -1, thrifty: 1 } },
+  ramp: { name: 'Boat ramp', cost: 30000, upkeep: 75, mood: 1, sides: { lively: 6, quiet: -3 }, traffic: 0.08 },
+  trail: { name: 'Trail', cost: 12000, upkeep: 50, mood: 2, sides: { lively: 1, quiet: 4, thrifty: -1 } },
+  dock: { name: 'Community dock', cost: 18000, upkeep: 50, mood: 1, sides: { lively: 4, quiet: -1 }, traffic: 0.04 },
 };
 // Road wear (the plan gives only the mood range, 0 to -10; the rest are first guesses)
 export const ROAD_WEAR_SPREAD = 0.35;     // each stretch wears this much faster or slower, so they do not all need work at once
@@ -172,7 +202,9 @@ export const INCIDENT_MOOD = -10, INCIDENT_GRACE_DAYS = 30; // affected homes, o
 // Choices (choices.js): enough to keep the player busy, fewer when other things already ask for attention
 export const ASKS_PER_MONTH = 1.2;         // aim for everything together: a month is 45 s at normal speed, so about one every 40 s
 export const CHOICE_MIN_HOMES = 3, CHOICE_MAX_OPEN = 2, CHOICE_MONTHS = 2; // months to answer
+export const DECIDED_KEEP = 12;            // answers and rule changes remembered, for the cards that say why a side feels as it does
 export const CHOICE_MOOD_MIN = -10, CHOICE_MOOD_MAX = 8; // limits of the fading mood that answers leave behind
+export const CHOICE_MONEY = 3, CHOICE_RENT = 2.5; // how much money is in an answer, paid once and paid monthly: enough to weigh against the mood it buys
 export const BROKEN_PROMISE_MOOD = -8;     // raising rates after promising not to
 export const REPAVE_ASK_SHARE = 0.1;       // the to-do list asks for repaving once this share of the road length is worn
 // Boats, crowding and water quality. ALL FIRST GUESSES. Homes across the road (B lots) go out on the water about two thirds as often as
@@ -185,6 +217,7 @@ export const CROWDED_MOOD = { A: -40, B: -30 };  // lakefront owners bought the 
 export const CROWDED_VALUE = { A: 0.4, B: 0.2 }; // share of property value and of buyer interest lost on a fully crowded lake
 export const WATER_NATURAL = 70, WATER_RECOVERY = 0.01; // quality drifts back to natural
 export const WATER_RUNOFF = 0.12, WATER_WAKES = 0.25; // points a month lost per home per acre, and to wakes on a fully crowded lake
+export const WATER_VALUE = [[20, 0.75], [65, 1], [95, 1.05]]; // quality and what it does to property value and to buyers' interest: taking the money at the water's expense comes back in lower fees
 export const WATER_MOOD = [[20, -10], [70, 0], [95, 5]]; // quality and the mood that goes with it
 // Which lot sizes buyers want now (speeds sales up or slows them down; the range is a first guess)
 export const LOT_SIZES = [{ id: 'small', name: 'Small', below: 0.3 }, { id: 'standard', name: 'Standard', below: 1 }, { id: 'large', name: 'Large', below: Infinity }]; // acres
@@ -238,7 +271,7 @@ export const LAKE_FILL_MONTHS = 6;         // first guess: months for a bigger l
 // Each is what a score at its very top gives; [a, b] is used when a good and a bad score differ.
 export const STORY_FADE = 0.982;           // scores keep this share each month, so half is gone in about 3 years
 export const STORY_NATURE = 0.35;          // how much one lake leans differently from another
-export const STORY_VALUE = { fish: [0.08, 0.05], green: [0.045, 0.08], trust: [0.01, 0.05], buzz: [0, -0.04] }; // home values: quiet lakes gain a little
+export const STORY_VALUE = { fish: [0.08, 0.05], green: [0.045, 0.08], trust: [0.01, 0.05], buzz: [0, -0.08] }; // home values: quiet lakes gain some
 export const STORY_SALES = { fish: 0.2, trust: 0.15, green: 0.1 };                   // buyer interest
 export const STORY_SIZE_BUZZ = { small: 0.4, standard: 0.2, large: -0.25 };          // lively lakes sell small lots, quiet lakes large ones
 export const STORY_TRAFFIC = { fish: 0.08, buzz: [0.15, 0.1] };                      // boats

@@ -18,7 +18,7 @@ const town = ({ n = 60, spare = 4, cash = 2e6, acres = 100, seed = 5 } = {}) => 
   sim.cash = 1e8;
   for (let i = 0; i < n + 20; i += 20) { buildPlant(sim, 'water'); buildPlant(sim, 'power'); } // enough for every home
   sim.cash = cash;
-  for (const l of lots.slice(0, n)) Object.assign(l, { sold: true, soldFor: 60000, home: { level: 2, occupied: true, unhappy: 0, taste: 0 } });
+  for (const l of lots.slice(0, n)) Object.assign(l, { sold: true, soldFor: 60000, home: { level: 2, occupied: true, unhappy: 0, taste: 0, side: 'lively' } });
   for (const l of lots.slice(n)) M.holdLot(sim, l.id, true);
   sim.town.peakPop = population(sim);
   return sim;

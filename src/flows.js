@@ -4,6 +4,7 @@ import { PLANT_UPKEEP_PER_MONTH, LINE_UPKEEP_PER_FT_MONTH, HOME_COST_PER_MONTH, 
 import { occupied, homesOn, monthIndex } from './simbase.js';
 import { crowdNow, valueNow, mod } from './mood.js';
 import { storySpending } from './story.js';
+import { ruleMoney } from './rules.js';
 import { marinaMonth } from './marina.js';
 import { exact, percent, count } from './format.js';
 
@@ -64,6 +65,7 @@ export function recurring(sim) {
   for (const l of t.loans) costs.push(...loanLines(l));
   const extra = mod(sim, 'income') + storySpending(sim, occupied(sim).length);
   if (extra) (extra > 0 ? income : costs).push({ cat: extra > 0 ? 'choiceIn' : 'choiceOut', what: 'Your to-do answers', how: 'what they still bring in or cost', amt: Math.abs(extra) });
+  for (const x of ruleMoney(sim)) (x.amt > 0 ? income : costs).push({ cat: x.amt > 0 ? 'choiceIn' : 'choiceOut', what: x.what, how: x.how, amt: Math.abs(x.amt) });
   if (t.marina?.open) {
     const { takings, costs: spent } = marinaMonth(sim, t.marina, t.dam.drainLeft > 0);
     income.push({ cat: 'marinaIn', what: 'Marina takings', why: 'marina.month', amt: takings });

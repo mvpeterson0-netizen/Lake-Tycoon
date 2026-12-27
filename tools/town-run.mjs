@@ -20,7 +20,7 @@ const damOf = (s) => (today(s) ? s.lake.damCost + (s.lake.spillCost || 0) : s.la
 /** Which answer a player with one idea in mind picks: `want` weighs what the lake gets known for, cash and mood. */
 function wanted(sim, id, want) {
   const c = sim.town.choices.find((x) => x.id === id), h = c.h;
-  const worth = (o) => (want.cash || 0) * ((o.cash || 0) + (o.mods?.income ? o.mods.income[0] * o.mods.income[1] : 0)) / (300 + 30 * h) + (want.mood || 0) * (o.mood || 0) +
+  const worth = (o) => (want.cash || 0) * ((o.cash || 0) + (o.mods?.income ? o.mods.income[0] * o.mods.income[1] : 0)) / (300 + 30 * h) + (want.mood || 0) * ((o.mood || 0) + Object.values(o.sides || {}).reduce((a, v) => a + v, 0) / 3) +
     Object.entries(o.known || {}).reduce((a, [k, v]) => a + (want[k] || 0) * v, 0) + (o.gamble ? o.gamble.chance * worth(o.gamble.win) + (1 - o.gamble.chance) * worth(o.gamble.lose) : 0);
   const w = choiceOptions(c).map(worth);
   return w.indexOf(Math.max(...w));

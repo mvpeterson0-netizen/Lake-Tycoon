@@ -7,10 +7,10 @@ import * as K from './constants.js';
 import { landCost, lotName, openCost } from './economy.js';
 import { monthLabel, dateLabel, HOME_SIZE } from './sim.js';
 import { occupied, population, homesOn, capacity, homeValue, townPrice, costTimes } from './simbase.js';
-import { crowdNow, crowdValue, valueNow, propertyValue, moodSummary, moodParts, satisfaction, damGrade, BASE_MOOD } from './mood.js';
+import { crowdNow, crowdValue, waterValue, valueNow, propertyValue, moodSummary, moodContext, moodParts, satisfaction, damGrade, BASE_MOOD } from './mood.js';
 import { storyValue } from './story.js';
 import { marinaValue } from './marina.js';
-import { debt, loanTerms, loanRoom, nearLeaving, assessPreview, growGrant } from './town.js';
+import { debt, loanTerms, loanRoom, nearLeaving, assessPreview, growGrant, sideMoods } from './town.js';
 import { recurring, status } from './flows.js';
 import { landPrice } from './lots.js';
 import { lotWork } from './deals.js';
@@ -179,6 +179,7 @@ explain('value', (id) => {
   let run = plain;
   const times = (what, f) => { if (near(run * (f - 1))) { lines.push({ what, how: `${f > 1 ? '+' : '&minus;'}${percent(Math.abs(f - 1), 1)}`, amt: run * (f - 1) }); run *= f; } };
   times('Crowded lake', crowdValue(l, crowdNow(s)));
+  times('Water quality', waterValue(s));
   times('How buyers see this lake', 1 + storyValue(s));
   times('Marina nearby', marinaValue(s, l));
   return { title: `Lot ${lotName(l)}, property value`, lines, total: { what: 'Property value', amt: valueNow(s, l) } };
@@ -254,6 +255,15 @@ explain('lotmood', (id) => {
   const s = sim(), l = s?.lots[id];
   if (!l?.home?.occupied) return null;
   return { title: `Mood, lot ${lotName(l)}`, lines: [{ what: 'Everyone starts at', text: BASE_MOOD }, ...moodParts(s, l).filter((p) => Math.abs(p.value) >= 0.05).sort((a, b) => a.value - b.value).map((p) => ({ what: MOOD_NAMES[p.key] || p.key, text: sign(p.value) }))], total: { what: 'Mood, 0 to 100', text: fmt(satisfaction(s, l)) } };
+});
+explain('side', (id) => {
+  const s = sim(), d = K.SIDES[id], occ = occupied(s).filter((l) => l.home.side === id);
+  if (!d || !occ.length) return null;
+  const sum = {}, ctx = moodContext(s);
+  for (const l of occ) for (const p of moodParts(s, l, ctx)) sum[p.key] = (sum[p.key] || 0) + p.value / occ.length;
+  const late = s.town.decided.map((x) => ({ ...x, v: (x.sides[id] || 0) + x.mood })).filter((x) => x.v).slice(0, 4);
+  return { title: `${d.name}: ${d.wants}`, lines: [{ what: 'Everyone starts at', text: BASE_MOOD }, ...Object.entries(sum).filter(([, v]) => Math.abs(v) >= 0.05).sort((a, b) => a[1] - b[1]).map(([k, v]) => ({ what: MOOD_NAMES[k] || k, text: sign(v) })),
+    ], total: { what: 'Average', text: fmt(sideMoods(s).find((x) => x.id === id).mood) }, note: late.length ? `Lately: ${late.map((x) => `${x.what}, ${x.how.toLowerCase()} ${sign(x.v)}`).join('. ')}. These fade over months.` : '' };
 });
 explain('people', () => {
   const s = sim(), occ = occupied(s);

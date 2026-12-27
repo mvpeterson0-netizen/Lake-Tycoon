@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as K from '../src/constants.js';
-import { createSim, advance, buildPlant, requests, setRate, population } from '../src/sim.js';
-import { CHOICES, choiceOptions, effectLines } from '../src/choices.js';
+import { createSim, advance, buildPlant, requests, setRate, population, satisfaction } from '../src/sim.js';
+import { ruleChange, ruleMod } from '../src/rules.js';
+import { CHOICES, choiceOptions, effectLines, answerEffects } from '../src/choices.js';
 import { mod, moodParts, waterMood, crowdMood, acresPerBoat, lakeUse, valueNow } from '../src/mood.js';
 import * as T from '../src/town.js';
 import { SCORES, sway, storyValue, askWeight } from '../src/story.js';
@@ -26,6 +27,9 @@ test('every question has two to four answers, and none is plainly worse than ano
     const v = { cash: o.cash || 0, mood: o.mood || 0, water: o.water || 0, grow: o.grow ? 1 : 0, freedom: -(o.promise || 0), certain: o.gamble ? 0 : 1 };
     for (const [k, x] of Object.entries(o.known || {})) if (k !== 'buzz') v[k] = x; // lively or quiet is a matter of taste
     v.fuss = -([].concat(o.next || [])[1] ?? (o.next ? 1 : 0)) * 0.001;
+    for (const [k, x] of Object.entries(o.sides || {})) v[k] = x;
+    if (o.rule) { const d = ruleChange(o.rule[0], 'usual', o.rule[1], 30); Object.assign(v, d.sides); for (const [k, x] of Object.entries(d.mods)) v[k] = (k === 'sales' ? 1 : -1) * x * 24; v.cash += d.money * 24; }
+    if (o.plus) v[o.plus] = 1;
     (o.taste || []).forEach((t, i) => { v[`taste${i}`] = t; });
     for (const [k, [x, n]] of Object.entries(o.mods || {})) {
       if (k === 'income') v.cash += x * n; else v[k] = (['traffic', 'incidents', 'powerCost', 'runoff'].includes(k) ? -1 : 1) * x * n;
@@ -43,7 +47,11 @@ test('every question has two to four answers, and none is plainly worse than ano
       const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])];
       assert.ok(keys.some((k) => (a[k] || 0) > (b[k] || 0) + 1e-9), `${type}: "${os[i].label}" is never better than "${os[j].label}" at ${h} homes`);
     }));
-    for (const o of os) assert.ok(effectLines(o, ['A1', 'A2']).every((t) => t && !/undefined|NaN/.test(t)));
+    for (const o of os) {
+      assert.ok(effectLines(o, ['A1', 'A2']).every((t) => t && !/undefined|NaN/.test(t)));
+      const e = answerEffects(o, ['A1', 'A2'], h);
+      assert.ok(e.odds || (e.gains.length && e.costs.length), `${type}: "${o.label}" shows ${e.gains.length ? 'no cost' : 'no gain'}`);
+    }
   }
 });
 test('about one thing a month asks for the player, on small and large lakes alike, never a flood', () => {
@@ -78,13 +86,16 @@ test('an answer moves money, mood and water, and its running changes end on time
   assert.equal(T.choose(sim, 900, 0), false); // already answered
   ask(sim, 'daypass');
   T.choose(sim, 900, 0);
-  assert.equal(mod(sim, 'traffic'), 0.15);
+  assert.equal(sim.town.rules.guests, 'open');
+  sim.town.rules.guests = 'usual';
+  ask(sim, 'stand'); T.choose(sim, 900, 0);
+  assert.equal(mod(sim, 'traffic'), 0.1);
   const rent = mod(sim, 'income');
   assert.ok(rent > 0);
   sim.town.choices = [];
   let earned = 0;
-  for (let i = 0; i < 12; i++) { const before = mod(sim, 'income'); assert.ok(before >= rent); Object.assign(sim.town.story, { fish: 0, buzz: 0 }); month(sim); earned += sim.report.ledger.choiceIn; sim.town.choices = []; }
-  assert.equal(earned, rent * 12);
+  for (let i = 0; i < 24; i++) { const before = mod(sim, 'income'); assert.ok(before >= rent); Object.assign(sim.town.story, { fish: 0, buzz: 0 }); month(sim); earned += sim.report.ledger.choiceIn; sim.town.choices = []; }
+  assert.equal(earned, rent * 24);
   assert.equal(mod(sim, 'traffic'), 0);
 });
 test('an answer that costs more than the cash on hand is refused', () => {
@@ -100,7 +111,7 @@ test('a question nobody answers settles as its last answer', () => {
   const c = ask(sim, 'freeze'); c.due = 0;
   month(sim);
   assert.equal(sim.town.choices.some((x) => x.id === 900), false);
-  assert.equal(sim.town.choiceMood, -1);
+  assert.ok(sim.town.sideMood.thrifty < -3 && sim.town.sideMood.lively === 0);
   assert.ok(sim.events.some((e) => e.type === 'choiceLapsed'));
 });
 test('a promise not to raise rates costs mood only when it is broken', () => {
@@ -243,18 +254,59 @@ test('the same two neighbors come back when their fight was never settled', () =
   }
   assert.ok(back > 0 && back < 20);
 });
+test('an answer that suits one side costs another, and each household feels its own side', () => {
+  const sim = town(6);
+  ['lively', 'quiet', 'thrifty'].forEach((x, i) => { sim.lots[i].home.side = x; });
+  const mood = () => sim.lots.slice(0, 4).map((l) => satisfaction(sim, l));
+  const before = mood();
+  ask(sim, 'bigclub'); T.choose(sim, 900, 0);
+  const d = mood().map((v, i) => Math.round((v - before[i]) * 10) / 10);
+  assert.ok(d[0] > 0 && d[1] < 0 && Math.abs(d[2]) < 1 && Math.abs(d[3]) < 1, String(d));
+  assert.equal(sim.town.decided[0].how, 'Host the whole weekend');
+});
+test('a lake rule lasts, upsets whoever loses by it, and cannot be flipped back at once', () => {
+  const sim = town(30, { acres: 12 });
+  sim.lots.forEach((l, i) => { l.home.side = ['lively', 'quiet', 'thrifty'][i % 3]; });
+  const acres = acresPerBoat(sim), before = JSON.stringify(sim.town), look = T.rulePreview(sim, 'boats', 'small');
+  assert.equal(JSON.stringify(sim.town), before); // looking changes nothing
+  assert.ok(look.leaving >= 0 && !look.on);
+  assert.ok(T.setRule(sim, 'boats', 'small'));
+  assert.ok(acresPerBoat(sim) > acres * 1.4);
+  assert.ok(sim.town.sideMood.lively < -8 && sim.town.sideMood.quiet === 0);
+  assert.equal(T.setRule(sim, 'boats', 'usual'), false);
+  sim.day += 360;
+  assert.ok(T.setRule(sim, 'boats', 'usual'));
+  assert.equal(ruleMod(sim, 'traffic'), 0);
+  for (const r of Object.values(K.LAKE_RULES)) for (const l of r.levels) if (l.id !== 'usual') assert.ok(Object.values(l.sides).some((v) => v < 0) && (Object.values(l.sides).some((v) => v > 0) || l.money?.[1] > 0), l.name);
+});
+test('visitor passes pay every month and show in the monthly report', () => {
+  const sim = town(20, { acres: 80 });
+  T.setRule(sim, 'guests', 'open');
+  sim.town.choices = []; Object.assign(sim.town.story, { fish: 0, buzz: 0 });
+  month(sim);
+  assert.equal(sim.report.ledger.choiceIn, 200 + 24 * 20);
+});
+test('residents ask for what they lack, with who is for and who is against', () => {
+  const sim = town(30, { acres: 8 });
+  sim.lots.forEach((l, i) => { l.home.side = i < 20 ? 'quiet' : 'lively'; });
+  const w = T.wishes(sim), boats = w.find((x) => x.id === 'boats');
+  assert.ok(boats.homes >= 20 && boats.against === 10 && boats.open.rule === 'boats');
+  assert.ok(w.every((x, i) => !i || x.homes <= w[i - 1].homes));
+});
 test('a save from before lakes were known for anything carries on', () => {
   const sim = town();
   for (let i = 0; i < 30; i++) month(sim);
   ask(sim, 'tournament');
   sim.town.gambles = [{ type: 'weeds', left: 1, won: false, win: {}, lose: { mood: -3, water: -9 }, text: 'Algae after the spraying' }]; // as the live version stores them
-  delete sim.town.story;
+  for (const k of ['story', 'rules', 'ruleSet', 'sideMood', 'decided']) delete sim.town[k];
+  for (const l of sim.lots) if (l.home) delete l.home.side;
   const game = { lots: sim.lots, segs: [], links: [], runs: [], sim };
   const s = JSON.parse(JSON.stringify(pack(game, { lat: 41, lon: -93, size: 4000, dam: null, ft: 20 }, { water: new Uint8Array(4), level: 1 })));
   const g2 = {};
   assert.equal(apply(g2, s, { applyPrices() {}, syncServices() {} }), null);
   assert.ok(SCORES.every((k) => g2.sim.town.story[k] === 0));
   assert.ok(T.openChoices(g2.sim)[0].options.length >= 3);
+  assert.ok(g2.sim.lots.every((l) => !l.home?.occupied || K.SIDES[l.home.side]));
   assert.ok(T.choose(g2.sim, 900, 0));
   for (let i = 0; i < 60; i++) month(g2.sim);
   assert.ok(Number.isFinite(g2.sim.cash) && SCORES.every((k) => Number.isFinite(g2.sim.town.story[k])));
