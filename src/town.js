@@ -274,10 +274,11 @@ export function growGrant(sim, damCost) {
   return g && sim.town.peakPop >= g.opens ? Math.min(g.max, damCost * EXPANSION_GRANT_SHARE) : 0;
 }
 /** Start a taller dam downstream. `acres` is the size of the bigger lake. `landCost` is the newly flooded land plus the new shore lots. */
-export function startExpansion(sim, { damCost, landCost = 0, acres = 0 }) {
+// `held`: worth of an upper dam that stays, so it counts in the upkeep
+export function startExpansion(sim, { damCost, landCost = 0, acres = 0, held = 0 }) {
   const grant = growGrant(sim, damCost);
   if (!ready(sim, damCost + landCost - grant) || !(damCost > 0) || expanding(sim) || drained(sim)) return false;
-  sim.town.expansions.push({ n: sim.town.expansions.length + 1, damCost, landCost, acres, fillLeft: LAKE_FILL_MONTHS, full: false });
+  sim.town.expansions.push({ n: sim.town.expansions.length + 1, damCost, landCost, acres, held, fillLeft: LAKE_FILL_MONTHS, full: false });
   payGrants(sim); // the expansion grant helps pay for the works
   spend(sim, 'expansion', damCost + landCost);
   return true;
@@ -324,7 +325,7 @@ function stepExpansion(sim) {
   e.full = true;
   for (const l of sim.lots) if (l.pending) { delete l.pending; l.active = true; }
   if (e.acres) sim.town.acres = e.acres;
-  sim.town.dam = { ...newDam(e.damCost), upkeep: sim.town.dam.upkeep, failures: sim.town.dam.failures };
+  sim.town.dam = { ...newDam(e.damCost + (e.held || 0)), upkeep: sim.town.dam.upkeep, failures: sim.town.dam.failures };
   tell(sim, 'lakeFull', { n: e.n });
 }
 

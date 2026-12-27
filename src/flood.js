@@ -132,9 +132,9 @@ export function flowDirection(dem, cx, cy, steps = 18) {
  * Place a dam near a tapped cell. It runs across the valley (perpendicular to
  * the stream), ending where the ground rises `reachM` above the valley floor.
  */
-export function placeDam(dem, tapX, tapY, reachM = 8, maxHalf = 50) {
+export function placeDam(dem, tapX, tapY, reachM = 8, maxHalf = 50, snap = 30) {
   const { n, elev } = dem;
-  const [cx, cy] = snapToValley(dem, Math.round(tapX), Math.round(tapY));
+  const [cx, cy] = snapToValley(dem, Math.round(tapX), Math.round(tapY), snap);
   const [fx, fy] = flowDirection(dem, cx, cy);
   const nx = -fx, ny = -fy; // upstream
   const tx = -ny, ty = nx;
@@ -158,7 +158,7 @@ export function placeDam(dem, tapX, tapY, reachM = 8, maxHalf = 50) {
 
 /** Move a dam endpoint, keeping the upstream side the same. */
 export function moveEndpoint(dam, which, x, y) {
-  const next = { a: { ...dam.a }, b: { ...dam.b }, n: { ...dam.n } };
+  const next = { ...dam, a: { ...dam.a }, b: { ...dam.b }, n: { ...dam.n }, auto: false };
   next[which] = { x, y };
   const tx = next.b.x - next.a.x, ty = next.b.y - next.a.y;
   if (Math.hypot(tx, ty) < 2) return dam;
@@ -186,8 +186,13 @@ function distToSegment(px, py, a, b) {
   return Math.hypot(px - (a.x + t * vx), py - (a.y + t * vy));
 }
 
-/** Cells (by index) the dam wall occupies. */
-export function damCells(dem, dam) {
+/** A copy of a dam (and of its upper dam, if it has one), moved by `off` cells. */
+export const copyDam = (d, off = 0) => ({
+  a: { x: d.a.x + off, y: d.a.y + off }, b: { x: d.b.x + off, y: d.b.y + off }, n: { ...d.n }, auto: !!d.auto, ...(d.built ? { built: true } : {}), ...(d.up ? { up: copyDam(d.up, off) } : {}),
+});
+/** Cells (by index) the dam's walls occupy, the upper dam's too. */
+export const damCells = (dem, dam) => (dam.up ? [...wallCells(dem, dam), ...wallCells(dem, dam.up)] : wallCells(dem, dam));
+function wallCells(dem, dam) {
   const { n } = dem;
   const x0 = Math.max(0, Math.floor(Math.min(dam.a.x, dam.b.x) - 2));
   const x1 = Math.min(n - 1, Math.ceil(Math.max(dam.a.x, dam.b.x) + 2));
@@ -205,7 +210,7 @@ export function damCells(dem, dam) {
 /** Valley floor under the dam: the lowest ground along the wall. */
 export function damBaseElevation(dem, dam) {
   let m = Infinity;
-  for (const i of damCells(dem, dam)) m = Math.min(m, dem.elev[i]);
+  for (const i of wallCells(dem, dam)) m = Math.min(m, dem.elev[i]);
   return m;
 }
 
@@ -234,6 +239,7 @@ export function riverAt(dem, dam, water) {
 
 /**
  * Fill the lake upstream of the dam to (base + heightM).
+ * `dam.up`, if set, is a second wall further up the valley that ends the lake there and leads the stream past it.
  * Returns the water mask, stats and a `status` of 'ok' | 'dry' | 'leak' | 'edge'.
  */
 export function computeLake(dem, dam, heightM) {
@@ -319,20 +325,19 @@ export function computeLake(dem, dam, heightM) {
 
   // Embankment: trapezoid cross-section along the wall, crest = level + freeboard.
   const crest = level + FREEBOARD_M;
-  const lenCells = Math.hypot(dam.b.x - dam.a.x, dam.b.y - dam.a.y);
-  const steps = Math.max(2, Math.ceil(lenCells));
-  let damVolM3 = 0;
-  const stepLen = (lenCells * cell) / steps;
-  for (let s = 0; s <= steps; s++) {
-    const f = s / steps;
-    const x = Math.round(dam.a.x + (dam.b.x - dam.a.x) * f);
-    const y = Math.round(dam.a.y + (dam.b.y - dam.a.y) * f);
-    if (x < 0 || y < 0 || x >= n || y >= n) continue;
-    const hgt = crest - elev[y * n + x];
-    if (hgt > 0) damVolM3 += hgt * (DAM_CREST_WIDTH_M + DAM_SIDE_SLOPE * hgt) * stepLen;
-  }
-  const damYd3 = damVolM3 / M3_PER_YD3;
-  const damCost = damYd3 * COST_PER_YD3_FILL * (1 + SPILLWAY_FRACTION);
+  const wallCost = (d) => {
+    const len = Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y), steps = Math.max(2, Math.ceil(len)), stepLen = (len * cell) / steps;
+    let m3 = 0;
+    for (let s = 0; s <= steps; s++) {
+      const f = s / steps, x = Math.round(d.a.x + (d.b.x - d.a.x) * f), y = Math.round(d.a.y + (d.b.y - d.a.y) * f);
+      if (x < 0 || y < 0 || x >= n || y >= n) continue;
+      const hgt = crest - elev[y * n + x];
+      if (hgt > 0) m3 += hgt * (DAM_CREST_WIDTH_M + DAM_SIDE_SLOPE * hgt) * stepLen;
+    }
+    return (m3 / M3_PER_YD3) * COST_PER_YD3_FILL * (1 + SPILLWAY_FRACTION);
+  };
+  const lenCells = Math.hypot(dam.b.x - dam.a.x, dam.b.y - dam.a.y), upWall = dam.up ? wallCost(dam.up) : 0, upHeld = dam.up?.built ? upWall : 0, upCost = upWall - upHeld; // one that already stands is paid for
+  const damCost = wallCost(dam) + upCost;
   const landCost = acres * LAND_COST_PER_ACRE;
   const river = riverAt(dem, dam, water);
   const spillCost = heightM > 0 && count ? riverSpillway(river) : 0;
@@ -343,6 +348,6 @@ export function computeLake(dem, dam, heightM) {
     water, spill, spillAcres, status, level, crest, acres, shorelineMiles,
     maxDepthM: maxDepth, volumeAcreFt: volume / M3_PER_ACRE_FT,
     damLengthM: lenCells * cell, damHeightM: heightM + FREEBOARD_M,
-    damCost, spillCost, riverSqMi: river, landCost, cost,
+    damCost, upCost, upHeld, dams: dam.up ? [dam, dam.up] : [dam], spillCost, riverSqMi: river, landCost, cost,
   };
 }

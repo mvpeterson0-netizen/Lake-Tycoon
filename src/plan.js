@@ -15,6 +15,8 @@ import { PRICE_STEPS, PRICE_ROUND, PRICE_FACTOR_MIN, PRICE_FACTOR_MAX, PRICE_FAC
 import { shoreLoops, layoutLots, floodedRoads } from './lots.js';
 import { routeNetwork, routeThrough, shortestPath, smoothPath, waterDistance, makeCost } from './network.js';
 import * as Grow from './grow.js';
+import { overDam } from './damroad.js';
+import { copyDam } from './flood.js';
 import { hydrology } from './flood.js';
 import { layoutBLots } from './blots.js';
 import { shrink, quadsOverlap } from './lots.js';
@@ -236,7 +238,7 @@ export function layoutPlat(dem, lake, wallCells) {
   });
   game.noPublicRoad = net.noPublicRoad;
   game.dem = dem;
-  game.net = { cost: net.cost, pieceAt: net.pieceAt, existing, water: lake.water, wall, shoreDist, level: lake.level, blocked };
+  game.net = { dams: lake.dams, cost: net.cost, pieceAt: net.pieceAt, existing, water: lake.water, wall, shoreDist, level: lake.level, blocked };
   const links = net.links.map((l) => ({
     ...(g ? { batch: g.n } : {}), id: l.id, pts: l.pts, run: l.run < 0 ? -1 : l.run + base.runs, parent: l.parent,
     lengthFt: l.lengthM / M_PER_FT_, newLengthFt: l.newLengthM / M_PER_FT_, planned: true, built: false, active: true,
@@ -252,6 +254,7 @@ export function layoutPlat(dem, lake, wallCells) {
     l.attachPiece = net.links[l.id - base.links].attachPiece;
     l.via = []; l.join = null; l.ctrlIdx = [0, l.pts.length - 1];
     snapEnds(l);
+    ontoDams(l);
     measure(l);
     l.suggested = snapshot(l);
   }
@@ -280,6 +283,7 @@ function closeRing(ends) {
     const pts = e.pts || [[to.x, to.y], ...smoothPath(path, 3).slice(1, -1), e.pt];
     if (!e.pts && pts.reduce((a, p, i) => (i ? a + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0), 0) > 2.5 * to.d + 12) continue; // never a long swing
     const l = { batch: g.n, id: game.links.length, pts, run: -1, parent: { type: 'seg', id: old.id }, attachPiece: e.piece, planned: true, built: false, active: true, ring: true, loop: true, via: [], join: null, ctrlIdx: [0, pts.length - 1] };
+    ontoDams(l);
     measure(l);
     l.suggested = snapshot(l);
     game.links.push(l);
@@ -573,6 +577,31 @@ function snapEnds(link) {
     if (b.d < 4) link.pts[link.pts.length - 1] = [b.x, b.y];
   }
 }
+/** A road at a dam runs over its top, not through the water beside it. True when the road was moved. */
+function ontoDams(link, { dams, water, wall } = game.net) {
+  let moved = false;
+  if (!wall || !water) return moved;
+  const lots = game.lots.filter((l) => l.active);
+  for (const d of dams || []) {
+    const pts = overDam(link.pts, d, { n: game.dem.n, water, wall, avoid: (x, y) => lots.some((l) => Math.abs(l.cx - x) < 20 && Math.abs(l.cy - y) < 20 && inPoly(x, y, l.poly)) });
+    if (pts) { link.pts = pts; moved = true; }
+  }
+  if (moved && link.ctrlIdx) link.ctrlIdx = link.ctrlIdx.map((_, i, all) => (i === 0 ? 0 : i === all.length - 1 ? link.pts.length - 1 : nearestIndex(link.pts, link.via[i - 1])));
+  return moved;
+}
+const nearestIndex = (pts, q) => pts.reduce((b, p, i) => (q && Math.hypot(p[0] - q[0], p[1] - q[1]) < Math.hypot(pts[b][0] - q[0], pts[b][1] - q[1]) ? i : b), 0);
+/** Saved games from before roads kept to the dam's top: put them there. The road is already paid for, so nothing is charged. */
+export function mendDamRoads(dams, water, wallCells) {
+  const wall = new Uint8Array(water.length);
+  for (const i of wallCells) wall[i] = 1;
+  const len = (q) => q.reduce((a, p, i) => (i ? a + Math.hypot(p[0] - q[i - 1][0], p[1] - q[i - 1][1]) : 0), 0);
+  for (const l of game.links) {
+    const was = len(l.pts);
+    if (l.lost || !ontoDams(l, { dams, water, wall })) continue;
+    const f = len(l.pts) / (was || 1);
+    l.lengthFt *= f; l.newLengthFt *= f;
+  }
+}
 /** Length, new-build length and difficult ground along a path (cell units). `fresh(mid)` says whether a stretch is built new. */
 function terrainOf(pts, fresh) {
   const { dem } = game, { n, cell } = dem;
@@ -639,6 +668,7 @@ function reroute(link) {
   pts[pts.length - 1] = [end[0], end[1]];
   link.pts = pts;
   link.ctrlIdx = idx;
+  ontoDams(link);
   measure(link);
   return true;
 }
@@ -1390,7 +1420,7 @@ export function fitTown(dem, lake, wallCells) {
   for (let i = 0; i < N; i++) hard[i] = (hard[i] && !paved[i]) || (dem.noBuild && dem.noBuild[i]) ? 1 : 0;
   const cost = makeCost({ n, cell, elev: dem.elev, acc, level: g.level, water: lake.water, wall, noBuild: hard, lotMask: hard, existing }, new Int32Array(N).fill(-1));
   game.dem = dem;
-  game.net = { cost, pieceAt: new Int32Array(N).fill(-1), existing, water: lake.water, wall, shoreDist, level: g.level, blocked: () => true };
+  game.net = { dams: lake.dams, cost, pieceAt: new Int32Array(N).fill(-1), existing, water: lake.water, wall, shoreDist, level: g.level, blocked: () => true };
 
   // ---- roads
   const wet = (x, y) => { const i = Math.round(y) * n + Math.round(x); return newWet[i] === 1; };
@@ -1534,7 +1564,7 @@ function reconnect(need, route) {
     if (!made) return;
     const l = { id: game.links.length, pts: made.pts, run: cut[made.run], parent: made.parent, attachPiece: made.attachPiece, planned: true, built: false, active: true, ring: false, loop: false, via: [], join: null, ctrlIdx: [0, made.pts.length - 1] };
     game.links.push(l);
-    snapEnds(l); measure(l);
+    snapEnds(l); ontoDams(l); measure(l);
     l.suggested = snapshot(l);
     hang(l, l.run);
   }
@@ -1590,7 +1620,7 @@ export function budgetGrow(lake) {
   if (L.unsold) h += row(`${plural(L.unsold, 'unsold lot')} under water`, '', 'bad');
   for (const k of new Set(L.built)) h += row(`The ${k === 'rest' ? 'restaurant' : 'marina'} lot goes under water, you lose it`, '', 'bad');
   if (b.buyOuts) h += row('Buying them out', minus(b.buyOuts));
-  h += row('Cash', money(game.cash)) + row(`New dam, ${fmt(lake.damLengthM / M_PER_FT)} ft long`, minus(lake.damCost)) + spillRow(lake) + row(`Land, ${fmt(lake.addedAcres)} ac more water`, minus(b.land)) +
+  h += row('Cash', money(game.cash)) + row(`New dam, ${fmt(lake.damLengthM / M_PER_FT)} ft long`, minus(lake.damCost - (lake.upCost || 0))) + (lake.upCost ? row('Upper dam', minus(lake.upCost)) : '') + spillRow(lake) + row(`Land, ${fmt(lake.addedAcres)} ac more water`, minus(b.land)) +
     row('Take down the old dam', minus(b.oldDam));
   if (b.move) h += row(`Move ${fmt(game.flood.fourLaneMi, 2)} mi of 4-lane road`, minus(b.move));
   if (g.movedFt) h += row(`Move ${fmt(g.movedFt)} ft of your roads`, minus(b.roads));
@@ -1623,11 +1653,13 @@ export function buyGrowth(lake, dam) {
   const g = game.growing, sim = game.sim, t = growTotal();
   if (!t.ok || (t.loan && !borrow(sim, t.loan, t.room))) return false;
   const fresh = game.lots.splice(g.lots);
-  if (!startExpansion(sim, { damCost: g.bill.dam, landCost: t.total - g.bill.dam, acres: lake.acres })) { game.lots.push(...fresh); return false; }
+  if (!startExpansion(sim, { damCost: g.bill.dam, landCost: t.total - g.bill.dam, acres: lake.acres, held: lake.upHeld || 0 })) { game.lots.push(...fresh); return false; }
   addLots(sim, fresh);
   takeLots(sim, g.taken);
   for (const k of ['water', 'power']) sim.lineFt[k] = [...game.segs, ...game.links].reduce((a, it) => a + (it[k] ? itemFt(it) : 0), 0); // roads that moved
-  game.filling = { dam: { a: { ...dam.a }, b: { ...dam.b }, n: { ...dam.n }, auto: false }, level: lake.level, acres: lake.acres, start: g.oldWater, final: lake.water };
+  const wall = { ...copyDam(dam), auto: false };
+  delete wall.up?.built;
+  game.filling = { dam: wall, level: lake.level, acres: lake.acres, start: g.oldWater, final: lake.water };
   Object.assign(game, { phase: 'sell', sel: null, loops: null, growing: null, acres: g.acres, net: { water: g.oldWater }, flood: null });
   computeActive();
   applyPrices();

@@ -49,3 +49,19 @@ export async function sitePhoto(dem, limit = 4096) {
   await Promise.all(jobs);
   return missing > jobs.length * 0.02 ? null : c;
 }
+
+const around = new Map(); // tiles outside the survey: key -> image, or null while it loads or when it cannot be had
+let redraw = 0;
+/** Draw the photos around the survey for a view whose top left is (x0, y0) in world units (0..1), `s` pixels across the world.
+ *  Tiles come in as they load; `again` is called when there is something new to show. */
+export function aroundPhoto(ctx, { x0, y0, s, w, h, px = 1 }, again) {
+  const z = Math.max(9, Math.min(14, Math.round(Math.log2((s * px) / 256) - 0.3))), t = s / 2 ** z;
+  for (let y = Math.floor((y0 * s) / t); y * t < y0 * s + h; y++) for (let x = Math.floor((x0 * s) / t); x * t < x0 * s + w; x++) {
+    const key = `${z}/${x}/${y}`, l = Math.round(x * t - x0 * s), u = Math.round(y * t - y0 * s);
+    if (around.get(key)) { ctx.drawImage(around.get(key), l, u, Math.round((x + 1) * t - x0 * s) - l, Math.round((y + 1) * t - y0 * s) - u); continue; }
+    if (around.has(key)) continue;
+    if (around.size > 400) around.delete(around.keys().next().value);
+    around.set(key, null);
+    loadTile(z, x, y).then((img) => { if (!img) return; around.set(key, img); clearTimeout(redraw); redraw = setTimeout(again, 60); });
+  }
+}

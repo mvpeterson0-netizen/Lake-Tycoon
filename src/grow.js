@@ -4,14 +4,14 @@ import {
   M_PER_FT, M_PER_MILE, GROW_SUGGEST_SHARE, FREEBOARD_M, MAX_DAM_HEIGHT_FT, SQM_PER_ACRE, LAND_COST_PER_ACRE, SITE_FIXED_COST, OLD_DAM_REMOVE_SHARE,
   GROW_MIN_SHARE, LOT_FLOODED_SHARE, BUY_OUT_FACTOR,
 } from './constants.js';
-import { placeDam, computeLake, damBaseElevation, damCells, snapToValley, hydrology } from './flood.js';
+import { placeDam, computeLake, damBaseElevation, damCells, copyDam, snapToValley, hydrology } from './flood.js';
 import { inPoly } from './art.js';
 
-/** A dam across the valley at (x, y), long enough to hold `level`; null where the ground is already above the water. */
-export function growDam(dem, level, x, y) {
-  const [sx, sy] = snapToValley(dem, Math.round(x), Math.round(y)), floor = dem.elev[sy * dem.n + sx];
+/** A dam across the valley at (x, y), or at the main stream within `snap` cells of it, long enough to hold `level`; null where the ground is already above the water. */
+export function growDam(dem, level, x, y, snap = 30) {
+  const [sx, sy] = snapToValley(dem, Math.round(x), Math.round(y), snap), floor = dem.elev[sy * dem.n + sx];
   if (floor >= level - 0.5) return null;
-  const d = placeDam(dem, sx, sy, level - floor + FREEBOARD_M + 1.5, 150);
+  const d = placeDam(dem, sx, sy, level - floor + FREEBOARD_M + 1.5, 150, snap);
   d.auto = true;
   return d;
 }
@@ -55,18 +55,56 @@ export function streamBelow(dem, dam, maxCells = 400) {
   for (let c = low; c >= 0 && out.length < maxCells; c = recv[c]) out.push([c % n, (c / n) | 0]);
   return out;
 }
+/** The way up from a dam to where its lake leaves the survey: the lowest place the water comes in from outside, from the dam upward.
+ *  (How much land drains through there cannot be told: it lies outside.) Empty if no water that comes in runs to the dam. */
+function wayOut(dem, dam, water) {
+  const { n } = dem, { recv } = hydrology(dem), at = new Set(damCells(dem, dam)), rim = [];
+  for (let k = 2; k < n - 2; k++) for (const i of [2 * n + k, (n - 3) * n + k, k * n + 2, k * n + n - 3]) if (water[i]) rim.push(i);
+  rim.sort((a, b) => dem.elev[a] - dem.elev[b]);
+  for (const from of rim.slice(0, 300)) {
+    const path = [];
+    for (let c = from; c >= 0; c = recv[c]) {
+      if (at.has(c)) return path.reverse();
+      path.push([c % n, (c / n) | 0]);
+    }
+  }
+  return [];
+}
+/** An upper dam for a lake that would run too far up its valley: a second wall that ends it. Tried every `step` cells up the stream; keeps
+ *  today's lake (`old`, if any) and picks the most shoreline for the money within `budget`, else the cheapest that makes a real lake. Null if none does. */
+export function upperDam(dem, dam, level, old = null, budget = Infinity, extra = () => 0, step = 20) {
+  const none = old || new Uint8Array(dem.n * dem.n), shoreNow = old ? shoreOf(old, dem) : 0, had = none.reduce((a, v) => a + v, 0) * dem.cell * dem.cell / SQM_PER_ACRE;
+  let best = null, cheap = null;
+  const path = wayOut(dem, dam, growLake(dem, dam, level, none).water);
+  for (let k = step; k < path.length; k += step) {
+    const up = growDam(dem, level, ...path[k], 2);
+    if (!up) break; // the stream bed is above the water from here on
+    const l = growLake(dem, { ...dam, up }, level, none);
+    if (l.status === 'edge') break; // round the end of the wall, or a side valley that leaves the survey: further up is no better
+    if (l.status !== 'ok' || l.addedAcres < Math.max(10, had * GROW_SUGGEST_SHARE)) continue;
+    const cost = l.damCost + l.spillCost + l.addedAcres * LAND_COST_PER_ACRE + SITE_FIXED_COST + extra(l), c = { up, cost, perMile: cost / Math.max(0.05, l.shorelineMiles - shoreNow) };
+    if (!cheap || cost < cheap.cost) cheap = c;
+    if (cost <= budget && (!best || c.perMile < best.perMile)) best = c;
+  }
+  return best || cheap;
+}
 /** A first spot to show: the most new shoreline for the money among lakes a good deal bigger that cost no more than `budget`,
- *  else the cheapest of those, else the cheapest lake that is any bigger, else null. `extra(lake)` is what else the lake would cost there, such as moving a 4-lane road. */
-export function suggestDam(dem, dam, level, old, budget, extra = () => 0, step = 15) {
+ *  else the cheapest of those, else the cheapest lake that is any bigger, else null. `upper`: also try lakes that would run past the survey, ended by an upper dam. `extra(lake)` is what else the lake would cost there, such as moving a 4-lane road. */
+export function suggestDam(dem, dam, level, old, budget, extra = () => 0, step = 15, upper = false) {
   const path = streamBelow(dem, dam);
   const shoreNow = shoreOf(old, dem);
-  let best = null, good = null, cheap = null;
+  let best = null, good = null, cheap = null, tries = 0;
   for (let k = step; k < path.length; k += step) {
     const [x, y] = path[k];
     if (dem.noBuild && dem.noBuild[y * dem.n + x]) break; // the stream runs into an existing lake
     const d = growDam(dem, level, x, y);
     if (!d) continue;
-    const l = growLake(dem, d, level, old);
+    if (dam.up) d.up = { ...copyDam(dam.up), built: true }; // it still ends the lake up the valley
+    let l = growLake(dem, d, level, old);
+    if (l.status === 'edge' && upper && !d.up && tries++ < 5) {
+      const u = upperDam(dem, d, level, old, budget, extra, 40);
+      if (u) { d.up = u.up; l = growLake(dem, d, level, old); }
+    }
     if (l.status === 'high') break;
     if (l.status !== 'ok') continue;
     const cost = l.damCost + l.spillCost + l.addedAcres * LAND_COST_PER_ACRE + SITE_FIXED_COST + extra(l), c = { dam: d, cost, perMile: cost / Math.max(0.05, l.shorelineMiles - shoreNow) };

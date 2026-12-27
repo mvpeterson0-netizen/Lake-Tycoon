@@ -2,14 +2,14 @@
 // The surveyed square is not a hard limit: it grows (more terrain is fetched) when the
 // lake or the player's panning reaches its edge, up to SITE_MAX_M for now.
 import { buildDem, SITE_SIZE_M, SITE_STEP_M, SITE_MAX_M } from './terrain.js';
-import { placeDam, moveEndpoint, computeLake, damCells, damBaseElevation } from './flood.js';
+import { placeDam, moveEndpoint, computeLake, damCells, damBaseElevation, copyDam } from './flood.js';
 import { M_PER_FT, MAX_DAM_HEIGHT_FT, FREEBOARD_M } from './constants.js';
 import { loadData, data, loadLocalRoads } from './data.js';
 import { drawOverlays } from './overlay.js';
 import { createGround } from './ground.js';
-import { sitePhoto, PHOTO_CREDIT } from './photo.js';
+import { sitePhoto, aroundPhoto, PHOTO_CREDIT } from './photo.js';
 import { drawDam } from './art.js';
-import { growDam, growLake, growHeight, suggestDam, fillingWater, growBill, oldDamCost, padMask } from './grow.js';
+import { growDam, growLake, growHeight, suggestDam, upperDam, fillingWater, growBill, oldDamCost, padMask } from './grow.js';
 import { shoreLoops } from './lots.js';
 import {
   addB, dropB, setAllB, layB, bLotsHtml, dockOf, spotOf, slipsFor, missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
@@ -17,6 +17,7 @@ import {
   budgetDam, budgetLots, kpis, lotsTable, pickCard, presetChips, frontageLabel, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
   startGrowth, cancelGrowth, shiftGrowth, fitTown, budgetGrow, buyGrowth, growBudget, finishGrowth, fillShare,
+  mendDamRoads,
   layTo, layAll, plantBuy, rateSet, offerAct, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
 } from './plan.js';
 import { advance } from './sim.js';
@@ -213,6 +214,20 @@ function dryPath() {
   for (const l of lake.shore) { l.forEach(([x, y], i) => p[i ? 'lineTo' : 'moveTo'](...toScreen(x, y))); p.closePath(); }
   return p;
 }
+/** A dam and its upper dam, if it has one. */
+const walls = (d) => (d ? (d.up ? [d, d.up] : [d]) : []);
+/** Aerial photos of the land around the survey, so the map does not end in black. */
+function drawBeyond(ox, oy) {
+  const { w, h } = box, side = dem.n * view.s;
+  if (ox <= 0 && oy <= 0 && ox + side >= w && oy + side >= h) return;
+  const s = (view.s * EARTH_C * Math.cos((dem.lat * Math.PI) / 180)) / dem.cell; // pixels across the whole world
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.rect(ox, oy, side, side); ctx.clip('evenodd');
+  ctx.fillStyle = '#4a5538'; ctx.fillRect(0, 0, w, h);
+  if (!relief) aroundPhoto(ctx, { x0: dem.mercX0 - ox / s, y0: dem.mercY0 - oy / s, s, w, h, px: box.px }, draw);
+  ctx.fillStyle = 'rgba(20,24,14,0.28)'; ctx.fillRect(0, 0, w, h); // a little darker: not surveyed yet
+  ctx.restore();
+}
 function draw() {
   if (!dem || !(terr || ground)) return;
   placePick();
@@ -222,6 +237,7 @@ function draw() {
   const [ox, oy] = toScreen(0, 0);
   if (ground) ground.draw(view, box, dem.n, relief ? 2.4 : ground.photo ? 0.7 : 1.15, Math.min(1, (performance.now() - photoFrom) / 500));
   else ctx.drawImage(terr, ox, oy, dem.n * view.s, dem.n * view.s);
+  drawBeyond(ox, oy);
   // edge of the surveyed area
   ctx.setLineDash([6, 5]);
   ctx.strokeStyle = 'rgba(255,255,255,0.45)';
@@ -240,13 +256,13 @@ function draw() {
   }, { site: true, photo: !!ground?.photo, dry: lake && (game.flood?.runs.length || game.growing) ? dryPath : null });
   ctx.setTransform(px, 0, 0, px, 0, 0);
 
-  if (game.filling) drawDam(ctx, toScreen, game.filling.dam, view.s, false);
-  if (dam) drawDam(ctx, toScreen, dam, view.s, false);
+  if (game.filling) for (const d of walls(game.filling.dam)) drawDam(ctx, toScreen, d, view.s, false);
+  for (const d of walls(dam)) drawDam(ctx, toScreen, d, view.s, false);
   // pipes and wires show on request, and on phones while the utilities tab is open
   drawPlat(ctx, toScreen, view.s, px, showLines || (tabOf.sell === 'Utilities' && $('tabs').offsetHeight > 0));
   drawNames(ctx, toScreen, view.s);
   drawTool(ctx, toScreen, view.s);
-  if (dam && game.phase === 'dam') drawDam(ctx, toScreen, dam, view.s, true); // on top, so its ends can always be grabbed
+  if (game.phase === 'dam') for (const d of walls(dam)) if (!d.built) drawDam(ctx, toScreen, d, view.s, true); // on top, so its ends can always be grabbed
   // scale bar
   const feet = [100, 200, 500, 1000, 2640, 5280, 10560, 26400].find((f) => ((f * M_PER_FT) / dem.cell) * view.s > 50) || 26400;
   const len = ((feet * M_PER_FT) / dem.cell) * view.s;
@@ -273,10 +289,11 @@ function render() {
   checkFlood(dem, lake);
   paintTerrain();
   const atMax = dem.size >= SITE_MAX_M;
+  showUpper();
   $('warn').textContent = {
     dry: 'No lake yet. Raise the dam or move it into a valley.',
     edge: atMax
-      ? 'The lake runs past the largest survey. Lower or move the dam.'
+      ? 'The lake runs past the largest survey. Lower or move the dam, or add an upper dam.'
       : 'Surveying more land…',
     leak: 'Water escapes around the dam (orange). Lengthen or lower it.',
     ok: '',
@@ -290,6 +307,39 @@ function render() {
 }
 
 // ---------- a bigger lake: a new dam downstream that holds today's water level ----------
+// ---------- the upper dam: a second wall that ends a lake which would run up the valley past the survey ----------
+let moving = 'low'; // which dam a tap on the map moves
+let noUpper = false; // the player took the upper dam away: do not put it back by itself
+const levelNow = () => (game.growing ? game.growing.level : damBaseElevation(dem, dam) + curFt * M_PER_FT);
+function showUpper() {
+  const up = dam?.up && !dam.up.built, offer = dam && !dam.up && lake?.status === 'edge' && dem.size >= SITE_MAX_M;
+  if (!up) moving = 'low';
+  const chip = (id, text) => `<button class="chip${moving === id ? ' on' : ''}" data-dam="${id}">${text}</button>`;
+  $('dam-which').innerHTML = up ? chip('low', 'Lower dam') + chip('up', 'Upper dam') + chip('off', 'Remove upper') : offer ? chip('add', 'Add an upper dam') : '';
+}
+async function addUpper() {
+  if (!dam || dam.up) return;
+  setBusy('Finding a spot for an upper dam…');
+  await paint();
+  const g = game.growing, u = upperDam(dem, dam, levelNow(), g?.oldWater, g ? growBudget() : game.grant, (l) => checkFlood(dem, l).moveCost);
+  setBusy(null);
+  if (!u) { render(); return; }
+  dam = { ...dam, up: u.up };
+  wallMask = damCells(dem, dam);
+  render();
+  fitLake();
+  draw();
+  notice('An upper dam ends the lake up the valley. Drag it, or remove it.');
+}
+$('dam-which').addEventListener('click', (ev) => {
+  const id = ev.target.closest('[data-dam]')?.dataset.dam;
+  if (!id || busy || !dam) return;
+  if (id === 'add') { noUpper = false; addUpper(); return; }
+  if (id === 'off') { noUpper = true; dam = { ...dam, up: undefined }; wallMask = damCells(dem, dam); render(); return; }
+  moving = id;
+  showUpper();
+});
+
 let home = null; // the lake as it is while a bigger one is planned: { dam, lake, ft }
 const GROW_WARN = {
   apart: 'A dam here does not hold back today\'s lake. Tap closer below today\'s dam.', small: 'Hardly any bigger. Move it further down the valley.',
@@ -299,6 +349,7 @@ const GROW_WARN = {
 function renderGrow(settled = true) {
   const g = game.growing;
   lake = growLake(dem, dam, g.level, g.oldWater);
+  if (settled) showUpper();
   checkFlood(dem, lake);
   paintTerrain();
   curFt = growHeight(dem, dam, g.level) / M_PER_FT;
@@ -308,7 +359,7 @@ function renderGrow(settled = true) {
     if (settled) fitTown(dem, lake, wallMask);
     else g.bill = growBill({ lake, oldDam: oldDamCost(game.sim.town.dam.cost), moveCost: game.flood.moveCost });
   }
-  $('warn').textContent = lake.status === 'edge' ? (dem.size >= SITE_MAX_M ? 'The lake runs past the largest survey. Move the dam up the valley.' : 'Surveying more land…') : GROW_WARN[lake.status] || '';
+  $('warn').textContent = lake.status === 'edge' ? (dem.size >= SITE_MAX_M ? 'The lake runs past the largest survey. Add an upper dam, or move this one up the valley.' : 'Surveying more land…') : GROW_WARN[lake.status] || '';
   const b = lake.status === 'ok' && settled ? budgetGrow(lake) : { html: '', ok: false };
   if (settled || lake.status !== 'ok') $('budget').innerHTML = b.html;
   $('to-lots').disabled = !b.ok;
@@ -324,8 +375,10 @@ async function planGrowth() {
   setBusy('Looking down the valley…');
   await paint();
   const g = game.growing, extra = (l) => checkFlood(dem, l).moveCost;
+  noUpper = false;
   let d = suggestDam(dem, home.dam, g.level, g.oldWater, growBudget(), extra);
   if (!d && dem.size < SITE_MAX_M) { setBusy(null); await grow(); d = suggestDam(dem, home.dam, g.level, g.oldWater, growBudget(), extra); }
+  if (!d) { setBusy('Looking for a spot with an upper dam…'); await paint(); d = suggestDam(dem, home.dam, g.level, g.oldWater, growBudget(), extra, 15, true); }
   setBusy(null);
   if (!game.growing) return;
   if (d) { dam = d; wallMask = damCells(dem, dam); render(); fitLake(); draw(); if (lake.status === 'edge') growSoon(); }
@@ -394,10 +447,21 @@ function fitDam(cx, cy) {
 async function newDam(cx, cy) {
   setBusy('Analysing terrain…');
   await paint();
+  if (moving === 'up' && dam?.up) {
+    const up = growDam(dem, levelNow(), cx, cy);
+    setBusy(null);
+    if (!up) { notice('The ground there is above the water already.'); return; }
+    dam = { ...dam, up };
+    wallMask = damCells(dem, dam);
+    render();
+    return;
+  }
+  noUpper = false;
   if (game.growing) {
     const d = growDam(dem, game.growing.level, cx, cy);
     setBusy(null);
     if (!d) { notice('The ground there is above the water already.'); return; }
+    if (home.dam.up) d.up = { ...copyDam(home.dam.up), built: true };
     dam = d;
     wallMask = damCells(dem, dam);
     render();
@@ -460,7 +524,8 @@ function notice(msg) {
 
 /** Fetch more terrain around the same centre and keep everything where it is. */
 async function grow() {
-  if (busy || !dem || dem.size >= SITE_MAX_M || game.phase !== 'dam') return;
+  if (busy || !dem || game.phase !== 'dam') return;
+  if (dem.size >= SITE_MAX_M) { if (lake?.status === 'edge' && !noUpper) await addUpper(); return; }
   setBusy('Surveying more land…');
   await paint();
   try {
@@ -473,7 +538,7 @@ async function grow() {
     prepRoads(bigger);
     await waitForPhoto(bigger);
     const off = (bigger.n - dem.n) / 2;
-    const slide = (d) => ({ a: { x: d.a.x + off, y: d.a.y + off }, b: { x: d.b.x + off, y: d.b.y + off }, n: d.n, auto: d.auto });
+    const slide = (d) => copyDam(d, off);
     if (game.growing) {
       const same = dam === home.dam;
       shiftGrowth(off, dem.n);
@@ -546,9 +611,9 @@ canvas.addEventListener('pointerdown', (ev) => {
     }
     if (bestH) { gesture = { kind: 'lhandle', h: { ...bestH }, link, moved: false }; game.editWhy = ''; return; }
   }
-  for (const end of dam && game.phase === 'dam' ? ['a', 'b'] : []) {
-    const [hx, hy] = toScreen(dam[end].x, dam[end].y);
-    if (Math.hypot(hx - sx, hy - sy) < 24) gesture = { kind: 'handle', end };
+  for (const d of game.phase === 'dam' ? walls(dam) : []) for (const end of d.built ? [] : ['a', 'b']) {
+    const [hx, hy] = toScreen(d[end].x, d[end].y);
+    if (Math.hypot(hx - sx, hy - sy) < 24) gesture = { kind: 'handle', end, up: d !== dam };
   }
 });
 
@@ -579,7 +644,7 @@ canvas.addEventListener('pointermove', (ev) => {
     const [cx, cy] = toCell(sx, sy);
     const c = (v) => Math.max(1, Math.min(dem.n - 2, v));
     if (inExistingLake(cx, cy)) return; // the dam cannot be built on an existing lake
-    dam = moveEndpoint(dam, gesture.end, c(cx), c(cy));
+    dam = gesture.up ? { ...dam, up: moveEndpoint(dam.up, gesture.end, c(cx), c(cy)) } : moveEndpoint(dam, gesture.end, c(cx), c(cy));
     wallMask = damCells(dem, dam);
     if (game.growing) renderGrow(false); else render();
   } else if (gesture.kind === 'pan') {
@@ -645,7 +710,13 @@ canvas.addEventListener('wheel', (ev) => {
 function applyHeight(ft) {
   if (!dem || busy || !dam || game.phase !== 'dam' || game.growing) return;
   curFt = ft;
+  const { up } = dam;
   if (dam.auto) dam = fitDam((dam.a.x + dam.b.x) / 2, (dam.a.y + dam.b.y) / 2);
+  if (up) { // it follows the water level too
+    const fit = up.auto ? growDam(dem, levelNow(), (up.a.x + up.b.x) / 2, (up.a.y + up.b.y) / 2) : up;
+    dam = { ...dam, up: fit || undefined };
+    wallMask = damCells(dem, dam);
+  }
   render();
 }
 slider.addEventListener('input', () => applyHeight(ftOf(+slider.value)));
@@ -825,7 +896,8 @@ $('b-lots').addEventListener('click', (ev) => {
 /** Lower the dam until what is left covers `keep`: the highest dam that fits, down to the smallest usable lake. */
 function lowerToFit(keep) {
   const at = (ft) => {
-    const d = dam.auto ? placeDam(dem, (dam.a.x + dam.b.x) / 2, (dam.a.y + dam.b.y) / 2, Math.max(4, ft * M_PER_FT + FREEBOARD_M + 1.5), 150) : dam;
+    const d = dam.auto ? placeDam(dem, (dam.a.x + dam.b.x) / 2, (dam.a.y + dam.b.y) / 2, Math.max(4, ft * M_PER_FT + FREEBOARD_M + 1.5), 150) : { ...dam };
+    if (dam.up) d.up = (dam.up.auto && growDam(dem, damBaseElevation(dem, d) + ft * M_PER_FT, (dam.up.a.x + dam.up.b.x) / 2, (dam.up.a.y + dam.up.b.y) / 2)) || dam.up;
     const l = computeLake(dem, d, ft * M_PER_FT);
     checkFlood(dem, l);
     return l.status === 'ok' && l.acres >= 5 && game.grant - l.cost - game.flood.moveCost >= keep(l);
@@ -1062,7 +1134,7 @@ export async function openSite(lat, lon) {
 /** Where the dam is and how high, for a save. Null until a lake has been bought. */
 export function siteState() {
   if (!dem || !dam || !lake || game.phase !== 'sell') return null;
-  return { lat: dem.lat, lon: dem.lon, size: dem.size, ft: curFt, dam: { a: dam.a, b: dam.b, n: dam.n, auto: dam.auto }, lake };
+  return { lat: dem.lat, lon: dem.lon, size: dem.size, ft: curFt, dam: copyDam(dam), lake };
 }
 
 /** Reopen a saved game: rebuild terrain, lake and lots from the saved spot and dam, then lay the saved state on top.
@@ -1097,7 +1169,7 @@ export async function resumeSite(s) {
   drawBase();
   curFt = s.site.ft;
   maxFt = 60;
-  dam = { a: { ...s.site.dam.a }, b: { ...s.site.dam.b }, n: { ...s.site.dam.n }, auto: s.site.dam.auto };
+  dam = copyDam(s.site.dam);
   wallMask = damCells(dem, dam);
   fitView(dem.n / 2, dem.n / 2, 420);
   render();
@@ -1111,6 +1183,8 @@ export async function resumeSite(s) {
   lake.status = 'ok';
   game.dem = dem; // what the drawing of docks and yards looks at; roads are not re-routed after buying
   game.net = { water: lake.water };
+  const f = game.filling, damNow = f?.dam || dam; // roads already follow a bigger lake's new dam while it fills
+  mendDamRoads(walls(damNow), f?.final || lake.water, damCells(dem, damNow));
   checkFlood(dem, lake);
   paintTerrain();
   showFill();
