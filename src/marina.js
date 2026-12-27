@@ -79,15 +79,16 @@ export function lengthenPier(sim, lot, slips) {
 export function setVisitors(sim, on) { const m = sim.town?.marina; if (m) m.visitors = !!on; return !!m; }
 export function setSlipRent(sim, v) { const m = sim.town?.marina; if (m && M.rents.includes(v)) m.rent = v; return !!m; }
 
-/** A month's sales with an average reputation. */
-export const restSales = (sim) => (population(sim) * R.perPerson + slipsRented(sim.town.marina) * R.perSlip + R.passing) * (1 + (clamp((sim.town.story?.buzz || 0) / 10, -1, 1)) * R.buzz);
-export const restProfit = (sim, repute = 1) => restSales(sim) * repute * R.margin - R.fixed;
+/** What people would spend there in a month, and what one restaurant can serve of it. Both with an average reputation. */
+const restWanted = (sim) => (population(sim) * R.perPerson + slipsRented(sim.town.marina) * R.perSlip + R.passing) * (1 + (clamp((sim.town.story?.buzz || 0) / 10, -1, 1)) * R.buzz);
+export const restSales = (sim) => Math.min(R.full, restWanted(sim));
+export const restProfit = (sim, repute = 1) => Math.min(R.full, restWanted(sim) * repute) * R.margin - R.fixed;
 /** Someone will run it only when it would pay them after the rent. */
 export const operatorWants = (sim) => restProfit(sim) - R.lease > 0;
 /** People needed before it pays, with the boats there are now. */
 export function restBreakEven(sim, lease = false) {
-  const pop = population(sim), each = (restSales(sim) - restSales({ ...sim, lots: [] })) / Math.max(1, pop) || R.perPerson;
-  return Math.max(0, Math.ceil(((R.fixed + (lease ? R.lease : 0)) / R.margin - restSales({ ...sim, lots: [] })) / each));
+  const pop = population(sim), none = restWanted({ ...sim, lots: [] }), each = (restWanted(sim) - none) / Math.max(1, pop) || R.perPerson;
+  return Math.max(0, Math.ceil(((R.fixed + (lease ? R.lease : 0)) / R.margin - none) / each));
 }
 export function openRestaurant(sim, lot, mode) {
   const cost = mode === 'own' ? R.cost : 0;

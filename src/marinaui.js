@@ -25,6 +25,10 @@ const renters = (m) => ({ home: Math.round(m.a + m.b), away: Math.round(slipsRen
 const free = (l) => l.active && !l.sold && l.row !== 'B' && l.roadOk;
 const boatsRow = (now, after, crowded) => row('Lake acres a boat', `${Number.isFinite(now) ? `${fmt(now, 1)} now, ` : ''}${fmt(after, 1)} after${crowded ? ', crowded' : ''}`, crowded ? 'bad' : '');
 
+/** What building would leave in the bank, in red when one bad season could then sink the town. */
+const LOW_CASH = 100000;
+const cashRow = (cost) => { const left = game.sim.cash - cost; return row('Cash left after', left < 0 ? 'not enough' : money(left), left < LOW_CASH ? 'bad' : ''); };
+
 const planOf = (l) => (ui.kind && ui.lot === l.id && free(l) ? ui.kind : null);
 /** The unsold lot nearest to this one that can hold the other half of a 40-slip marina. */
 function nextDoor(l) {
@@ -76,7 +80,7 @@ function marinaPlan(l) {
   if (!m) t += row(`Grant, in 3 parts${sim.town.peakPop < MARINA_GRANT.opens ? `, at ${MARINA_GRANT.opens} people` : ''}`, money(Math.min(MARINA_GRANT.max, cost * MARINA_GRANT.share)));
   t += row('Slips rented', `${plural(Math.round(f.residents), 'resident')}${visitors ? `, ${plural(Math.round(f.visitors), 'visitor')}` : ''}${m ? ` of ${f.slips}` : ''}`);
   t += row('Added income a month', money(f.income), f.income >= 0 ? 'good' : 'bad') + boatsRow(f.now, f.after, f.crowded);
-  t += row('Mood, A homes and B homes', `${signed(f.mood.A)} and ${signed(f.mood.B)}`, Math.min(f.mood.A, f.mood.B) < -0.5 ? 'bad' : '');
+  t += row('Mood, A homes and B homes', `${signed(f.mood.A)} and ${signed(f.mood.B)}`, Math.min(f.mood.A, f.mood.B) < -0.5 ? 'bad' : '') + cashRow(cost);
   return `<div class="card">${head(m ? 'Marina, another pier' : 'Marina', piers.length > 1 ? `Lots ${piers.map((p) => lotName(game.lots[p.lot])).join(' and ')}` : `Lot ${lotName(l)}`)}${chips(sizes)}` +
     `${m ? '' : chips([['visitors:0', 'Residents only', !visitors], ['visitors:1', 'Visitors too', visitors]])}${table(t)}` +
     `${actions(btn('build', `Build ${money(cost)}`, { off: !canPay(cost) }) + btn('back', 'Back', { ghost: true }))}</div>`;
@@ -86,7 +90,7 @@ function restPlan(l) {
   let t = '';
   if (ui.own) {
     const mid = restProfit(sim);
-    t += row('Profit a month, about', money(mid), mid >= 0 ? 'good' : 'bad') + row('Bad year to good year', `${money(restProfit(sim, 0.75))} to ${money(restProfit(sim, 1.25))}`) + row('Breaks even at', `${fmt(need)} people, ${fmt(people)} now`, need > people ? 'bad' : '');
+    t += row('Profit a month, about', money(mid), mid >= 0 ? 'good' : 'bad') + row('Bad year to good year', `${money(restProfit(sim, 0.75))} to ${money(restProfit(sim, 1.25))}`) + row('Breaks even at', `${fmt(need)} people, ${fmt(people)} now`, need > people ? 'bad' : '') + cashRow(R.cost);
   } else t += row('Rent a month', money(R.lease), 'good') + row(wants ? 'Someone wants to run it' : 'Nobody wants it yet, needs about', wants ? 'Yes' : `${fmt(need)} people`, wants ? '' : 'bad');
   t += row('Mood, open', signed(R.mood)) + row('Mood, if it closes', signed(R.emptyMood));
   return `<div class="card">${head('Restaurant', `Lot ${lotName(l)}`)}${chips([['own:1', 'Run it yourself', ui.own, money(R.cost)], ['own:0', 'Rent out the lot', !ui.own, '$0']])}${table(t)}` +
@@ -132,7 +136,7 @@ export function marinaIdeas() {
   const best = (ok) => { const all = game.lots.filter((l) => l.active && l.row !== 'B' && l.roadOk && ok(l)), un = all.filter((l) => !l.sold); return un[0] || all.sort((a, b) => buyBackCost(sim, a) - buyBackCost(sim, b))[0]; };
   if (!t.marina && marinaUnlocked(sim)) {
     const l = best((x) => slipsFor(x) >= MARINA.perPier) || best((x) => slipsFor(x) > 0);
-    if (l && canPay(marinaCost(sim, MARINA.sizes[0]) + buyBackCost(sim, l))) out.push({ kind: 'marina', lot: l.id, text: `Enough people for a marina: lot ${lotName(l)} has room for a pier` });
+    if (l && canPay(marinaCost(sim, MARINA.sizes[0]) + buyBackCost(sim, l) + LOW_CASH)) out.push({ kind: 'marina', lot: l.id, text: `Enough people for a marina: lot ${lotName(l)} has room for a pier` });
   }
   if (!t.rest && restUnlocked(sim) && restProfit(sim) > 0) {
     const l = best((x) => spotOf(x, 'rest'));

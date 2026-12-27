@@ -241,7 +241,7 @@ export const MARINA = {
 export const MARINA_GRANT = { opens: MARINA.opens, share: 0.25, max: 90000, months: 12 };
 export const RESTAURANT = {
   opens: 100, months: 6, cost: 120000,
-  perPerson: 45, perSlip: 70, passing: 1500, margin: 0.35, fixed: 3000, buzz: 0.2, // sales a month; share kept; fixed costs; swing with how lively the lake is
+  perPerson: 45, perSlip: 70, passing: 1500, full: 36000, margin: 0.35, fixed: 3000, buzz: 0.2, // sales a month; the most one restaurant can serve; share kept; fixed costs; swing with how lively the lake is
   startRepute: 0.85, reputeMin: 0.65, reputeMax: 1.3, reputeSwing: 0.16, reputePull: 0.08, // sales are multiplied by the reputation, which drifts
   lease: 500, closeYear: 0.12, quitAfter: 6, letMonths: 4, // rented out: $ a month, chance a year of closing, losing months before giving up, months empty at least
   mood: 3, emptyMood: -2,

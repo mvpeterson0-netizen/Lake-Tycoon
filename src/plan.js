@@ -344,7 +344,7 @@ export function setAllB(on) { game.bAll = on; if (on) addB(); else dropB(); }
 
 /** The suggested plan skips a connecting road that costs more than the lots it alone opens would sell for.
  *  The player can add it back; nothing about prices changes. */
-function leaveOutCostly() {
+export function leaveOutCostly() {
   game.leftOut = { links: 0, lots: 0, value: 0, cost: 0 };
   for (let guard = 0; guard < 50; guard++) {
     let worst = null;
@@ -894,9 +894,9 @@ export function drawPlat(ctx, toScreen, s, px = 1, lines = false) {
   for (const l of homes) drawHouse(ctx, toScreen, l, frameOf(l), s, px);
   drawSelection(ctx, toScreen, rw);
   if (s < 3 || game.dragging) return;
-  const planned = new Set(sell ? ghosts().map((g) => g.lot) : []), tags = [], chosen = game.sel?.type === 'lot' ? game.sel.id : -1;
+  const ghosted = new Set(sell ? ghosts().map((g) => g.lot) : []), tags = [], chosen = game.sel?.type === 'lot' ? game.sel.id : -1;
   for (const l of game.lots) {
-    if (!l.active || planned.has(l.id)) continue;
+    if (!l.active || ghosted.has(l.id)) continue;
     const [text, color] = l.home ? [short(valueNow(game.sim, l)), TAG.value] : l.sold ? [short(l.soldFor), TAG.sold] : [short(l.price), TAG.ask];
     tags.push({ l, f: frameOf(l), text, color, dock: l.home ? dockOf(l, l.home.level) : null, rank: l.id === chosen ? Infinity : l.home ? valueNow(game.sim, l) : l.sold ? l.soldFor : l.price });
   }
