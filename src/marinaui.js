@@ -25,9 +25,9 @@ const renters = (m) => ({ home: Math.round(m.a + m.b), away: Math.round(slipsRen
 const free = (l) => l.active && !l.sold && l.row !== 'B' && l.roadOk;
 const boatsRow = (now, after, crowded) => row('Lake acres a boat', `${Number.isFinite(now) ? `${fmt(now, 1)} now, ` : ''}${fmt(after, 1)} after${crowded ? ', crowded' : ''}`, crowded ? 'bad' : '');
 
-/** What building would leave in the bank, in red when one bad season could then sink the town. */
+/** A warning when building would leave so little in the bank that one bad season could sink the town. */
 const LOW_CASH = 100000;
-const cashRow = (cost) => { const left = game.sim.cash - cost; return row('Cash left after', left < 0 ? 'not enough' : money(left), left < LOW_CASH ? 'bad' : ''); };
+const cashRow = (cost) => { const left = game.sim.cash - cost; return left < LOW_CASH ? row('Cash left after', left < 0 ? 'not enough' : money(left), 'bad') : ''; };
 
 const planOf = (l) => (ui.kind && ui.lot === l.id && free(l) ? ui.kind : null);
 /** The unsold lot nearest to this one that can hold the other half of a 40-slip marina. */
