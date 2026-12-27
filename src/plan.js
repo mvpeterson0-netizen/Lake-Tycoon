@@ -350,7 +350,7 @@ function leaveOutCostly() {
     let worst = null;
     for (const l of game.links) {
       if (l.stub || l.ring || !l.planned || !l.active || !isDraft(l)) continue; // the lake road itself is never left out
-      const cut = game.lots.filter((x) => x.active && accessSeg(x.seg, newAccess()).links.has(l.id));
+      const cut = game.lots.filter((x) => x.active && accessLot(x, newAccess()).links.has(l.id)); // B lots may face a connecting road
       const value = cut.reduce((a, x) => a + x.price, 0);
       const gap = linkCost(l) - value * LEAVE_OUT_COST_RATIO;
       if (gap > 0 && (!worst || gap > worst.gap)) worst = { l, gap, cut, value };
