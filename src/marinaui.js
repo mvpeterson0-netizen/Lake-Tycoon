@@ -21,6 +21,7 @@ const head = (title, right) => `<div class="ttl"><b>${title}</b><span>${right}</
 const signed = (v) => { const r = Math.round(v); return r > 0 ? `+${r}` : r < 0 ? `&minus;${-r}` : '0'; };
 const perYear = (rent) => `${money(MARINA.rent * rent * 12)} a year`;
 const plural = (n, w) => `${fmt(n)} ${w}${n === 1 ? '' : 's'}`;
+const renters = (m) => ({ home: Math.round(m.a + m.b), away: Math.round(slipsRented(m)) - Math.round(m.a + m.b) }); // whole boats that add up to the total
 const free = (l) => l.active && !l.sold && l.row !== 'B' && l.roadOk;
 const boatsRow = (now, after, crowded) => row('Lake acres a boat', `${Number.isFinite(now) ? `${fmt(now, 1)} now, ` : ''}${fmt(after, 1)} after${crowded ? ', crowded' : ''}`, crowded ? 'bad' : '');
 
@@ -102,7 +103,7 @@ function marinaCard(l) {
   if (wait) t += row(pier.adding ? `${pier.adding} more slips open in` : `${plural(pier.slips, 'slip')} open in`, plural(pier.build, 'month'));
   if (m.open) {
     const month = marinaMonth(m), each = acresPerBoat(sim), crowded = crowding(each) > 0;
-    t += row('Slips rented', `${plural(Math.round(m.a + m.b), 'resident')}, ${plural(Math.round(m.v), 'visitor')}`);
+    t += row('Slips rented', `${plural(renters(m).home, 'resident')}, ${plural(renters(m).away, 'visitor')}`);
     t += row('Rent, fuel and store', `${money(month.takings)} a month`) + row('Running costs', `&minus;${money(month.costs)} a month`) + row('Profit a month', money(month.profit), month.profit >= 0 ? 'good' : 'bad');
     if (Number.isFinite(each)) t += row('Lake acres a boat', `${fmt(each, 1)}${crowded ? ', crowded' : ''}`, crowded ? 'bad' : '');
     if (drained(sim)) t += row('The lake is empty', 'no boats', 'bad');

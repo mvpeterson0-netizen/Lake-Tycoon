@@ -894,9 +894,9 @@ export function drawPlat(ctx, toScreen, s, px = 1, lines = false) {
   for (const l of homes) drawHouse(ctx, toScreen, l, frameOf(l), s, px);
   drawSelection(ctx, toScreen, rw);
   if (s < 3 || game.dragging) return;
-  const tags = [], chosen = game.sel?.type === 'lot' ? game.sel.id : -1;
+  const planned = new Set(sell ? ghosts().map((g) => g.lot) : []), tags = [], chosen = game.sel?.type === 'lot' ? game.sel.id : -1;
   for (const l of game.lots) {
-    if (!l.active) continue;
+    if (!l.active || planned.has(l.id)) continue;
     const [text, color] = l.home ? [short(valueNow(game.sim, l)), TAG.value] : l.sold ? [short(l.soldFor), TAG.sold] : [short(l.price), TAG.ask];
     tags.push({ l, f: frameOf(l), text, color, dock: l.home ? dockOf(l, l.home.level) : null, rank: l.id === chosen ? Infinity : l.home ? valueNow(game.sim, l) : l.sold ? l.soldFor : l.price });
   }
