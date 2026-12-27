@@ -18,8 +18,15 @@ export const operating = (L) => L.waterFees + L.powerFees - L.waterOps - L.power
   L.crews + L.choiceIn - L.choiceOut - L.repave - L.serviceUpkeep - L.loanPay +
   (L.marinaIn || 0) - (L.marinaOps || 0) + (L.restIn || 0) - (L.restOut || 0);
 
-export function spend(sim, cat, amt) { sim.cash -= amt; sim.ledger[cat] = (sim.ledger[cat] || 0) + amt; }
-export function earn(sim, cat, amt) { sim.cash += amt; sim.ledger[cat] += amt; }
+/** What each amount of this month was for, so the player can look behind a total: `what` it was, and `how` it was worked out, in words and
+ *  real numbers ('1,250 ft × $90'). `what` can also be a list of parts [{ what, how, amt }] that add up to the amount. Kept with the
+ *  month's report: { c: category, a: amount, w: what, h: how }. */
+export function note(sim, cat, amt, what, how) {
+  if (Array.isArray(what)) { for (const p of what) note(sim, cat, p.amt, p.what, p.how); return; }
+  if (amt) (sim.log ??= []).push({ c: cat, a: amt, ...(what ? { w: what } : {}), ...(how ? { h: how } : {}) });
+}
+export function spend(sim, cat, amt, what, how) { sim.cash -= amt; sim.ledger[cat] = (sim.ledger[cat] || 0) + amt; note(sim, cat, amt, what, how); }
+export function earn(sim, cat, amt, what, how) { sim.cash += amt; sim.ledger[cat] = (sim.ledger[cat] || 0) + amt; note(sim, cat, amt, what, how); }
 
 export const capacity = (sim, kind) => sim.plants[kind] * HOMES_PER_PLANT;
 export const homes = (sim) => sim.lots.filter((l) => l.active && l.home);

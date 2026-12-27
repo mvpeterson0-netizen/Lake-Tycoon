@@ -12,6 +12,8 @@ import { PRICE_STEPS, PRICE_ROUND, PRICE_FACTOR_MIN, PRICE_FACTOR_MAX, PRICE_FAC
   STARTER_GRANT,
   LOT_PRESETS, LOT_MIN_FT, LOT_MAX_FT, lotDepthFt, PREMIUM_PENINSULA, PREMIUM_VIEW, M_PER_FT, LEAVE_OUT_COST_RATIO, RAVINE_PRICE_FACTOR, STEEP_GRADE, CREEK_MIN_CATCHMENT_CELLS, ROAD_WIDTH_M,
 } from './constants.js';
+import { fmt, money, short, exact, count } from './format.js';
+import { tap } from './explain.js';
 import { shoreLoops, layoutLots, floodedRoads } from './lots.js';
 import { routeNetwork, routeThrough, shortestPath, smoothPath, waterDistance, makeCost } from './network.js';
 import * as Grow from './grow.js';
@@ -36,16 +38,7 @@ import {
 } from './constants.js';
 
 const EARTH_C = 40075016.686;
-export const fmt = (v, d = 0) => v.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
-/** Short money, as in the tables: $450, $2.1k, $45k, $1.33M. */
-export const money = (v) => {
-  const a = Math.abs(v), s = v < 0 ? '-' : '';
-  if (a >= 999500) return `${s}$${fmt(a / 1e6, a < 99.5e6 ? 2 : 0)}M`;
-  if (a >= 9950) return `${s}$${fmt(Math.round(a / 1000))}k`;
-  return a >= 1000 ? `${s}$${(a / 1000).toFixed(1).replace('.0', '')}k` : `${s}$${fmt(Math.round(a))}`;
-};
-/** The same without the dollar sign, for the number written on a lot: 45k, 1.2M. */
-export const short = (v) => money(v).replace('$', '');
+export { fmt, money, short };
 
 export const game = {
   phase: 'dam', // 'dam' -> 'lots' -> 'sell'
