@@ -288,7 +288,7 @@ export const SNAGS = {
   tile: { title: 'Old farm drain found', when: 'work', options: [{ label: 'Move the drain', cost: 2500, text: 'dry yard' }, { label: 'Cap it', taste: -6, text: 'wet yard, owner less happy' }] },
   seawall: { title: 'Buyer wants a seawall', when: 'work', shore: true, options: [{ label: 'Build it', cost: 6000, pays: 1.35, months: 1, text: 'buyer pays 35% on top, 1 month later' }, { label: 'Say no', walks: 0.25, text: '1 in 4 buyers walk away' }] },
   builder: { title: 'Builder is behind', when: 'build', options: [{ label: 'Pay a second crew', cost: 3000, text: 'on time' }, { label: 'Wait', months: 2, text: '2 months later' }] },
-  setback: { title: 'House drawn too close to the neighbor', when: 'build', options: [{ label: 'Make them redraw', months: 1, text: '1 month later' }, { label: 'Allow it', mood: -2, text: 'neighbors less happy' }] },
+  setback: { title: 'House too close to neighbor', when: 'build', options: [{ label: 'Make them redraw', months: 1, text: '1 month later' }, { label: 'Allow it', mood: -2, text: 'neighbors less happy' }] },
 };
 export const SNAG_CHANCE = { work: 0.12, build: 0.06 }, SNAG_MAX_OPEN = 2, SNAG_MONTHS = 2; // a month on each lot; open at once; months to answer
 export const BILLS_FROM_MONTH = 6;         // the first half year has no such bills

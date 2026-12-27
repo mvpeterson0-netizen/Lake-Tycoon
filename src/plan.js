@@ -314,7 +314,7 @@ export function layB() {
     n: dem.n, cell: dem.cell, elev: dem.elev, acc: hydrology(dem).acc, level: net.level, blocked: net.blocked, shoreDist: net.shoreDist,
     roads, lots: game.growing ? game.lots.filter((l) => inUse(l) || isDraft(l)) : game.lots, frontageFt: game.frontageFt,
   });
-  const no = Math.max(0, ...game.lots.filter((l) => l.row === 'B').map((l) => l.no)), n = game.growing?.n, times = townPrice(game.sim);
+  const no = Math.max(0, ...game.lots.filter((l) => l.row === 'B').map((l) => l.no)), n = game.growing?.n;
   for (const l of made) {
     const was = old.find((o) => Math.hypot(o.cx - l.cx, o.cy - l.cy) < near);
     game.lots.push({ ...l, ...(n ? { batch: n } : {}), no: l.no + no, frontFt: game.frontageFt, id: game.lots.length, suggested: l.price, on: was ? was.on : game.bAll, custom: was?.custom ?? null });
@@ -1197,12 +1197,12 @@ function lotCard(l, sel) {
       if (l.home.work) t += row('Adding on', `${plural(jobMonths(sim, l.home.work), 'month')} left`);
     } else if (l.build) t += row('Building', `${plural(jobMonths(sim, l.build), 'month')} left`);
     else if (l.sold && !l.deal) { const w = waitsFor(sim, l).replace('lines', 'water and power'); t += row('Building', w ? `Needs ${w}` : 'Soon'); }
-    else if (l.held) t += row('Held back', 'not for sale');
-    else if (l.roadOk) t += priceInterest(l) ? row('Chance of sale this month', `${Math.round(saleChance(sim, l) * 100)}%`) : row('Priced too high', 'no buyers', 'bad');
+    else if (l.held && !l.sold) t += row('Held back', 'not for sale');
+    else if (l.roadOk && !l.sold) t += priceInterest(l) ? row('Chance of sale this month', `${Math.round(saleChance(sim, l) * 100)}%`) : row('Priced too high', 'no buyers', 'bad');
     if (!l.roadOk) { const b = buildLine(sel); t += b.rows; btn += b.btn; } else btn += utilButtons(sel);
     btn += niceRoadButton(sim, l) + lotButtons(l);
   }
-  return `${h}${sell ? stepsHtml(l) : ''}${table(t)}${sell ? snagHtml(sim, l) + finishHtml(sim, l) + permitHtml(sim, l) : ''}${actions(btn)}</div>`;
+  return `${h}${sell ? stepsHtml(l) + snagHtml(sim, l) + finishHtml(sim, l) : ''}${table(t)}${sell ? permitHtml(sim, l) : ''}${actions(btn)}</div>`;
 }
 /** The road around the lake: the pieces the lots sit on and the stretches that join them. */
 const isMainRoad = (sel) => sel.type === 'seg' || (sel.type === 'link' && !!game.links[sel.id].ring);

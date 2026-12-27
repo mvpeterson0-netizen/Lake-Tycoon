@@ -1,6 +1,6 @@
 // What the player sees and taps on a lot between the sale and the home, and on a wide lot: rows and buttons for the lot card, the
 // to-do lines and the usual choices. The rules are in deals.js and widelots.js. Buttons carry data-town, handled by townAct in townui.js.
-import { game, money, canPay } from './plan.js';
+import { money, canPay } from './plan.js';
 import { tap } from './explain.js';
 import { FINISHES, PERMITS, SNAGS } from './constants.js';
 import { lotName } from './economy.js';
@@ -39,7 +39,7 @@ export function dealRows(sim, l) {
 export function snagHtml(sim, l) {
   if (!l.snag) return '';
   const v = snagView(sim, l);
-  return `<div class="choice open">${label(v.title, `lot ${lotName(l)}, ${months(v.months)}`)}${v.options.map((o, i) =>
+  return `<div class="choice open">${label(v.title, `${lotName(l)}, ${v.months} mo`)}${v.options.map((o, i) =>
     `<button class="opt" data-town="snag:${l.id}:${i}" ${o.can ? '' : 'disabled'}><b>${o.label}${o.cost ? ` ${money(o.cost)}` : ''}</b><small>${o.can ? o.text : 'not enough cash'}</small></button>`).join('')}<p class="note">No answer means: ${v.options.at(-1).label.toLowerCase()}.</p></div>`;
 }
 /** The three finishes to start with, each with its cost. */
@@ -73,7 +73,7 @@ export function niceRoadsHtml(sim) {
 }
 /** The usual finish and home size, for every lot that has none of its own. */
 export function usualHtml(sim) {
-  return label('Usual lot finish') + chips('finish', Object.entries(FINISHES).map(([id, f]) => [id, f.name, `${months(f.months)}${f.taste ? `, mood ${f.taste > 0 ? '+' : '&minus;'}${Math.abs(f.taste)}` : ''}`]), usualFinish(sim)) +
+  return label('Usual lot finish') + chips('finish', Object.entries(FINISHES).map(([id, f]) => [id, f.name, `${f.months} mo${f.taste ? `, mood ${f.taste > 0 ? '+' : '&minus;'}${Math.abs(f.taste)}` : ''}`]), usualFinish(sim)) +
     label('Usual home size') + chips('permit:all', Object.entries(PERMITS).map(([id, p]) => [id, p.name, p.pace > 1 ? 'builds sooner' : p.pace < 1 ? 'builds later' : '']), sim.town.permit || 'any');
 }
 /** To-do lines for lots: a surprise to answer, sold lots to get ready. Null for anything else. */
