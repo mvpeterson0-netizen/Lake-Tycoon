@@ -253,3 +253,10 @@ table.finish td { vertical-align:middle; } table.finish button { min-height:28px
 .chips.named > span + .chip { border-left:1px solid var(--rule); }
 .ttl .good, .makes .good { color:var(--good); } .ttl .bad, .makes .bad { color:var(--bad); }
 .makes { margin-left:auto; align-self:center; font-size:12px; }
+
+/* what an answer or a lake rule gives and takes, who lives here, and what they ask for */
+.opt small.gain { color:var(--good); } .opt small.loss { color:var(--bad); }
+.opt.on { background:#d9e8df; } .opt:disabled.on { opacity:1; }
+.sides small, .wish small { color:var(--soft); font-size:11px; } .sides .neg { color:var(--bad); }
+.wish { display:flex; align-items:center; gap:6px; padding:3px 8px; border-bottom:1px solid var(--rule); } .wish span { flex:1; } .wish small { display:block; }
+.rule { display:flex; align-items:center; width:100%; justify-content:space-between; background:var(--paper); color:var(--ink); border:0; border-bottom:1px solid var(--rule); border-radius:0; font-weight:400; padding:4px 8px; } .rule b { font-weight:650; } .rule.on { background:var(--head); }

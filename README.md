@@ -75,6 +75,13 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 - `ANSWERS=all node tools/town-run.mjs lakes.json 20` compares the answers to each question, one at a time.
 - `node tools/town-run.mjs lakes.json [games] [years]` plays measured lakes for many years under different choices.
 
+## What residents want, and lake rules
+
+- Every lived-in home is lively, quiet or thrifty (`home.side`, `SIDES` in `src/constants.js`). They weigh rates, crowding and water differently, and answers, lake rules and the beach, ramp, trail and dock please one kind and cost another.
+- `src/rules.js` holds the lake rules (boats, shore, visitors): each level lasts until it is changed, at most once in `RULE_REST_MONTHS`. They also decide who moves in next. `wishes` in `town.js` lists what residents ask for, with homes for and against; `rulePreview` says how many homes a change may drive out.
+- Every answer in `src/choices.js` must show a gain and a cost. `src/effects.js` puts them in words, `test/choices.test.js` checks it.
+- Murky water lowers property value and buyers' interest (`WATER_VALUE`).
+
 ## Tap a value to see the sum behind it
 
 - `src/explain.js` is the shared part: wrap a value in `tap(key, text)` and register `explain(key, () => ({ title, lines, total, note, go }))` once. Its header comment lists the fields. `src/why.js` holds the cards for the site budget, lots, monthly table, status row, loans and a bigger lake.

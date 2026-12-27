@@ -10,19 +10,20 @@ import {
   LOAN_RATE, LOAN_MONTHS, LOAN_MIN, LOAN_VALUE_SHARE, LOAN_LOT_SHARE,
   GRANT_HOMES_SHARE, SETTLEMENT_GRANT, EXPANSION_GRANT_SHARE, EXPANSION_GRANTS, MARINA_GRANT, RANKS, GROW_LOAN_FROM, GROW_LOAN_BILL, GROW_LOAN_LOTS,
   DAM_START_RATING, DAM_INSPECTION_COST, DAM_UPKEEP, DAM_GRADES, DAM_ORDER_SHARE, DAM_FAILURE_SHARE, DAM_DRAINED_MONTHS, LAKE_FILL_MONTHS,
-  ASKS_PER_MONTH, FOLLOW_KEEP_MONTHS, CHOICE_MIN_HOMES, CHOICE_MAX_OPEN, CHOICE_MONTHS, CHOICE_MOOD_MIN, CHOICE_MOOD_MAX, BROKEN_PROMISE_MOOD, REPAVE_ASK_SHARE,
+  ASKS_PER_MONTH, FOLLOW_KEEP_MONTHS, CHOICE_MIN_HOMES, CHOICE_MAX_OPEN, CHOICE_MONTHS, CHOICE_MOOD_MIN, CHOICE_MOOD_MAX, BROKEN_PROMISE_MOOD, REPAVE_ASK_SHARE, DECIDED_KEEP, LAKE_RULES, SIDE_FADE,
   WATER_NATURAL, WATER_RECOVERY, WATER_RUNOFF, WATER_WAKES, BOAT_ACRES_GOOD,
   LEAVE_SAT, LEAVE_MONTHS, FAIR_RATE_TOTAL, BANKRUPT_MONTHS, RESIDENTS, BUY_OUT_FACTOR, SNAGS, LOAN_FROM_SALES, ROAD_LOAN_SHARE, BANK_HELP,
 } from './constants.js';
 import { DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, operating, spend, earn, homes, occupied, population, full, roll, startWork } from './simbase.js';
 import { lotName } from './economy.js';
-import { COMPLAINTS, complaints, damGrade, roadKey, moodContext, moodParts, mod, acresPerBoat, crowdNow, crowdValue, propertyValue, valueNow, BASE_MOOD } from './mood.js';
-import { CHOICES, choiceTitle, choiceOptions, effectLines } from './choices.js';
+import { COMPLAINTS, complaints, damGrade, roadKey, moodContext, moodParts, mod, acresPerBoat, crowdNow, crowdValue, waterValue, propertyValue, valueNow, BASE_MOOD } from './mood.js';
+import { CHOICES, choiceTitle, choiceOptions, answerEffects } from './choices.js';
 import { stepMarina, upgradeShore, marinaGrantTotal, loseBuildings, slipsRented, slipsOpen } from './marina.js';
 import { damLine, loanLines, billLines } from './flows.js';
 import { fmt, exact, percent } from './format.js';
 import { addShow } from './shows.js';
 import { clearDeal, lotLiking, waitingLots, lotWork, patience, openSnags } from './deals.js';
+import { newRules, newSideMood, newSide, swaySide, putRule, ruleLevel, ruleRest, ruleMoney, sideCount, SIDE_IDS } from './rules.js';
 import { newStory, scores, sway, fadeStory, storySales, storySpending, storyIncidents, naturalWater, askWeight } from './story.js';
 
 const newDam = (cost) => ({ cost, condition: DAM_START_RATING, rating: DAM_START_RATING, upkeep: 'standard', order: null, drainLeft: 0, failures: 0 });
@@ -33,7 +34,7 @@ export function newTown({ damCost = 0, acres = 0, seed = 1 } = {}) {
     petitions: [], petitionMood: 0, petitionRest: {}, assessMood: 0, lastAssess: null,
     demand: Object.fromEntries(LOT_SIZES.map((s) => [s.id, 1])),
     loans: [], grants: {}, expansions: [], marina: null, rest: null, // the last two: see marina.js
-    acres, water: WATER_NATURAL, mods: [], choices: [], choiceRest: {}, choiceMood: 0, gambles: [], promise: null, story: newStory(seed), places: {}, began: {}, // where the player's additions stand and when work on them began (amenities.js)
+    acres, water: WATER_NATURAL, mods: [], choices: [], choiceRest: {}, choiceMood: 0, sideMood: newSideMood(), rules: newRules(), ruleSet: {}, decided: [], gambles: [], promise: null, story: newStory(seed), places: {}, began: {}, // where the player's additions stand and when work on them began (amenities.js)
     shows: [], // shows: answers that can be seen on the map for a while (shows.js)
     finish: 'standard', permit: 'any', busy: 0, seenOffer: 1, seenId: 1, askedRepave: false,
     peakPop: 0, profits: [], marinaMonths: 0,
@@ -50,11 +51,11 @@ export function upgradeSim(sim, { rules = false, damCost = 0, acres = 0 } = {}) 
     sim.town = { ...newTown({ damCost, acres, seed: Math.round(sim.day) + 1 }), peakPop: Math.max(0, ...sim.history.map((r) => r.pop || 0)) };
   } else {
     const d = newTown({ damCost, acres });
-    sim.town = { ...d, ...sim.town, dam: { ...d.dam, ...sim.town.dam }, demand: { ...d.demand, ...sim.town.demand } };
+    sim.town = { ...d, ...sim.town, dam: { ...d.dam, ...sim.town.dam }, rules: { ...d.rules, ...sim.town.rules }, demand: { ...d.demand, ...sim.town.demand } };
   }
   if (!known) sim.town.story = newStory(sim.town.dice); // a save from before lakes were known for anything
   sim.town.seenOffer = Math.max(sim.town.seenOffer, sim.nextOffer - sim.offers.length);
-  for (const l of occupied(sim)) l.home.taste ??= newTaste(sim);
+  for (const l of occupied(sim)) { l.home.taste ??= newTaste(sim); l.home.side ??= newSide(sim, l); }
   upgradeShore(sim);
   return sim;
 }
@@ -68,7 +69,7 @@ export const drained = (sim) => !!sim.town && sim.town.dam.drainLeft > 0;
 
 // ---------- what buyers want ----------
 export const lotSize = (l) => LOT_SIZES.find((s) => l.acres < s.below).id;
-export const demandFor = (sim, l, crowd = crowdNow(sim)) => (sim.town ? sim.town.demand[lotSize(l)] * Math.max(0.1, 1 + mod(sim, 'sales') + storySales(sim, lotSize(l))) * crowdValue(l, crowd) : 1);
+export const demandFor = (sim, l, crowd = crowdNow(sim)) => (sim.town ? sim.town.demand[lotSize(l)] * Math.max(0.1, 1 + mod(sim, 'sales') + storySales(sim, lotSize(l))) * crowdValue(l, crowd) * waterValue(sim) : 1);
 
 // ---------- services ----------
 export function buildService(sim, id) {
@@ -435,16 +436,19 @@ function stepWater(sim) {
 
 // ---------- choices ----------
 const openNow = (sim) => (sim.town?.choices || []).filter((c) => c.day <= sim.day);
-/** Questions waiting for an answer: [{ id, type, title, lots, months, why (follow-ups only), options: [{ label, cash, can, effects }] }]. */
+/** Questions waiting for an answer: [{ id, type, title, lots, months, why (follow-ups only), options: [{ label, cash, can, gains, costs, odds, effects (all three in one list) }] }]. */
 export const openChoices = (sim) => openNow(sim).map((c) => ({
   id: c.id, type: c.type, title: choiceTitle(c), why: CHOICES[c.type].why, lots: c.lots, months: Math.max(1, c.due - monthIndex(sim) + 1),
-  options: choiceOptions(c).map((o) => ({ label: o.label, cash: o.cash || 0, can: !(o.cash < 0) || sim.cash >= -o.cash, effects: effectLines(o, c.names) })),
+  options: choiceOptions({ ...c, rules: sim.town.rules }).map((o) => { const e = answerEffects(o, c.names, c.h); return { label: o.label, cash: o.cash || 0, can: !(o.cash < 0) || sim.cash >= -o.cash, ...e, effects: [...e.gains, ...e.costs, ...(e.odds ? [e.odds] : [])] }; }),
 }));
 function applyEffects(sim, o, lots = [], title = 'Your answer') {
   const t = sim.town;
   if (o.cash > 0) earn(sim, 'choiceIn', o.cash, title, o.label);
   if (o.cash < 0) spend(sim, 'choiceOut', -o.cash, title, o.label);
   if (o.mood) t.choiceMood = clamp(t.choiceMood + o.mood, CHOICE_MOOD_MIN, CHOICE_MOOD_MAX);
+  for (const [k, v] of Object.entries(o.sides || {})) swaySide(sim, k, v);
+  if (o.rule) putRule(sim, o.rule[0], o.rule[1]);
+  if (o.sides || o.mood || o.rule) t.decided = [{ m: monthIndex(sim), what: title, how: o.label || o.say, sides: { ...(o.rule ? ruleLevel(o.rule[0], o.rule[1]).sides : {}), ...o.sides }, mood: o.mood || 0 }, ...t.decided].slice(0, DECIDED_KEEP);
   if (o.water) t.water = clamp(t.water + o.water, 0, 100);
   for (const [key, [value, left]] of Object.entries(o.mods || {})) t.mods.push({ key, value, left });
   (o.taste || []).forEach((v, i) => { const h = sim.lots[lots[i]]?.home; if (h) h.taste = clamp((h.taste || 0) + v, -TASTE_SPREAD, TASTE_SPREAD); });
@@ -477,6 +481,8 @@ function settle(sim, c, index) {
 function stepChoices(sim, m) {
   const t = sim.town;
   t.choiceMood = Math.abs(t.choiceMood) < 0.05 ? 0 : t.choiceMood * MOOD_FADE;
+  for (const k of SIDE_IDS) t.sideMood[k] = Math.abs(t.sideMood[k]) < 0.05 ? 0 : t.sideMood[k] * SIDE_FADE;
+  for (const x of ruleMoney(sim)) (x.amt > 0 ? earn : spend)(sim, x.amt > 0 ? 'choiceIn' : 'choiceOut', Math.abs(x.amt), x.what, x.how);
   const income = mod(sim, 'income') + storySpending(sim, occupied(sim).length);
   if (income > 0) earn(sim, 'choiceIn', income, 'From earlier answers', 'each month for now');
   if (income < 0) spend(sim, 'choiceOut', -income, 'From earlier answers', 'each month for now');
@@ -514,7 +520,7 @@ function drawChoices(sim, m) {
   if (hs.length < CHOICE_MIN_HOMES || drained(sim)) return;
   const s = {
     homes: hs.length, pop: population(sim), unsold: sim.lots.filter((l) => l.active && !l.sold && l.roadOk && !l.held).length,
-    water: t.acres ? t.water : 100, crowded: acresPerBoat(sim) < BOAT_ACRES_GOOD, damCost: t.dam.cost, promise: t.promise, ...scores(sim),
+    water: t.acres ? t.water : 100, crowded: acresPerBoat(sim) < BOAT_ACRES_GOOD, damCost: t.dam.cost, promise: t.promise, rules: t.rules, ...scores(sim),
     slips: slipsRented(t.marina), slipsFull: !!t.marina?.open && slipsRented(t.marina) > slipsOpen(t.marina) * 0.95, visitors: t.marina?.v || 0, eats: !!t.rest?.open, dockStars: t.marina?.open ? t.marina.rating : 0, piers: t.marina?.open ? t.marina.cond : 100, foodStars: t.rest?.open && t.rest.mode === 'own' ? t.rest.rating : 0,
   };
   t.story.queue = t.story.queue.filter((q) => m < q.at + FOLLOW_KEEP_MONTHS);
@@ -607,3 +613,53 @@ export function townRequests(sim) {
 }
 /** Households one bad month or more into leaving. */
 export const nearLeaving = (sim) => homes(sim).filter((l) => l.home.occupied && l.home.unhappy > 0).length;
+
+// ---------- lake rules and what residents ask for ----------
+const LATER = 2; // month-ends a change is looked at ahead: a household goes after LEAVE_MONTHS bad ones
+/** What a change of rule would do, before the player makes it: { change (see effects.js), rest, leaving (homes) }. */
+export function rulePreview(sim, rule, level) {
+  const t = sim.town, was = { rules: t.rules, ruleSet: t.ruleSet, sideMood: t.sideMood };
+  const low = () => { const ctx = moodContext(sim); return new Set(occupied(sim).filter((l) => moodParts(sim, l, ctx).reduce((a, x) => a + (x.key === 'side' ? x.value * SIDE_FADE ** LATER : x.value), BASE_MOOD) < LEAVE_SAT).map((l) => l.id)); };
+  const before = low();
+  Object.assign(t, { rules: { ...t.rules }, ruleSet: { ...t.ruleSet }, sideMood: { ...t.sideMood } });
+  putRule(sim, rule, level);
+  const after = low();
+  Object.assign(t, was);
+  return { rest: ruleRest(sim, rule), leaving: [...after].filter((id) => !before.has(id)).length, on: t.rules[rule] === level };
+}
+/** Set a lake rule. False while the last change is too fresh. */
+export function setRule(sim, rule, level) {
+  if (!ready(sim, -Infinity) || !LAKE_RULES[rule] || ruleRest(sim, rule) || !putRule(sim, rule, level)) return false;
+  const l = ruleLevel(rule, level);
+  sim.town.decided = [{ m: monthIndex(sim), what: LAKE_RULES[rule].name, how: l.name, sides: { ...l.sides }, mood: 0 }, ...sim.town.decided].slice(0, DECIDED_KEEP);
+  return true;
+}
+/** How each side of the town is doing: [{ id, homes, mood (average) }]. */
+export function sideMoods(sim) {
+  const ctx = moodContext(sim), n = sideCount(sim);
+  return SIDE_IDS.map((id) => {
+    const ls = occupied(sim).filter((l) => l.home.side === id);
+    return { id, homes: n[id], mood: ls.length ? ls.reduce((a, l) => a + clamp(moodParts(sim, l, ctx).reduce((b, p) => b + p.value, BASE_MOOD), 0, 100), 0) / ls.length : null };
+  });
+}
+/** What residents ask for now, most homes first: [{ id, text, homes, against, open }]. `against`: homes that would be worse off for it.
+ *  `open`: where the player decides it, { rule } | { service } | { tab }. */
+export function wishes(sim) {
+  const t = sim.town, occ = occupied(sim), n = sideCount(sim), out = [];
+  if (!occ.length) return out;
+  const upset = Object.fromEntries(complaints(sim).map((c) => [c.key, c.homes]));
+  const add = (id, text, homes, against, open) => { if (homes > 0) out.push({ id, text, homes, against, open }); };
+  const strict = (rule) => LAKE_RULES[rule].levels.findIndex((l) => l.id === t.rules[rule]), last = (rule) => strict(rule) === LAKE_RULES[rule].levels.length - 1;
+  if (!last('boats')) add('boats', 'Fewer boats', Math.max(upset.crowded || 0, t.rules.boats === 'open' ? n.quiet : 0), n.lively, { rule: 'boats' });
+  if (strict('boats') > 1) add('freeboats', 'Looser boat rules', n.lively, n.quiet, { rule: 'boats' });
+  if (!last('shore')) add('water', 'Cleaner water', Math.max(upset.lakeWater || 0, t.water < 65 ? n.quiet : 0), n.thrifty, { rule: 'shore' });
+  if (t.rules.shore === 'strict') add('lawns', 'Looser lawn rules', n.thrifty, n.quiet, { rule: 'shore' });
+  if (t.rules.guests === 'usual') add('passes', 'Visitors who pay', n.thrifty, n.quiet, { rule: 'guests' });
+  else add('fewguests', 'Fewer visitors', n.quiet, n.thrifty, { rule: 'guests' });
+  add('rates', 'Lower rates', upset.rates || 0, 0, { tab: 'Utilities' });
+  add('road', 'Better roads', upset.road || 0, 0, { tab: 'Dam' });
+  const lack = (id) => !t.services[id];
+  if (lack('beach') || lack('ramp')) { const id = lack('beach') ? 'beach' : 'ramp'; add(id, `A ${SERVICES[id].name.toLowerCase()}`, n.lively, n.quiet, { service: id }); }
+  if (lack('trail')) add('trail', 'A trail', n.quiet, n.thrifty, { service: 'trail' });
+  return out.sort((a, b) => b.homes - a.homes).slice(0, 4);
+}

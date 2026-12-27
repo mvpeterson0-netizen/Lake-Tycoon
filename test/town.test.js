@@ -49,7 +49,7 @@ test('mood is the sum of named reasons, and households differ in taste', () => {
   assert.equal(satisfaction(sim, sim.lots[0]), 75 - 10 + K.SERVICES.beach.mood);
   assert.deepEqual(moodParts(sim, sim.lots[0]).map((p) => p.key).sort(), ['services', 'taste']);
   assert.ok(moodSummary(sim).some((p) => p.key === 'services' && p.value === K.SERVICES.beach.mood));
-  assert.equal(Object.values(K.SERVICES).reduce((a, s) => a + s.mood, 0), 10);
+  for (const s of Object.values(K.SERVICES)) assert.ok(Object.values(s.sides).some((v) => v > 0) && Object.values(s.sides).some((v) => v < 0), s.name); // nothing built pleases everybody
   const many = town({ n: 20, homes: 0 });
   run(many, 60);
   const tastes = many.lots.filter((l) => l.home).map((l) => l.home.taste);

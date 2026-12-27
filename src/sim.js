@@ -17,6 +17,7 @@ import { sell, stepDeals, permitRules } from './deals.js';
 import { growFactor } from './marina.js';
 import { moodContext, satisfaction, meanSatisfaction, crowdNow } from './mood.js';
 import { utilityLines } from './flows.js';
+import { newSide } from './rules.js';
 import { percent } from './format.js';
 import { newTown, townMonth, townRequests, newTaste, drained, demandFor } from './town.js';
 
@@ -153,7 +154,7 @@ export function monthStep(sim) {
   for (const l of sim.lots) { // owners build when water and power reach them
     if (l.build && l.active) { // under way: finished once its time is up
       if (sim.day < l.build.until - 1e-6) continue;
-      l.home = { level: l.build.level, occupied: true, unhappy: 0, ...(sim.town ? { taste: newTaste(sim, l) } : {}) };
+      l.home = { level: l.build.level, occupied: true, unhappy: 0, ...(sim.town ? { taste: newTaste(sim, l), side: newSide(sim, l) } : {}) };
       l.build = null;
       r.built++; r.movedIn += RESIDENTS[l.home.level - 1];
       note(sim, 'movedIn', RESIDENTS[l.home.level - 1], `Lot ${lotName(l)}`, 'new home');
@@ -168,7 +169,7 @@ export function monthStep(sim) {
   for (const l of homes(sim)) { // households come, go and add rooms
     const h = l.home;
     if (h.work && sim.day >= h.work.until - 1e-6) { delete h.work; h.level = Math.min(RESIDENTS.length, h.level + 1); r.grew++; }
-    if (sim.town && !h.occupied) h.taste = newTaste(sim, l); // a different household looks at an empty home each month
+    if (sim.town && !h.occupied) Object.assign(h, { taste: newTaste(sim, l), side: newSide(sim, l) }); // a different household looks at an empty home each month
     const sat = satisfaction(sim, l, mood);
     if (h.occupied) {
       h.unhappy = sat < LEAVE_SAT ? h.unhappy + 1 : 0;

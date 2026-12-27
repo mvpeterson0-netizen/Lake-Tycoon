@@ -4,6 +4,8 @@ import { tap } from './explain.js';
 import * as K from './constants.js';
 import * as T from './town.js';
 import { complaints, moodSummary, acresPerBoat, damGrade, crowdMood, lakeUse, waterMood, mod, extraBoats, COMPLAINTS } from './mood.js';
+import { effects } from './effects.js';
+import { ruleLevel, ruleRest, RULE_IDS } from './rules.js';
 import { occupied, townPrice } from './simbase.js';
 import { marinaBoats, marinaUnlocked } from './marina.js';
 import { restUnlocked } from './restaurant.js';
@@ -14,7 +16,7 @@ import { startLotWork, startAllWork, answerSnag, setPermit, setFinish, openSnags
 import { plainRoads, buildNiceRoad } from './widelots.js';
 
 /** What the player has open or picked in these panels; not part of the game. */
-export const ui = { choice: null, loan: 50000, project: 'dam', share: 0.01 };
+export const ui = { choice: null, rule: null, loan: 50000, project: 'dam', share: 0.01 };
 const row = (k, v, cls = '') => `<tr class="${cls}"><th>${k}</th><td>${v}</td></tr>`;
 const table = (rows) => `<table class="kv">${rows}</table>`;
 const head = (t, right = '') => `<div class="ttl"><b>${t}</b><span>${right}</span></div>`;
@@ -23,6 +25,9 @@ const signed = (v) => { const r = Math.round(v * 10) / 10; return `${r > 0 ? '+'
 const plural = (n, w) => `${fmt(n)} ${w}${n === 1 ? '' : 's'}`;
 const chips = (act, list, on) => `<div class="chips">${list.map((c) => `<button class="chip ${c.id === on ? 'on' : ''}" data-town="${act}:${c.id}" ${c.off ? 'disabled' : ''}>${c.name}${c.sub ? `<small>${c.sub}</small>` : ''}</button>`).join('')}</div>`;
 
+/** What is gained and what is given up, on a line each. */
+const sides = (e) => `${e.gains.length ? `<small class="gain">${e.gains.join(', ')}</small>` : ''}${e.costs.length ? `<small class="loss">${e.costs.join(', ')}</small>` : ''}${e.odds ? `<small>${e.odds}</small>` : ''}`;
+
 // ---------- to do ----------
 function choiceCard(sim, id) {
   const all = T.openChoices(sim), c = all.find((x) => x.id === id);
@@ -30,7 +35,7 @@ function choiceCard(sim, id) {
   const left = plural(c.months, 'month');
   if (!open) return `<button class="req choice" data-town="ask:${id}"><b>${c.title}</b> <small>${left}</small></button>`;
   return `<div class="choice open">${head(c.title, left)}${c.why ? `<p class="note">${c.why}.</p>` : ''}${c.options.map((o, i) =>
-    `<button class="opt" data-town="answer:${id}:${i}" ${o.can ? '' : 'disabled'}><b>${o.label}</b><small>${o.can ? o.effects.join(', ') : `not enough cash, needs ${money(-o.cash)}`}</small></button>`).join('')}` +
+    `<button class="opt" data-town="answer:${id}:${i}" ${o.can ? '' : 'disabled'}><b>${o.label}</b>${o.can ? sides(o) : `<small>not enough cash, needs ${money(-o.cash)}</small>`}</button>`).join('')}` +
     `<p class="note">No answer means: ${c.options.at(-1).label.toLowerCase()}.</p></div>`;
 }
 const line = (cls, text, sub, button, lot) => `<div class="offer ${cls}"><span${lot != null ? ` data-town="show:${lot}"` : ''}>${text}${sub ? `<small>${sub}</small>` : ''}</span>${button}</div>`;
@@ -58,13 +63,34 @@ export function townLine(sim, q) {
 }
 
 // ---------- town ----------
-export const MOOD_NAMES = { ...COMPLAINTS, rates: 'Rates', taste: 'Easy or hard to please', assess: 'Special charge', dam: 'Dam rating', drained: 'Lake drained', services: 'Beach, ramp, trail, dock', road: 'Road wear', petition: 'Petitions', crowded: 'Boats', lakeWater: 'Water quality', choices: 'Your to-do answers', marina: 'Marina', restaurant: 'Restaurant', incident: 'Repairs waiting' };
+export const MOOD_NAMES = { ...COMPLAINTS, rates: 'Rates', taste: 'Easy or hard to please', assess: 'Special charge', dam: 'Dam rating', drained: 'Lake drained', services: 'Beach, ramp, trail, dock', road: 'Road wear', petition: 'Petitions', side: 'Your decisions', rules: 'Lake rules', crowded: 'Boats', lakeWater: 'Water quality', choices: 'Decisions everyone felt', marina: 'Marina', restaurant: 'Restaurant', incident: 'Repairs waiting' };
+const wishBtn = (w) => (w.open.rule ? btn(`rule:${w.open.rule}`, K.LAKE_RULES[w.open.rule].name, { small: true, ghost: true }) : w.open.service ? btn(`place:${w.open.service}`, `Build ${money(K.SERVICES[w.open.service].cost)}`, { small: true, off: !canPay(K.SERVICES[w.open.service].cost) }) : btn(`tab:${w.open.tab}`, 'Open', { small: true, ghost: true }));
+/** Who lives here and what they want, what they ask for now, and the lake rules that settle it. */
+function sidesHtml(sim) {
+  const n = occupied(sim).length, w = T.wishes(sim);
+  let h = head('Who lives here', 'homes, mood') + '<table class="grid sides"><tbody>' + T.sideMoods(sim).map((x) => `<tr><td class="l"><b>${K.SIDES[x.id].name}</b> <small>${K.SIDES[x.id].wants}</small></td><td>${x.homes}</td><td class="${x.mood != null && x.mood < K.LEAVE_SAT + 5 ? 'neg' : ''}">${x.mood == null ? '' : tap(`side:${x.id}`, Math.round(x.mood))}</td></tr>`).join('') + '</tbody></table>';
+  if (w.length) h += head('What they ask for') + w.map((x) => `<div class="wish"><span>${x.text}<small>${plural(x.homes, 'home')} for${x.against ? `, ${x.against} against` : ''}</small></span>${wishBtn(x)}</div>`).join('');
+  h += head('Lake rules');
+  for (const r of RULE_IDS) {
+    const at = sim.town.rules[r], rest = ruleRest(sim, r), open = ui.rule === r;
+    h += `<button class="rule ${open ? 'on' : ''}" data-town="rule:${r}"><span>${K.LAKE_RULES[r].name}</span><b>${ruleLevel(r, at).name}</b></button>`;
+    if (!open) continue;
+    if (rest) h += `<p class="note">Changed lately. You can change it again in ${plural(rest, 'month')}.</p>`;
+    for (const l of K.LAKE_RULES[r].levels) {
+      const on = l.id === at, p = on ? null : T.rulePreview(sim, r, l.id), e = on ? null : effects({ rule: [r, l.id, at] }, [], n);
+      if (p?.leaving) e.costs.push(`${plural(p.leaving, 'home')} may leave`);
+      h += `<button class="opt ${on ? 'on' : ''}" data-town="setrule:${r}:${l.id}" ${on || rest ? 'disabled' : ''}><b>${l.name}</b>${on ? '<small>now</small>' : sides(e)}</button>`;
+    }
+  }
+  return h;
+}
 export function townPane() {
   const sim = game.sim, t = sim.town, occ = occupied(sim).length;
   const r = T.rank(sim), near = T.nearLeaving(sim), later = (name, at, open) => (open ? '' : row(`${name} from`, `${fmt(at)} people`));
   let h = table(row('Community size', r.name.toLowerCase()) + (r.next ? row('Next size', `${r.next.name.toLowerCase()}, ${r.next.pop} people`) : '') +
     later('Restaurant', K.RESTAURANT.opens, restUnlocked(sim)) + later('Marina', K.MARINA.opens, marinaUnlocked(sim)) +
     row('Town size adds to lot prices', `+${Math.round((townPrice(sim) - 1) * 100)}%`) + (near ? row('Close to leaving', plural(near, 'home'), 'bad') : ''));
+  if (occ) h += sidesHtml(sim);
   if (occ) {
     const sum = moodSummary(sim).filter((p) => Math.abs(p.value) >= 0.05);
     const total = 75 + sum.reduce((a, p) => a + p.value, 0);
@@ -73,7 +99,7 @@ export function townPane() {
     if (top.length) h += head('Complaints', 'homes') + table(top.map((c) => row(c.text, `${c.homes} of ${occ}`)).join(''));
   }
   h += usualHtml(sim) + head('Build for residents') + '<table class="grid"><tbody>' + Object.entries(K.SERVICES).map(([id, s]) =>
-    `<tr><td class="l">${s.name}</td><td>mood +${s.mood}</td><td>${money(s.upkeep)}/mo</td><td>${t.services[id] ? 'Built' : btn(`place:${id}`, money(s.cost), { small: true, off: !canPay(s.cost) })}</td></tr>`).join('') + '</tbody></table>';
+    `<tr><td class="l">${s.name}</td><td class="wrap">${Object.entries(s.sides).map(([k, v]) => `${K.SIDES[k].name} ${signed(v)}`).join(', ')}${s.traffic ? ', more boats' : ''}</td><td>${money(s.upkeep)}/mo</td><td>${t.services[id] ? 'Built' : btn(`place:${id}`, money(s.cost), { small: true, off: !canPay(s.cost) })}</td></tr>`).join('') + '</tbody></table>';
   return h;
 }
 
@@ -189,6 +215,8 @@ export function townAct(act) {
   const sim = game.sim, [what, a, b] = act.split(':');
   if (what === 'ask') ui.choice = +a;
   else if (what === 'answer') { if (T.choose(sim, +a, +b)) ui.choice = null; }
+  else if (what === 'rule') ui.rule = ui.rule === a ? null : a;
+  else if (what === 'setrule') { T.setRule(sim, a, b); }
   else if (what === 'work') startLotWork(sim, +a, b);
   else if (what === 'workall') startAllWork(sim);
   else if (what === 'snag') answerSnag(sim, +a, +b);

@@ -1,9 +1,10 @@
 // How households feel about the town, as a list of named reasons so the player can see why. No screen code.
 // `sim.town` (town.js) holds the state of the newer rules; without it only services and rates count.
 import {
-  EMPTY_HOME_BOATS, EXTRA_BOATS_MAX, FAIR_RATE_TOTAL, TASTE_SPREAD, DRAINED_MOOD, SERVICES, ROAD_GOOD, ROAD_BAD, ROAD_MOOD, DAM_GRADES,
+  EMPTY_HOME_BOATS, SIDES, WATER_VALUE, EXTRA_BOATS_MAX, FAIR_RATE_TOTAL, TASTE_SPREAD, DRAINED_MOOD, SERVICES, ROAD_GOOD, ROAD_BAD, ROAD_MOOD, DAM_GRADES,
   INCIDENT_MOOD, INCIDENT_GRACE_DAYS, BOATS_OUT, BOAT_ACRES_GOOD, BOAT_ACRES_BAD, CROWDED_MOOD, CROWDED_VALUE, WATER_MOOD, PETITION_MIN_HIT,
 } from './constants.js';
+import { ruleMod, ruleMood, SIDE_IDS } from './rules.js';
 import { storyValue, storyTraffic, storyMood } from './story.js';
 import { marinaBoats, marinaMood, marinaValue } from './marina.js';
 import { clamp, over, homes, occupied, homeValue } from './simbase.js';
@@ -23,11 +24,11 @@ export const damGrade = (rating) => DAM_GRADES.find((g) => rating >= g.from) || 
 export const roadKey = (l) => (l.seg >= 0 ? `s${l.seg}` : l.link != null ? `l${l.link}` : null);
 export const roadMood = (cond) => ROAD_MOOD * clamp((ROAD_GOOD - cond) / (ROAD_GOOD - ROAD_BAD), 0, 1);
 
-/** Sum of the running changes of one kind that answers to choices have left (0 when none). */
-export const mod = (sim, key) => (sim.town?.mods || []).reduce((a, x) => a + (x.key === key ? x.value : 0), 0);
-/** Share of extra boats that answers have brought, for now or through the lake's name. */
+/** Sum of the running changes of one kind that answers to choices have left, and that the lake rules make (0 when none). */
+export const mod = (sim, key) => (sim.town?.mods || []).reduce((a, x) => a + (x.key === key ? x.value : 0), 0) + ruleMod(sim, key);
+/** Share of extra boats that answers, lake rules, a ramp and a dock have brought, for now or through the lake's name. */
 export function extraBoats(sim) {
-  const x = mod(sim, 'traffic') + storyTraffic(sim);
+  const x = mod(sim, 'traffic') + storyTraffic(sim) + Object.keys(sim.town?.services || {}).reduce((a, k) => a + (SERVICES[k]?.traffic || 0), 0);
   return x > 0 ? x / (1 + x / EXTRA_BOATS_MAX) : x;
 }
 /** Boats out at a busy time from this many homes. */
@@ -56,22 +57,29 @@ export function lakeUse(lakeAcres, lots, traffic = 0, moored = 0) {
 /** What a crowded lake leaves of a lot's property value and of buyers' interest in it, 0..1. */
 export const crowdValue = (l, crowd) => 1 - CROWDED_VALUE[rowOf(l)] * crowd;
 /** What a home and its lot are worth today: what fees, assessments and loans are worked out from. */
-export const valueNow = (sim, l, crowd = crowdNow(sim)) => homeValue(l) * crowdValue(l, crowd) * (1 + storyValue(sim)) * marinaValue(sim, l);
+export const valueNow = (sim, l, crowd = crowdNow(sim)) => homeValue(l) * crowdValue(l, crowd) * waterValue(sim) * (1 + storyValue(sim)) * marinaValue(sim, l);
 export function propertyValue(sim) {
   const crowd = crowdNow(sim);
   return occupied(sim).reduce((a, l) => a + valueNow(sim, l, crowd), 0);
 }
-export function waterMood(q) {
-  const P = WATER_MOOD, i = q < P[1][0] ? 0 : 1;
+/** A value read off three points [[x, y], ...], flat beyond the ends. */
+function along(P, q) {
+  const i = q < P[1][0] ? 0 : 1;
   return clamp(P[i][1] + ((q - P[i][0]) / (P[i + 1][0] - P[i][0])) * (P[i + 1][1] - P[i][1]), P[0][1], P[2][1]);
 }
+export const waterMood = (q) => along(WATER_MOOD, q);
+/** What the water leaves of property value and of buyers' interest: less than 1 when it is murky. */
+export const waterValue = (sim) => (sim.town?.acres ? along(WATER_VALUE, sim.town.water) : 1);
 
 /** What is the same for every household this instant. Pass it on when asking about many lots. */
 export function moodContext(sim) {
   const c = { overWater: over(sim, 'water'), overPower: over(sim, 'power'), late: new Map() };
   const t = sim.town;
   if (!t) return c;
-  c.services = Object.keys(SERVICES).reduce((a, k) => a + (t.services[k] ? SERVICES[k].mood : 0), 0);
+  const built = Object.keys(SERVICES).filter((k) => t.services[k]);
+  c.services = { any: built.reduce((a, k) => a + SERVICES[k].mood, 0) };
+  c.rules = {};
+  for (const s of SIDE_IDS) { c.services[s] = built.reduce((a, k) => a + (SERVICES[k].sides[s] || 0), 0); c.rules[s] = ruleMood(sim, s); }
   c.crowd = crowdNow(sim);
   c.marina = marinaMood(sim);
   for (const i of t.incidents) {
@@ -89,22 +97,25 @@ export function moodParts(sim, l, ctx = moodContext(sim)) {
   if (!l.power) add('power', -35);
   if (l.water && ctx.overWater) add('overWater', -20);
   if (l.power && ctx.overPower) add('overPower', -20);
+  const side = l.home?.side, own = SIDES[side] || { rates: 1, crowd: 1, water: 1 }; // what this household wants
   const rate = sim.rates.water + sim.rates.power;
-  add('rates', rate <= FAIR_RATE_TOTAL ? ((FAIR_RATE_TOTAL - rate) / FAIR_RATE_TOTAL) * 12 : (-35 * (rate - FAIR_RATE_TOTAL)) / FAIR_RATE_TOTAL);
+  add('rates', own.rates * (rate <= FAIR_RATE_TOTAL ? ((FAIR_RATE_TOTAL - rate) / FAIR_RATE_TOTAL) * 12 : (-35 * (rate - FAIR_RATE_TOTAL)) / FAIR_RATE_TOTAL));
   const t = sim.town;
   if (!t) return out;
   add('taste', clamp(l.home?.taste || 0, -TASTE_SPREAD, TASTE_SPREAD));
   add('assess', t.assessMood);
   add('dam', damGrade(t.dam.rating).mood);
   if (t.dam.drainLeft > 0) add('drained', DRAINED_MOOD);
-  add('services', ctx.services);
+  add('services', ctx.services[side] ?? ctx.services.any);
   const road = t.roads[roadKey(l)];
   if (road) add('road', roadMood(road.cond));
   add('petition', t.petitionMood);
   for (const [key, v] of ctx.marina[rowOf(l)]) add(key, v);
-  add('crowded', CROWDED_MOOD[rowOf(l)] * ctx.crowd);
-  if (t.acres) add('lakeWater', waterMood(t.water));
+  add('crowded', CROWDED_MOOD[rowOf(l)] * ctx.crowd * own.crowd);
+  if (t.acres) add('lakeWater', waterMood(t.water) * own.water);
   add('choices', t.choiceMood + storyMood(sim));
+  add('side', t.sideMood?.[side] || 0);
+  add('rules', ctx.rules[side] || 0);
   add('incident', ctx.late.get(l.id) || 0);
   return out;
 }
