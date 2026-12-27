@@ -14,11 +14,13 @@ import { shoreLoops } from './lots.js';
 import {
   addB, dropB, setAllB, layB, bLotsHtml, dockOf, spotOf, slipsFor, missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
   game, money, startEstimate, borrowAndBuild, applyPrices, syncServices, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat,
-  setGrant, budgetDam, budgetLots, kpis, lotsTable, pickCard, presetChips, frontageLabel, resetGame,
+  setGrant, budgetDam, budgetLots, kpis, pickCard, presetChips, frontageLabel, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
   startGrowth, cancelGrowth, shiftGrowth, fitTown, budgetGrow, buyGrowth, growBudget, finishGrowth, fillShare,
   layTo, layAll, plantBuy, rateSet, offerAct, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
 } from './plan.js';
+import { lotsTable, legendHtml, sortBy, showOnly } from './lotstable.js';
+import { parsePrice } from './economy.js';
 import { advance } from './sim.js';
 import { tool, startTool, stopTool, toolTap, addDrawn, removeDrawn, toolCard, drawTool, settle } from './roadtool.js';
 import { drawNames } from './namesmap.js';
@@ -770,6 +772,7 @@ function refreshPanel() {
     showPick();
   } else if (game.phase === 'sell') {
     $('lots-table').innerHTML = lotsTable();
+    $('tagkey').innerHTML = legendHtml();
     showPick();
     $('requests').innerHTML = requestsHtml();
     if (!sliding) {
@@ -882,6 +885,8 @@ $('road').addEventListener('click', () => {
   else { startTool(wallMask); closeNaming(); }
   refreshPanel();
 });
+/** A price typed on the selected lot's card. Anything that is not a price leaves the old one. */
+function typePrice(text) { const v = parsePrice(text); if (v != null) setLotPrice(game.sel.id, v); }
 function pickAction(ev) {
   const t = ev.target.closest('[data-tool]')?.dataset.tool;
   if (t) { if (t === 'add') { addDrawn(); if (game.phase === 'sell') openTab('Selected'); } else stopTool(); refreshPanel(); return; }
@@ -889,7 +894,7 @@ function pickAction(ev) {
   if (step) {
     if (game.sel?.type !== 'lot') return;
     const field = $('lot-price');
-    if (document.activeElement === field) { setLotPrice(game.sel.id, field.value); field.blur(); } // a typed price counts first
+    if (document.activeElement === field) { typePrice(field.value); field.blur(); } // a typed price counts first
     setLotPrice(game.sel.id, game.lots[game.sel.id].price + Number(step.dataset.step));
     refreshPanel();
     return;
@@ -920,13 +925,21 @@ for (const id of ['pick', 'sell-pick']) {
   $(id).addEventListener('focusin', (ev) => { if (ev.target.id === 'lot-price') ev.target.select(); });
   $(id).addEventListener('change', (ev) => { // a price typed on a lot's card
     if (ev.target.id !== 'lot-price' || !game.sel || game.sel.type !== 'lot') return;
-    setLotPrice(game.sel.id, ev.target.value);
+    typePrice(ev.target.value);
+    ev.target.blur(); // so the card shows the price as it was understood
     refreshPanel();
   });
 }
 $('price-all').addEventListener('input', (ev) => { setPriceFactor(ev.target.valueAsNumber / 100); refreshPanel(); });
 $('price-reset').addEventListener('click', () => { setPriceFactor(1); refreshPanel(); });
 $('lots-table').addEventListener('click', (ev) => {
+  const by = ev.target.closest('[data-sort]'), only = ev.target.closest('[data-only]');
+  if (by || only) {
+    if (by) sortBy(by.dataset.sort); else showOnly(only.dataset.only);
+    $('lots-table').innerHTML = lotsTable();
+    $('lots-table').querySelector(by ? `[data-sort="${by.dataset.sort}"]` : `[data-only="${only.dataset.only}"]`)?.focus({ preventScroll: true });
+    return;
+  }
   const tr = ev.target.closest('[data-row]');
   if (!tr) return;
   game.sel = { type: 'lot', id: +tr.dataset.row };
