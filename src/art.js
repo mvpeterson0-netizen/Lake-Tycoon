@@ -16,9 +16,11 @@ const SUN = [-0.66, -0.75]; // from the north-west, as in ground.js
 
 // ---------- where things sit on a lot ----------
 const frames = new WeakMap(); // kept beside the lots, not on them, so saved games stay small
-/** Facing, waterfront middle, size and house position of a lot, worked out once from its outline. */
+/** Facing, waterfront middle, size and house position of a lot, worked out once from its outline, and again whenever the lot moves
+ *  (a bigger survey slides every lot to new cells: a frame kept from before would put the house where the lot used to be, off the screen). */
 export function lotFrame(l) {
-  if (frames.has(l)) return frames.get(l);
+  const kept = frames.get(l);
+  if (kept && kept.poly === l.poly && kept.cx === l.cx && kept.cy === l.cy) return kept.f;
   const P = l.poly, half = l.k2 != null ? l.k2 - l.k + 1 : l.chord || P.length > 4 ? Math.max(1, Math.floor(P.length / 2) - 1) : 1;
   const a = P[0], b = P[half];
   const front = l.chord || P.length > 4 ? P[Math.floor(half / 2)] : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -48,7 +50,7 @@ export function lotFrame(l) {
   while (ahead < 8 && inPoly(best.x + dx * ahead, best.y + dy * ahead, P)) ahead += 0.1;
   best.back = back; best.ahead = ahead;
   const f = { dx, dy, ang: Math.atan2(-dx, dy), house: best, shore };
-  frames.set(l, f);
+  frames.set(l, { f, poly: l.poly, cx: l.cx, cy: l.cy });
   return f;
 }
 export { inPoly, distSeg };
