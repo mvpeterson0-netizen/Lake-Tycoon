@@ -9,7 +9,7 @@ import { data, riversFor } from './data.js';
 import { closeGaps, rehang, drawCost } from './roadtool.js';
 import { newNames, escapeHtml } from './names.js';
 import { PRICE_STEPS, PRICE_ROUND, PRICE_FACTOR_MIN, PRICE_FACTOR_MAX, PRICE_FACTOR_STEP,
-  STARTER_GRANT,
+  STARTER_GRANTS,
   LOT_PRESETS, LOT_MIN_FT, LOT_MAX_FT, lotDepthFt, PREMIUM_PENINSULA, PREMIUM_VIEW, M_PER_FT, LEAVE_OUT_COST_RATIO, RAVINE_PRICE_FACTOR, STEEP_GRADE, CREEK_MIN_CATCHMENT_CELLS, ROAD_WIDTH_M,
 } from './constants.js';
 import { shoreLoops, layoutLots, floodedRoads } from './lots.js';
@@ -29,6 +29,8 @@ import {
 } from './sim.js';
 import { townPrice, priceLot } from './simbase.js';
 import { syncRoads, borrow, loanRoom, loanTerms, growLoanRoom, growGrant, startExpansion, addLots, takeLots, expanding, drained, grants } from './town.js';
+import { grantById } from './starter.js';
+import { planGoals, grantRow } from './grantui.js';
 import { lakeUse, extraBoats, acresPerBoat } from './mood.js';
 import { townLine, LEDGER_LINES, LEDGER_COSTS } from './townui.js';
 import {
@@ -49,9 +51,10 @@ export const short = (v) => money(v).replace('$', '');
 
 export const game = {
   phase: 'dam', // 'dam' -> 'lots' -> 'sell'
-  grant: STARTER_GRANT,
+  grantId: STARTER_GRANTS[0].id, // the starting grant picked (starter.js); it can change until the land is bought
+  grant: STARTER_GRANTS[0].amount,
   sim: null, // set when the land is bought: time, money and people (sim.js). Cash lives there from then on.
-  _cash: STARTER_GRANT,
+  _cash: STARTER_GRANTS[0].amount,
   get cash() { return this.sim ? this.sim.cash : this._cash; },
   set cash(v) { if (this.sim) this.sim.cash = v; else this._cash = v; },
   frontageFt: 100,
@@ -65,6 +68,12 @@ export const game = {
   names: newNames(), // what the player calls the lake and its main road
   filling: null, // paid for, water still rising: { dam, level, acres, road, start, final }
 };
+/** Take another starting grant. Only before the land is bought. */
+export function setGrant(id) {
+  if (game.sim) return;
+  const g = grantById(id);
+  Object.assign(game, { grantId: g.id, grant: g.amount, cash: g.amount });
+}
 /** Part of the plan on screen, not of the town that is already there. Before the first purchase everything is. */
 export const isDraft = (x) => !game.growing || x.batch === game.growing.n;
 
@@ -398,7 +407,7 @@ export function buy(lake) {
   game.phase = 'sell';
   game.sel = null;
   for (const l of game.lots) { l.sold = false; l.home = null; }
-  game.sim = createSim({ cash: p.left, lots: game.lots, seed: 1 + Math.floor(Math.random() * 1e6), rules: TOWN_RULES_ON, damCost: lake.damCost + (lake.spillCost || 0), acres: lake.acres });
+  game.sim = createSim({ cash: p.left, lots: game.lots, seed: 1 + Math.floor(Math.random() * 1e6), rules: TOWN_RULES_ON, damCost: lake.damCost + (lake.spillCost || 0), acres: lake.acres, grant: game.grantId });
   if (start.loan) borrow(game.sim, start.loan);
   game.speed = 0; // starts paused so the first roads and pipes can be planned
   syncServices();
@@ -979,14 +988,15 @@ export function kpis(lake) {
       cell('People', fmt(population(sim))) + cell('Sold', `${lots.filter((l) => l.sold).length}/${lots.length}`) + cell('Homes', fmt(homes.length)) + cell('Mood', homes.length ? Math.round(meanMood()) : '–');
   }
   if (game.growing) return growKpis(lake, cell);
+  const grantCell = `<button class="kpi-btn" data-fix="grant" aria-label="Change the starting grant"><small>Grant &#9662;</small><b>${money(game.grant)}</b></button>`;
   if (game.phase === 'lots') {
     const t = platTotals(), p = purchaseTotal(lake);
-    return cell('Grant', money(game.grant)) + cell('Lots', t.bLots ? `${t.lots - t.bLots}A ${t.bLots}B` : fmt(t.lots)) + cell('Avg lot', `${fmt(t.avgAcres, 2)} ac`) + cell('Avg price', t.lots ? money(t.avgPrice) : '–') +
+    return grantCell + cell('Lots', t.bLots ? `${t.lots - t.bLots}A ${t.bLots}B` : fmt(t.lots)) + cell('Avg lot', `${fmt(t.avgAcres, 2)} ac`) + cell('Avg price', t.lots ? money(t.avgPrice) : '–') +
       cell('All lots', money(t.potential)) + cell('Cash left', money(p.left), p.left < 0 ? 'bad' : 'good');
   }
   const ok = lake && lake.status !== 'leak' && lake.status !== 'dry';
   const left = ok ? game.grant - lake.cost - (game.flood?.moveCost || 0) : game.grant;
-  return cell('Grant', money(game.grant)) + cell('Lake', ok ? `${fmt(lake.acres, lake.acres < 100 ? 1 : 0)} ac` : '–') + cell('Shore', ok ? `${fmt(lake.shorelineMiles, 1)} mi` : '–') +
+  return grantCell + cell('Lake', ok ? `${fmt(lake.acres, lake.acres < 100 ? 1 : 0)} ac` : '–') + cell('Shore', ok ? `${fmt(lake.shorelineMiles, 1)} mi` : '–') +
     cell('Deepest', ok ? `${fmt(lake.maxDepthM / M_PER_FT)} ft` : '–') + cell('Dam', ok ? `${fmt(lake.damLengthM / M_PER_FT)} ft` : '–') + cell('Left', money(left), left < 0 ? 'bad' : 'good');
 }
 
@@ -995,7 +1005,7 @@ const spillRow = (lake) => (lake.spillCost > 0 ? row(`River spillway, drains ${f
 export function budgetDam(lake) {
   const f = game.flood || { moveCost: 0, fourLaneMi: 0, otherMi: 0 };
   const left = game.grant - lake.cost - f.moveCost;
-  let h = row('Grant', money(game.grant)) + row('Dam and flooded land', minus(lake.cost - (lake.spillCost || 0))) + spillRow(lake);
+  let h = grantRow() + row('Dam and flooded land', minus(lake.cost - (lake.spillCost || 0))) + spillRow(lake);
   if (f.fourLaneMi > 0.005) h += row(`Move ${fmt(f.fourLaneMi, 2)} mi of 4-lane road`, minus(f.moveCost));
   if (f.otherMi > 0.005) h += row('Small roads flooded', `${fmt(f.otherMi, 2)} mi`);
   h += row('Water held', `${fmt(lake.volumeAcreFt)} acre-ft`);
@@ -1004,12 +1014,14 @@ export function budgetDam(lake) {
   if (keep.total) h += row('Keep for the first road, roughly', money(keep.road)) + row(`Keep for the land of about ${plural(keep.lots, 'lot')}`, money(keep.land));
   return {
     // what is wrong and the way out come first, so they show without scrolling on a phone
-    html: (left < 0 ? note('Over budget. Lower or move the dam.', 'bad') : low ? note('Tight. A first road may need a loan, or a lower dam.', 'bad') : '') + (low ? fixes([LOWER]) : '') + table(h),
+    html: (left < 0 ? note(biggerGrant() ? 'Over budget. Take a bigger grant, or lower or move the dam.' : 'Over budget. Lower or move the dam.', 'bad') : low ? note('Tight. A first road may need a loan, or a lower dam.', 'bad') : '') + (low ? fixes([...bigger(), LOWER]) : '') + table(h) + planGoals(lake),
     left, keep: keep.total,
   };
 }
 
 const LOWER = ['lower', 'Lower the dam to fit'];
+const biggerGrant = () => STARTER_GRANTS.some((g) => g.amount > game.grant);
+const bigger = () => (biggerGrant() ? [['grant', 'Take a bigger grant']] : []);
 const fixes = (list) => actions(list.map(([id, text]) => `<button data-fix="${id}" class="ghost">${text}</button>`).join(''));
 /** Rough look, before lots and roads are laid out, at what a first lot will need: a road from the nearest public road
  *  to the lake, and the land for the lots (the site grade's own estimate). */
@@ -1032,7 +1044,7 @@ export function budgetLots(lake) {
   if (game.growing) return budgetGrow(lake);
   const t = platTotals();
   const p = purchaseTotal(lake);
-  let h = row('Grant', money(game.grant)) + row('Dam and flooded land', minus(p.dam - (lake.spillCost || 0))) + spillRow(lake);
+  let h = grantRow() + row('Dam and flooded land', minus(p.dam - (lake.spillCost || 0))) + spillRow(lake);
   if (p.move > 0) h += row('Move 4-lane road', minus(p.move));
   const bLand = activeLots().filter((l) => l.row === 'B').reduce((a, l) => a + landCost(l), 0);
   h += row(`Land, ${plural(t.lots - t.bLots, 'A lot')}`, minus(t.landCost - bLand));
@@ -1059,9 +1071,9 @@ export function budgetLots(lake) {
   else if (start.loan) n += note(`Cash runs ${money(start.short)} short of a first road. Buying takes out a ${money(start.loan)} loan.`, 'bad');
   if (!none && (!start.ok || start.loan)) {
     const noB = firstRoadCheck({ left: p.left + bLand, first: start.first });
-    n += fixes([...(bLand && noB.ok ? [['dropB', 'Take out the B lots']] : []), LOWER]);
+    n += fixes([...bigger(), ...(bLand && noB.ok ? [['dropB', 'Take out the B lots']] : []), LOWER]);
   }
-  return { html: n + table(h), ok: start.ok, loan: start.loan, left: p.left, total: p.total, first: start.first, need: p.land + (none ? 0 : start.first) };
+  return { html: n + table(h) + planGoals(lake), ok: start.ok, loan: start.loan, left: p.left, total: p.total, first: start.first, need: p.land + (none ? 0 : start.first) };
 }
 
 const meanMood = () => {

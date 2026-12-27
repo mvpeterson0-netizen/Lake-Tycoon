@@ -22,7 +22,29 @@ export const LAND_COST_PER_ACRE = 12000; // $ per flooded acre
 export const SITE_FIXED_COST = 25000; // surveys, permits, etc.
 
 // ---- Lots and roads (milestone 2). ALL PLACEHOLDERS: easy to tune, none researched. ----
-export const STARTER_GRANT = 2000000; // never repaid. Meant to cover land + a small dam, with a little left over
+// The grant a game starts with (starter.js). The first is never repaid. What a bigger one holds beyond it is split over its goals (`share`):
+// a goal met by the end of its year keeps its share, a goal missed becomes a loan from the state, on the bank's terms, for STATE_PAYBACK times as much.
+export const STARTER_GRANTS = [
+  { id: 'hometown', name: 'Hometown Lake Grant', amount: 2000000, goals: [] },
+  { id: 'regional', name: 'Regional Waters Award', amount: 3500000, goals: [
+    { id: 'public', kind: 'places', places: ['beach', 'ramp'], year: 2, share: 150000 },
+    { id: 'profit', kind: 'profit', year: 4, share: 550000 },
+    { id: 'people', kind: 'people', n: 200, year: 5, share: 800000 }] },
+  { id: 'governor', name: "Governor's Lake Initiative", amount: 6000000, goals: [
+    { id: 'public', kind: 'places', places: ['beach', 'ramp', 'trail'], year: 2, share: 250000 },
+    { id: 'acres', kind: 'acres', n: 80, year: 4, share: 1250000 },
+    { id: 'eat', kind: 'restaurant', year: 5, share: 500000 },
+    { id: 'people', kind: 'people', n: 450, year: 6, share: 2000000 }] },
+  { id: 'landmark', name: 'State Landmark Lake Fund', amount: 10000000, goals: [
+    { id: 'public', kind: 'places', places: ['beach', 'ramp', 'trail', 'dock'], year: 2, share: 250000 },
+    { id: 'acres', kind: 'acres', n: 150, year: 5, share: 1500000 },
+    { id: 'marina', kind: 'marina', n: 40, year: 6, share: 1250000 },
+    { id: 'people', kind: 'people', n: 600, year: 7, share: 2000000 },
+    { id: 'more', kind: 'people', n: 1000, year: 10, share: 3000000 }] },
+];
+export const STATE_PAYBACK = 1.5; // a missed goal's share comes back with half on top, so taking a big grant and sitting on it loses money
+export const GOAL_NEAR_MONTHS = 6; // a goal joins the to-do list this long before its date
+export const STARTER_GRANT = STARTER_GRANTS[0].amount; // meant to cover land + a small dam, with a little left over
 export const RING_LAND_COST_PER_ACRE = 12000; // buying the shore land that becomes lots (same as flooded land for now)
 export const LOT_PRICE_PER_ACRE = 120000; // sale price follows acreage only (Michael's rule), times a premium for exceptional lots
 export const PREMIUM_PENINSULA = 1.6; // lot with water on several sides

@@ -6,6 +6,8 @@ import { complaints, moodSummary, acresPerBoat, damGrade, crowdMood, lakeUse, wa
 import { occupied, townPrice } from './simbase.js';
 import { marinaBoats, marinaUnlocked, restUnlocked } from './marina.js';
 import { marinaGrantHead } from './marinaui.js';
+import { goalsTable } from './grantui.js';
+import { starterGoals } from './starter.js';
 import { lotName } from './economy.js';
 
 /** What the player has open or picked in these panels; not part of the game. */
@@ -44,6 +46,10 @@ export function townLine(sim, q) {
   if (q.kind === 'petition') {
     const months = Math.max(1, sim.town.petitions.find((p) => p.id === q.id).due - Math.floor(sim.day / 30) + 1);
     return line('urgent', `Petition: ${COMPLAINTS[q.cause].toLowerCase()}`, `${plural(months, 'month')} to fix it`, btn(`tab:${{ road: 'Dam', dam: 'Dam' }[q.cause] || 'Utilities'}`, 'Open', { ghost: true }));
+  }
+  if (q.kind === 'goal') {
+    const g = starterGoals(sim).find((x) => x.id === q.id);
+    return line('urgent', `${g.text}: ${g.now}`, `${plural(g.left, 'month')} left, or ${money(g.owed)} is owed to the state`, btn('tab:Money', 'Goals', { ghost: true }));
   }
   if (q.kind === 'bankrupt') return line('urgent', `Out of cash, ${plural(K.BANKRUPT_MONTHS - sim.negMonths, 'month')} left`, 'borrow, charge, raise rates or cut lot prices', btn('tab:Money', 'Open'));
   return null;
@@ -103,7 +109,7 @@ const loanChoices = (room) => {
 };
 export function moneyPane() {
   const sim = game.sim, t = sim.town, room = T.loanRoom(sim), debt = T.debt(sim);
-  let h = head('Loans', `${Math.round(K.LOAN_RATE * 1000) / 10}%, ${K.LOAN_MONTHS / 12} years`);
+  let h = goalsTable(sim) + head('Loans', `${Math.round(K.LOAN_RATE * 1000) / 10}%, ${K.LOAN_MONTHS / 12} years`);
   h += table(row('Owed', money(debt)) + row('Can still borrow', money(room)));
   const amounts = loanChoices(room);
   if (amounts.length) {
@@ -114,7 +120,7 @@ export function moneyPane() {
       (run == null ? '' : row('Running profit, now and after', `${money(run)}, ${money(run - terms.payment)}`, run - terms.payment < 0 ? 'bad' : '')));
     h += `<div class="actions">${btn(`borrow:${ui.loan}`, `Borrow ${money(ui.loan)}`)}</div>`;
   }
-  if (t.loans.length) h += '<table class="grid"><tbody>' + t.loans.map((l) => `<tr><td class="l">Loan ${money(l.amount)}</td><td>${money(l.payment)}/mo</td><td>${btn(`payoff:${l.id}`, `Pay off ${money(l.balance)}`, { small: true, ghost: true, off: !canPay(l.balance) })}</td></tr>`).join('') + '</tbody></table>';
+  if (t.loans.length) h += '<table class="grid"><tbody>' + t.loans.map((l) => `<tr><td class="l">${l.state ? 'State' : 'Loan'} ${money(l.amount)}</td><td>${money(l.payment)}/mo</td><td>${btn(`payoff:${l.id}`, `Pay off ${money(l.balance)}`, { small: true, ghost: true, off: !canPay(l.balance) })}</td></tr>`).join('') + '</tbody></table>';
 
   h += head('Special charge', 'on every home');
   const projects = T.assessProjects(sim), p = T.assessPreview(sim, ui.project, ui.share);
@@ -150,6 +156,8 @@ export const LEDGER_COSTS = [
 export function newsText(e) {
   switch (e.type) {
     case 'grant': return `Grant paid: ${money(e.amount)}`;
+    case 'goalMet': return `Goal met: ${e.goal}. ${money(e.amount)} is yours`;
+    case 'goalMissed': return `Goal missed: ${e.goal}. You owe the state ${money(e.amount)}`;
     case 'inspected': return `Dam inspected: ${e.rating}, ${e.grade.toLowerCase()}`;
     case 'damFailed': return `The dam failed. Repairs: ${money(e.cost)}`;
     case 'lakeFull': return 'The bigger lake is full: its lots are for sale once they have a road';

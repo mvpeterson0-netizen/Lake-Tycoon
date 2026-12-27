@@ -36,8 +36,8 @@ export const setRngState = (sim, v) => sim.rng.setState(v);
 
 /** Start a town. `lots` are the plan's lot objects; they are given the sim's fields.
  *  `rules` adds the rules in town.js (dam upkeep, incidents, loans, grants...); `damCost` is what the dam and its river spillway cost and `acres`
- *  the size of the lake. */
-export function createSim({ cash, lots, seed = 1, rules = false, damCost = 0, acres = 0 }) {
+ *  the size of the lake; `grant` names the starting grant whose goals count (starter.js). */
+export function createSim({ cash, lots, seed = 1, rules = false, damCost = 0, acres = 0, grant = null }) {
   for (const l of lots) {
     if (l.suggested == null) l.suggested = l.price;
     l.sold = !!l.sold; l.home = l.home || null; l.listedMonths = 0;
@@ -46,7 +46,7 @@ export function createSim({ cash, lots, seed = 1, rules = false, damCost = 0, ac
   return {
     cash, day: 0, lots, rates: { ...DEFAULT_RATES }, plants: { water: 0, power: 0 }, lineFt: { water: 0, power: 0 },
     ledger: emptyLedger(), history: [], report: null, offers: [], nextOffer: 1, rng: mulberry32(seed), negMonths: 0, over: null, events: [],
-    ...(rules ? { town: newTown({ damCost, acres, seed }) } : {}),
+    ...(rules ? { town: newTown({ damCost, acres, seed, grant }) } : {}),
   };
 }
 

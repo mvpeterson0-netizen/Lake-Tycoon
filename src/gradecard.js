@@ -1,5 +1,6 @@
 // The grade card under the Iowa map: what the tapped spot is good for, in a few lines.
-import { gradeWord, MIN_LAKE_ACRES } from './gradecalc.js';
+import { gradeWord, MIN_LAKE_ACRES, smallestGrant } from './gradecalc.js';
+import { STARTER_GRANTS } from './constants.js';
 
 const fmt = (v, d = 0) => v.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
 const mil = (v) => `$${fmt(v / 1e6, 1)}M`;
@@ -30,11 +31,12 @@ export function gradeHtml(g) {
   const s = g.starter;
   const lo = s.status === 'edge' ? '&ge;' : '';
   if (g.status === 'too-costly') {
-    return `${head}<table class="g-tab">${tr('Smallest lake', `${lo}${fmt(roughAcres(s.acres))} ac, ${fmt(s.ft)} ft dam`)}${tr('Cost', `${lo}${mil(s.total)} of ${mil(g.grant)}`, 'bad')}${river(s)}</table>${meter(s.total, g.grant)}`;
+    const need = smallestGrant(g.rows);
+    return `${head}<table class="g-tab">${tr('Smallest lake', `${lo}${fmt(roughAcres(s.acres))} ac, ${fmt(s.ft)} ft dam`)}${tr('Cost', `${lo}${mil(s.total)} of ${mil(g.grant)}`, 'bad')}${river(s)}${need ? tr('Needs at least', `${need.name}, $${need.amount / 1e6}M`) : tr('Biggest grant', `$${STARTER_GRANTS.at(-1).amount / 1e6}M, not enough`, 'bad')}</table>${meter(s.total, g.grant)}`;
   }
   const a = g.afford, t = g.at10;
   const rows = [
-    tr('Grant buys', `${a.open ? '&ge;' : '~'}${fmt(roughAcres(a.acres))} ac, ~${fmt(roughLots(a.lots))} lots`),
+    tr(`$${g.grant / 1e6}M grant buys`, `${a.open ? '&ge;' : '~'}${fmt(roughAcres(a.acres))} ac, ~${fmt(roughLots(a.lots))} lots`),
     tr('Dam, shore', `&le;${fmt(Math.round(a.ft))} ft, ${fmt(a.shoreMi, 1)} mi`),
     tr('Cheapest lake', `${lo}${mil(s.total)} of ${mil(g.grant)}`),
     river(s),

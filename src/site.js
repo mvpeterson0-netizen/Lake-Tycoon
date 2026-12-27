@@ -14,7 +14,7 @@ import { shoreLoops } from './lots.js';
 import {
   addB, dropB, setAllB, layB, bLotsHtml, dockOf, spotOf, slipsFor, missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
   game, money, startEstimate, borrowAndBuild, applyPrices, syncServices, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat,
-  budgetDam, budgetLots, kpis, lotsTable, pickCard, presetChips, frontageLabel, resetGame,
+  setGrant, budgetDam, budgetLots, kpis, lotsTable, pickCard, presetChips, frontageLabel, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
   startGrowth, cancelGrowth, shiftGrowth, fitTown, budgetGrow, buyGrowth, growBudget, finishGrowth, fillShare,
   layTo, layAll, plantBuy, rateSet, offerAct, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
@@ -22,6 +22,7 @@ import {
 import { advance } from './sim.js';
 import { tool, startTool, stopTool, toolTap, addDrawn, removeDrawn, toolCard, drawTool, settle } from './roadtool.js';
 import { drawNames } from './namesmap.js';
+import { askGrant } from './grantui.js';
 import { askName, offerNames, closeNaming } from './nameui.js';
 import { escapeHtml } from './names.js';
 import { shoreAct } from './marinaui.js';
@@ -822,6 +823,15 @@ $('b-lots').addEventListener('click', (ev) => {
   setAllB(b.dataset.b === '1');
   refreshPanel();
 });
+/** Another starting grant, while nothing has been bought. */
+function changeGrant() {
+  if (game.sim || busy) return;
+  askGrant({ lake: lake?.status === 'ok' ? lake : null, go: 'Take' }, (id) => {
+    setGrant(id);
+    if (game.phase === 'lots') refreshPanel(); else if (dam) render(); else updateHud();
+  });
+}
+$('kpis').addEventListener('click', (ev) => { if (ev.target.closest('[data-fix=grant]')) changeGrant(); });
 /** Lower the dam until what is left covers `keep`: the highest dam that fits, down to the smallest usable lake. */
 function lowerToFit(keep) {
   const at = (ft) => {
@@ -838,6 +848,7 @@ function lowerToFit(keep) {
 $('site-body').addEventListener('click', (ev) => {
   const fix = ev.target.closest('[data-fix]')?.dataset.fix;
   if (!fix || !lake) return;
+  if (fix === 'grant') { changeGrant(); return; }
   if (fix === 'dropB') { setAllB(false); refreshPanel(); return; }
   const need = game.phase === 'lots' ? budgetLots(lake).need : 0; // the real plan's land and first road, once there is one
   if (game.phase === 'lots') $('to-dam').click();

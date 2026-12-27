@@ -21,6 +21,13 @@ Open a site directly with `#site=lat,lon`, e.g. `/#site=40.84,-92.88`.
 - **Dam**: tapping snaps to the nearest stream (flow accumulation after pit filling), places a wall across the valley, and fills everything upstream below the water level. Water spilling around the wall is flagged.
 - **Numbers**: acres, shoreline (stair-step corrected), depth and volume come from the grid. Costs use placeholder prices in `src/constants.js`; they are not researched.
 
+## The starting grant
+
+- "Scout this spot" asks which grant to start with (`src/grantui.js`); it can be changed from the Grant figure or the Budget until the land is bought.
+- Sizes, goals, dates and shares are one table, `STARTER_GRANTS` in `src/constants.js`. The shares of a grant must add up to what it holds above the first one (a test checks this).
+- `src/starter.js` holds the rules: a goal met by the end of its year keeps its share, a goal missed becomes a state loan of `STATE_PAYBACK` times its share. State is `sim.town.starter`; older saves have none and play as the first grant.
+- The numbers come from replays on 16 real spots with a simulated player. Rerun them when prices or income change.
+
 ## A bigger lake
 
 - "Plan a dam downstream" (Dam panel) pauses the clock and reuses the dam and lot screens. The new dam holds the same water level, so it is taller; a lake can grow several times.

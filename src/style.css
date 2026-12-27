@@ -208,3 +208,21 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 .name-row { display:flex; gap:6px; padding:6px 8px; } .name-row input { flex:1; min-width:0; height:34px; font:inherit; font-size:16px; padding:0 6px; border:1px solid #8fa197; border-radius:2px; background:#fff; color:var(--ink); }
 .name-ideas { display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:0 8px; } .name-ideas button { overflow:hidden; text-overflow:ellipsis; padding:4px 6px; }
 .name-foot { display:flex; justify-content:space-between; padding:6px 8px; }
+
+/* the starting grant */
+.grants { position:fixed; inset:0; z-index:1200; display:flex; align-items:flex-end; justify-content:center; background:rgba(19,23,21,.55); }
+.g-sheet { display:flex; flex-direction:column; width:100%; max-height:calc(100dvh - 24px); background:var(--paper); padding-bottom:env(safe-area-inset-bottom); }
+.g-sheet > .ttl { align-items:center; } .g-list { overflow:auto; }
+.g-card { border-bottom:1px solid var(--rule); border-left:3px solid transparent; } .g-card.on { border-left-color:var(--go); }
+.g-pick { display:flex; align-items:center; gap:10px; width:100%; min-height:44px; padding:5px 10px; text-align:left; background:var(--paper); color:var(--ink); border:0; border-radius:0; white-space:normal; } .g-card.on .g-pick { background:#d9e8df; }
+.g-pick span { flex:1; } .g-pick b { font-weight:650; } .g-pick small { display:block; font-weight:400; font-size:11px; color:var(--soft); } .g-pick small.bad { color:var(--bad); }
+.g-pick .g-size { font-size:15px; font-variant-numeric:tabular-nums; }
+.g-goals th, .g-goals td { padding:3px 10px; border-bottom:1px solid var(--rule); font-weight:400; text-align:right; white-space:nowrap; } .g-goals th { text-align:left; white-space:normal; width:100%; } .g-goals td:last-child { font-weight:600; }
+.g-goals thead th, .g-goals thead td, .g-goals small { color:var(--soft); font-size:11px; } .g-goals thead td:last-child { font-weight:400; } .g-goals small { display:block; }
+.g-goals .bad small { color:var(--bad); } .g-goals td.met { color:var(--good); } .g-goals td.missed { color:var(--bad); }
+.g-bar { display:block; height:4px; margin:2px 0; background:var(--rule); } .g-bar i { display:block; height:100%; background:var(--good); }
+.g-foot { display:flex; align-items:center; gap:8px; padding:6px 8px; border-top:1px solid var(--rule); } .g-foot .note { flex:1; padding:0 2px; } .g-foot button { min-height:36px; }
+#kpis .kpi-btn { flex:1 1 auto; min-width:0; min-height:0; text-align:left; background:none; color:var(--ink); border:0; border-right:1px solid var(--rule); border-radius:0; padding:3px 6px; line-height:1.35; }
+.kv td .small { margin:-2px 4px -2px 0; }
+@media (min-width:700px) { .grants { align-items:center; } .g-sheet { width:560px; border:1px solid #0005; border-radius:3px; } }
+@media (min-width:900px) { #kpis .kpi-btn { flex:0 0 auto; min-width:76px; padding:3px 12px; border-right:0; border-left:1px solid var(--rule); } }

@@ -5,6 +5,8 @@ import { openSite, nearestTown } from './site.js';
 import { gradeSite } from './grade.js';
 import { gradeHtml, loadingHtml, errorHtml } from './gradecard.js';
 import { loadData } from './data.js';
+import { askGrant, gradeCame } from './grantui.js';
+import { setGrant, resetGame } from './plan.js';
 
 const $ = (id) => document.getElementById(id);
 let picked = null;
@@ -15,12 +17,13 @@ const selectedMsg = () => nearestTown(picked.lat, picked.lon) || 'Spot selected.
 let gradeToken = 0;
 let gradeTimer = 0;
 const grades = new Map(); // finished grades by position, so tapping the same spot again is free
+const keyOf = (lat, lon) => `${lat.toFixed(4)},${lon.toFixed(4)}`;
 async function showGrade(lat, lon) {
   const token = ++gradeToken;
   clearTimeout(gradeTimer);
   const el = $('grade');
   el.classList.remove('hidden');
-  const key = `${lat.toFixed(4)},${lon.toFixed(4)}`;
+  const key = keyOf(lat, lon);
   if (grades.has(key)) { el.innerHTML = gradeHtml(grades.get(key)); return; }
   el.innerHTML = loadingHtml(0);
   gradeTimer = setTimeout(async () => { // a short wait, so quick repeat taps do not each start a download
@@ -29,7 +32,7 @@ async function showGrade(lat, lon) {
       const g = await gradeSite(lat, lon, { onProgress: (f) => token === gradeToken && (el.innerHTML = loadingHtml(f)) });
       grades.set(key, g);
       window.__lastGrade = g; // test hook
-      if (token === gradeToken) el.innerHTML = gradeHtml(g);
+      if (token === gradeToken) { el.innerHTML = gradeHtml(g); gradeCame(g); }
     } catch (e) {
       console.error('grade', e);
       if (token === gradeToken) el.innerHTML = errorHtml;
@@ -58,9 +61,14 @@ window.__map = map; // for tests
 
 $('scout-btn').addEventListener('click', () => {
   if (!picked) return;
-  $('scout').classList.add('hidden');
-  $('site').classList.remove('hidden');
-  openSite(picked.lat, picked.lon);
+  const { lat, lon } = picked;
+  resetGame(); // the last game is saved; a new one starts with its grant
+  askGrant({ grade: grades.get(keyOf(lat, lon)), go: 'Start with' }, (id) => {
+    setGrant(id);
+    $('scout').classList.add('hidden');
+    $('site').classList.remove('hidden');
+    openSite(lat, lon);
+  });
 });
 $('back').addEventListener('click', () => {
   $('site').classList.add('hidden');

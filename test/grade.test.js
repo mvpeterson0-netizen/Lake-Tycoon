@@ -33,7 +33,9 @@ test('a smaller grant gives a smaller or equal lake, and can become too costly',
   assert.ok(!small.afford || small.afford.acres <= big.afford.acres);
   const tiny = gradeDem(dem, 1000);
   assert.equal(tiny.status, 'too-costly');
-  assert.equal(gradeWord(tiny).word, 'Too costly to start');
+  assert.equal(gradeWord(tiny).word, 'Needs a bigger grant'); // a real grant buys a lake here
+  const steep = { ...tiny, rows: tiny.rows.map((r) => ({ ...r, total: r.total + 1e9 })) };
+  assert.equal(gradeWord(steep).word, 'Too costly to start');
 });
 
 test('the tapped spot on an existing lake is reported, not graded', () => {

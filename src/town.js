@@ -2,7 +2,7 @@
 // special assessments, loans, grants paid in parts, and lake expansions. No screen code; every number is in constants.js.
 // All of it lives in `sim.town`, plain data that can be saved as it is. A sim without `town` plays by the older rules.
 import {
-  TASTE_SPREAD, MOOD_FADE, SERVICES, ROAD_WEAR_PER_YEAR, ROAD_WEAR_SPREAD, ROAD_TODO_BELOW, REPAVE_PER_FT,
+  GOAL_NEAR_MONTHS, TASTE_SPREAD, MOOD_FADE, SERVICES, ROAD_WEAR_PER_YEAR, ROAD_WEAR_SPREAD, ROAD_TODO_BELOW, REPAVE_PER_FT,
   PETITION_SHARE, PETITION_MIN_HOMES, PETITION_MONTHS, PETITION_MOOD, PETITION_REST_MONTHS,
   INCIDENTS, INCIDENT_HOMES, INCIDENT_MAX_CHANCE, INCIDENT_MAX_OPEN, CREW_COST_MIN, CREW_COST_MAX,
   LOT_SIZES, DEMAND_MIN, DEMAND_MAX, DEMAND_MONTHS,
@@ -19,10 +19,11 @@ import { lotName } from './economy.js';
 import { COMPLAINTS, complaints, damGrade, roadKey, moodContext, moodParts, mod, acresPerBoat, crowdNow, crowdValue, propertyValue, valueNow, BASE_MOOD } from './mood.js';
 import { CHOICES, choiceTitle, choiceOptions, effectLines } from './choices.js';
 import { stepMarina, marinaGrantTotal, loseBuildings, slipsRented, slipsOpen } from './marina.js';
+import { newStarter, stepStarter, starterGoals } from './starter.js';
 import { newStory, scores, sway, fadeStory, storySales, storySpending, storyIncidents, naturalWater, askWeight } from './story.js';
 
 const newDam = (cost) => ({ cost, condition: DAM_START_RATING, rating: DAM_START_RATING, upkeep: 'standard', order: null, drainLeft: 0, failures: 0 });
-export function newTown({ damCost = 0, acres = 0, seed = 1 } = {}) {
+export function newTown({ damCost = 0, acres = 0, seed = 1, grant = null } = {}) {
   return {
     dice: (seed ^ 0x5bd1e995) | 0, // its own dice, so the older rules roll the same numbers with or without these
     nextId: 1, dam: newDam(damCost), services: {}, roads: {}, incidents: [],
@@ -32,6 +33,7 @@ export function newTown({ damCost = 0, acres = 0, seed = 1 } = {}) {
     acres, water: WATER_NATURAL, mods: [], choices: [], choiceRest: {}, choiceMood: 0, gambles: [], promise: null, story: newStory(seed),
     busy: 0, seenOffer: 1, seenId: 1, askedRepave: false,
     peakPop: 0, profits: [], marinaMonths: 0,
+    starter: grant ? newStarter(grant) : null, // the grant the game began with and its goals, see starter.js
   };
 }
 /** Fill in whatever an older save lacks. `rules` turns these rules on for a save from before they existed. */
@@ -205,6 +207,10 @@ export function borrow(sim, amount, room = loanRoom(sim)) {
   sim.town.loans.push({ id: sim.town.nextId++, amount, balance: amount, payment: loanTerms(amount).payment });
   earn(sim, 'loanIn', amount);
   return true;
+}
+/** Grant money the state wants back: owed like any other loan, but no cash comes in for it. */
+function owe(sim, amount) {
+  sim.town.loans.push({ id: sim.town.nextId++, amount, balance: amount, payment: loanTerms(amount).payment, state: true });
 }
 /** Pay a loan off early, in full or in part. The monthly payment stays the same, so a part payment ends the loan sooner. */
 export function repayLoan(sim, id, amount = Infinity) {
@@ -523,6 +529,7 @@ export function townMonth(sim, m) {
   t.profits = [...t.profits, operating(sim.ledger)].slice(-12);
   t.marinaMonths = t.marina?.open && pop >= MARINA_GRANT.opens && yearProfit(t) > 0 ? t.marinaMonths + 1 : 0;
   payGrants(sim);
+  stepStarter(sim, m, { tell, lend: (amount) => owe(sim, amount) });
 }
 
 // ---------- to do ----------
@@ -550,6 +557,9 @@ export function townRequests(sim) {
   for (const p of t.petitions) {
     const left = Math.max(1, p.due - m + 1);
     out.push({ kind: 'petition', id: p.id, cause: p.cause, urgency: 80, text: `Petition: ${COMPLAINTS[p.cause].toLowerCase()}, ${left} ${left === 1 ? 'month' : 'months'} left` });
+  }
+  for (const q of starterGoals(sim)) {
+    if (q.state === 'open' && q.left > 0 && q.left <= GOAL_NEAR_MONTHS) out.push({ kind: 'goal', id: q.id, urgency: 72, text: `${q.text} by the end of year ${q.year}: ${q.now}, ${q.left} ${q.left === 1 ? 'month' : 'months'} left` });
   }
   if (t.dam.order) out.push({ kind: 'dam', cost: t.dam.order.cost, urgency: 60, text: `Dam rated ${damGrade(t.dam.rating).name.toLowerCase()}, repair $${Math.round(t.dam.order.cost / 1000)}k` });
   const worn = wornRoads(sim);

@@ -3,7 +3,7 @@
 import { placeDam, computeLake, hydrology, damBaseElevation, flowDirection } from './flood.js';
 import { floodedRoads } from './lots.js';
 import { fourLaneMove } from './economy.js';
-import { STARTER_GRANT, M_PER_FT, FREEBOARD_M, RING_LAND_COST_PER_ACRE, LAND_COST_PER_ACRE, SQM_PER_ACRE, M3_PER_YD3, lotDepthFt } from './constants.js';
+import { STARTER_GRANTS, STARTER_GRANT, M_PER_FT, FREEBOARD_M, RING_LAND_COST_PER_ACRE, LAND_COST_PER_ACRE, SQM_PER_ACRE, M3_PER_YD3, lotDepthFt } from './constants.js';
 
 // ---- grading placeholders (tune freely; none are researched) ----
 export const GRADE_ZOOM = 13;            // elevation tile zoom for the estimate (the site view uses 14): 4 tiles, about 400 KB
@@ -192,11 +192,14 @@ export function summarise(rows, grant = STARTER_GRANT, extra = [], dig = null) {
   return { status, rows, starter, best, afford, grow, options, open, at10, grant, budget };
 }
 
+/** The smallest starting grant that buys a lake here, or null when none does. */
+export const smallestGrant = (rows) => STARTER_GRANTS.find((x) => summarise(rows, x.amount).afford) || null;
+
 /** A word for how good the site is for the starter grant. Based on lots the grant can pay for. */
 export function gradeWord(g) {
   if (g.status === 'existing-lake') return { word: 'Existing lake', tone: 'bad' };
   if (g.status === 'no-lake') return { word: 'Not a lake site', tone: 'bad' };
-  if (g.status === 'too-costly') return { word: 'Too costly to start', tone: 'bad' };
+  if (g.status === 'too-costly') return smallestGrant(g.rows) ? { word: 'Needs a bigger grant', tone: 'ok' } : { word: 'Too costly to start', tone: 'bad' };
   // Lots the grant buys today, raised a little when the site has room to grow later.
   const lots = g.afford.lots * (1 + GROWTH_BONUS * (g.grow ? g.grow.tier : 0));
   if (lots >= 120) return { word: 'Excellent', tone: 'good' };
