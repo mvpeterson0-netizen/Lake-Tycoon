@@ -5,9 +5,12 @@ import { wetness, planDock, dockPoints, waterLoops, pierSpot, pierPoints, pierLe
 import { drawMarina, drawRestaurant } from './marina-art.js';
 import { drawShoreWorks } from './shoreworks.js';
 import { drawDirt } from './worksart.js';
-import { roadShare, siteShare } from './works.js';
+import { added, placeAdded } from './amenities.js';
+import { drawAdded, drawTrail, beside } from './amenityart.js';
+import { roadShare, siteShare, addedShare } from './works.js';
 import { marinaBoats, slipsRented } from './marina.js';
 import { lotButtons, buildingCard, planningCard, marinaIdeas, ghosts } from './marinaui.js';
+import { SHOWS } from './shows.js';
 import { data, riversFor } from './data.js';
 import { closeGaps, rehang, drawCost } from './roadtool.js';
 import { newNames, escapeHtml } from './names.js';
@@ -823,6 +826,47 @@ function drawBuildings(ctx, toScreen, s) {
     if (b.ghost) { polyPath(ctx, toScreen, b.l.poly); ctx.strokeStyle = '#ff9a1f'; ctx.lineWidth = 2; ctx.stroke(); }
   }
 }
+const isWay = (r) => !r.lots && !r.ring; // leads in from the public road
+/** What the player has added, each with its spot on the map: [{ id, p, share }]. The spots are found when first needed and then kept. */
+export function additions() {
+  const sim = game.sim, t = sim?.town;
+  if (!t || game.phase !== 'sell') return [];
+  const list = added(t);
+  if (!list.length) return [];
+  const { water, wet } = waterNow(), n = game.dem.n, roads = [...game.segs, ...game.links.filter((l) => !l.stub)].filter((r) => r.active && r.built);
+  const key = `${list.map((a) => a.id)}|${game.lots.length}|${roads.length}`;
+  if (docks.added !== key || t.places !== docks.places) {
+    placeAdded(t, { n, water, wet, elev: game.dem.elev, lots: game.lots.filter((l) => !l.gone), roads: roads.map((r) => ({ pts: r.pts, way: isWay(r) })), shore: waterLoops(water, n, wet), dam: game.filling?.dam || window.__site?.ends() });
+    docks.added = key; docks.places = t.places;
+  }
+  return list.map(({ id, from }) => ({ id, p: t.places[id], share: addedShare(sim, from) }));
+}
+/** The walking trail: beside the main road, on the side away from the lake. */
+let trail = { key: '' };
+export function trailLines() {
+  if (!game.sim?.town?.services.trail) return [];
+  const roads = [...game.segs, ...game.links.filter((l) => !l.stub && l.ring)].filter((r) => r.active && r.built), key = `${roads.length}.${roads.reduce((a, r) => a + r.pts.length, 0)}.${game.dem.n}`;
+  if (trail.key !== key || trail.water !== game.net.water) {
+    const { wet } = waterNow();
+    trail = { key, water: game.net.water, lines: chainRoads(roads).map((pts) => { const inland = pts.filter((p, i) => i && wet(...beside([pts[i - 1], p], 3)[1]) > 0.5).length > pts.filter((p, i) => i && wet(...beside([pts[i - 1], p], -3)[1]) > 0.5).length ? -1 : 1; return beside(pts, inland * 0.72); }) };
+  }
+  return trail.lines;
+}
+function drawAdditions(ctx, toScreen, s) {
+  for (const { id, p, share } of additions()) if (p) drawAdded(ctx, toScreen, id, p, s, share);
+  const t = game.sim?.town;
+  if (!t) return;
+  for (const q of t.shows) if (SHOWS[q.type]?.[q.opt]?.fix === 'double') for (const id of q.lots || []) { // a second berth on the other side
+    const l = game.lots[id], d = l?.home && dockOf(l, l.home.level);
+    if (d?.boat && dockPoints({ ...d, side: -d.side }).every((o) => o.out < 0.5 || waterNow().wet(o.x, o.y) > 0.62)) drawDock(ctx, toScreen, l, { ...d, side: -d.side, head: true }, s);
+  }
+  const rest = t.rest && game.lots[t.rest.lot];
+  if (rest && !rest.gone && added(t).some((a) => a.id === 'soundwall')) { // along the sides and back of the restaurant
+    const P = rest.poly, half = Math.max(1, Math.floor(P.length / 2) - 1);
+    ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+    for (const [w, c] of [[0.2, 'rgba(6,12,14,0.45)'], [0.12, 'rgb(150,112,78)']]) { ctx.strokeStyle = c; ctx.lineWidth = Math.max(1, w * s); for (const [a, b] of [[P[half], P[half + 1]], [P[P.length - 1], P[0]]]) { linePath(ctx, toScreen, [a, b]); ctx.stroke(); } }
+  }
+}
 /** The dock for a home of this level, or null. Worked out once for the lake as it stands; neighbours' docks never touch. */
 export function dockOf(l, level) {
   if (l.row === 'B') return null; // across the road
@@ -877,6 +921,7 @@ export function drawPlat(ctx, toScreen, s, px = 1, lines = false) {
     ctx.stroke();
   }
   if (game.net && !game.flatGround) clearWater(ctx, toScreen, s); // without WebGL the lake is painted on this very canvas
+  if (sell) { const line = trailLines(); if (line.length) drawTrail(ctx, toScreen, line, s); }
   ctx.lineCap = 'round';
   const roads = [...game.links.filter((l) => !l.stub), ...game.segs.filter((g) => !((sell || !isDraft(g)) && game.runs[g.run].unreachable))];
   drawStreets(ctx, toScreen, chainRoads(roads.filter((r) => r.active && r.built && roadShare(game.sim, r) >= 1)), rw, s); // the ones being built: lively.js
@@ -903,6 +948,7 @@ export function drawPlat(ctx, toScreen, s, px = 1, lines = false) {
   }
   const homes = game.lots.filter((l) => l.active && l.home), going = game.lots.filter((l) => l.active && l.build);
   for (const l of homes) drawDock(ctx, toScreen, l, dockOf(l, l.home.level), s, false); // the boats at them: lively.js
+  if (sell) drawAdditions(ctx, toScreen, s);
   if (game.sim?.town) drawBuildings(ctx, toScreen, s);
   for (const l of homes) drawHouse(ctx, toScreen, l, frameOf(l), s, px, l.home.work ? jobShare(game.sim, l.home.work) : null);
   for (const l of going) drawHouse(ctx, toScreen, l, frameOf(l), s, px, jobShare(game.sim, l.build));
@@ -1365,6 +1411,7 @@ export function shiftGrowth(off, n) {
   const g = game.growing;
   Grow.shiftTown({ lots: game.lots, segs: game.segs, links: game.links }, off);
   Grow.shiftTown(g.keep, off);
+  for (const p of Object.values(game.sim.town.places)) { p.x += off; p.y += off; }
   g.oldWater = Grow.padMask(g.oldWater, n, off);
   g.net = { water: g.oldWater };
   game.loops = null;

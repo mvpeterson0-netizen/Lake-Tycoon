@@ -1,7 +1,7 @@
 // Everything that moves on the map: boats, crews at work, cars, and what the player's answers bring to the lake (shows.js).
 // Two canvases of their own, so the map itself is not redrawn for them: `water` lies under the docks and houses, `air` over them.
 // Motion runs on its own clock, which site.js moves on only while the game runs, faster at 2x and 4x. It never touches the rules.
-import { game, buildings, dockOf, waterNow, shorePath } from './plan.js';
+import { game, buildings, dockOf, shorePath, additions, trailLines } from './plan.js';
 import { lotFrame, houseAt, houseHalf, chainRoads, rng, inPoly } from './art.js';
 import { dockParts, dockPoints, pierPoints } from './docks.js';
 import { createFleet } from './fleet.js';
@@ -34,7 +34,8 @@ export function createLively(water, air) {
     const sim = game.sim, town = sim.town, { water: cells } = game.net, n = game.dem.n;
     if (seen.sim !== sim) { reset(); seen.sim = sim; }
     const piers = town ? buildings().filter((b) => !b.ghost) : [], homes = game.lots.filter((l) => l.active && l.home);
-    const sig = `${n}.${homes.map((l) => `${l.id}:${l.home.level}`)}|${piers.map((b) => `${b.l.id}${b.kind}${b.slips}`)}`;
+    const extra = town ? additions().filter((a) => a.p) : [];
+    const sig = `${extra.map((a) => a.id)}/${n}.${homes.map((l) => `${l.id}:${l.home.level}`)}|${piers.map((b) => `${b.l.id}${b.kind}${b.slips}`)}`;
     const fresh = !fleet;
     if (fresh) fleet = createFleet(11 + homes.length);
     if (seen.cells !== cells || seen.sig !== sig) {
@@ -49,8 +50,10 @@ export function createLively(water, air) {
         const u = (b[0] + b[2]) / 2, v = b[1] + 0.5;
         docks.push({ id: l.id, x: d.x + d.dx * v - d.dy * u, y: d.y + d.dy * v + d.dx * u, a: Math.atan2(-d.dx, d.dy), dx: d.dx, dy: d.dy, tone: rng(l.id + 77)(), empty: !l.home.occupied });
       }
+      for (const { id, p } of extra) if (['beach', 'ramp', 'dock', 'dock2'].includes(id)) for (let v = 0; v < (id === 'beach' ? 1.7 : id === 'ramp' ? 1.4 : 3.2); v += 0.5) for (let u = -p.size; u <= p.size; u += 0.5) solid.push({ x: p.x + p.dx * v - p.dy * u, y: p.y + p.dy * v + p.dx * u });
       fleet.setWater(cells, n, solid);
-      fleet.setDocks(docks, piers.filter((b) => b.kind === 'marina' && b.usable > 0).map((b) => ({ x: b.spot.x + b.spot.dx * (b.spot.len + 1.6), y: b.spot.y + b.spot.dy * (b.spot.len + 1.6) })));
+      fleet.setDocks(docks, [...piers.filter((b) => b.kind === 'marina' && b.usable > 0).map(({ spot }) => ({ x: spot.x + spot.dx * (spot.len + 1.6), y: spot.y + spot.dy * (spot.len + 1.6) })),
+        ...extra.filter((a) => a.id === 'ramp').map(({ p }) => ({ x: p.x + p.dx * 2.2, y: p.y + p.dy * 2.2 }))]); // the ramp puts boats on the lake too
       for (const s of scenes.values()) s.stale = true;
     }
     const dry = !town || drained(sim), each = dry ? Infinity : acresPerBoat(sim);
@@ -343,6 +346,7 @@ export function createLively(water, air) {
       if (!seenAt(x, y)) continue;
       ax.globalAlpha = Math.max(0, Math.min(1, c.fade)); machine(ax, toScreen, s, 'pickup', x - Math.sin(dir) * 0.19, y + Math.cos(dir) * 0.19, dir, now, k, c.tone); ax.globalAlpha = 1;
     }
+    drawVisitors(toScreen, s, now, seenAt);
     const list = [...scenes.values()];
     for (const q of list) if (q.lot && !q.lot.gone) drawAshore(q, toScreen, s, now);
     if (dusk > 0.01) { // evening for the fireworks: lights come on in the houses
@@ -360,6 +364,25 @@ export function createLively(water, air) {
       const w = ax.measureText(q.name).width + 12, up = Math.max(22, s * (q.at ? 2 : 1.2) + 12);
       ax.fillStyle = 'rgba(14,20,18,0.78)'; ax.fillRect(X - w / 2, Y - up - 8, w, 16); ax.fillStyle = '#fff'; ax.fillText(q.name, X, Y - up + 0.5); ax.textAlign = 'start';
     }
+  }
+  /** People at the beach, on the dock and the playground, walking the trail; crews while those are being built. */
+  function drawVisitors(toScreen, s, now, seenAt) {
+    if (s < 3) return;
+    const pop = population(game.sim), dry = drained(game.sim), at = (p, u, v) => [p.x + p.dx * v - p.dy * u, p.y + p.dy * v + p.dx * u];
+    for (const { id, p, share } of additions()) {
+      if (!p || !seenAt(p.x, p.y)) continue;
+      if (share < 1) { const [X, Y] = toScreen(p.x, p.y); crew(toScreen, s, p.x - p.dx * 0.8, p.y - p.dy * 0.8, p.size * 0.6, 0.6, p.dx, p.dy, share, 5, 4); machine(ax, toScreen, s, 'digger', ...at(p, p.size * 0.5, -0.9), 0.6, now, 1.2); bar(X, Y - Math.max(14, s * 2), 30, share); continue; }
+      const r = rng(Math.round(p.x * 13 + p.y * 7)), some = (most) => Math.min(most, 2 + Math.round((pop / 120) * most));
+      if (id === 'beach') for (let i = 0, k = some(16); i < k; i++) {
+        const swims = i % 3 === 0 && !dry, u = (r() - 0.5) * p.size * 1.5, v = swims ? 0.6 + r() * 0.6 : -r() * p.back * 0.7 + 0.1, q = r() * 9, [x, y] = at(p, u + (swims ? 0.2 : 0.07) * Math.sin(now * 0.4 + q), v + (swims ? 0.12 : 0.05) * Math.cos(now * 0.33 + q));
+        if (swims) { const [X, Y] = toScreen(x, y); ax.strokeStyle = 'rgba(224,236,240,0.5)'; ax.lineWidth = 0.7; ax.beginPath(); ax.arc(X, Y, s * (0.1 + 0.05 * ((now * 0.6 + q) % 1)), 0, 7); ax.stroke(); }
+        person(ax, toScreen, s, x, y, HATS[i % HATS.length], 0.8);
+      }
+      if (id === 'dock' || id === 'dock2') for (let i = 0, k = some(5); i < k; i++) { const lap = Math.abs(((now * 0.03 + r()) % 2) - 1); person(ax, toScreen, s, ...at(p, i % 2 ? (r() - 0.5) * 1 : 0.04, i % 2 ? 1.9 * Math.min(1, p.size) : lap * 1.6), HATS[(i + 2) % HATS.length], 0.85); }
+      if (id === 'playground') for (let i = 0; i < 6; i++) person(ax, toScreen, s, ...at(p, 0.75 * Math.sin(now * (0.5 + i * 0.07) + i * 2), 0.6 * Math.cos(now * (0.42 + i * 0.09) + i)), HATS[i % HATS.length], 0.7);
+    }
+    const line = trailLines();
+    if (line.length) { const len = line.map(lineLength), all = len.reduce((a, v) => a + v, 0); for (let i = 0, k = Math.min(26, 3 + Math.round(pop / 25)); i < k; i++) { let v = ((i * 0.618) % 1) * all; const j = Math.max(0, len.findIndex((l) => (v -= l) < 0)), dir = i % 2 ? 1 : -1, w = ((((i * 0.37 + (now * dir * (i % 4 ? 0.13 : 0.3)) / len[j]) % 1) + 1) % 1), [x, y] = pointAt(line[j], w); if (seenAt(x, y)) person(ax, toScreen, s, x, y, HATS[i % HATS.length], 0.8); } }
   }
   function drawAshore(q, toScreen, s, now) {
     const l = q.lot, f = lotFrame(l), rest = l.site === 'rest';
@@ -385,6 +408,7 @@ export function createLively(water, air) {
     const r = sim.town?.rest;
     if (r && !r.done) k += `r${Math.floor(siteShare(sim, r.build, true) * 30)} `;
     k += (seen.going || []).filter((g) => roadShare(sim, g.of) < 1).length;
+    if (sim.town) k += additions().filter((a) => a.share < 1).map((a) => `${a.id}${Math.floor(a.share * 20)}`);
     return `${k}d${Math.floor((game.filling ? newDamShare(sim) : firstDamShare(sim)) * 40)}`;
   }
   return { step, draw, resize, reset, stage, get fleet() { return fleet; }, get scenes() { return scenes; }, get cars() { return cars; }, get time() { return t; } };

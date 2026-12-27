@@ -30,7 +30,8 @@ export function newTown({ damCost = 0, acres = 0, seed = 1 } = {}) {
     petitions: [], petitionMood: 0, petitionRest: {}, assessMood: 0, lastAssess: null,
     demand: Object.fromEntries(LOT_SIZES.map((s) => [s.id, 1])),
     loans: [], grants: {}, expansions: [], marina: null, rest: null, // the last two: see marina.js
-    acres, water: WATER_NATURAL, mods: [], choices: [], choiceRest: {}, choiceMood: 0, gambles: [], promise: null, story: newStory(seed), shows: [], // shows: answers that can be seen on the map for a while (shows.js)
+    acres, water: WATER_NATURAL, mods: [], choices: [], choiceRest: {}, choiceMood: 0, gambles: [], promise: null, story: newStory(seed), places: {}, began: {}, // where the player's additions stand and when work on them began (amenities.js)
+    shows: [], // shows: answers that can be seen on the map for a while (shows.js)
     busy: 0, seenOffer: 1, seenId: 1, askedRepave: false,
     peakPop: 0, profits: [], marinaMonths: 0,
   };
@@ -75,6 +76,7 @@ export function buildService(sim, id) {
   if (!s || !ready(sim, s.cost) || sim.town.services[id]) return false;
   spend(sim, 'services', s.cost);
   sim.town.services[id] = true;
+  sim.town.began[id] = sim.day;
   return true;
 }
 
@@ -432,7 +434,7 @@ export function choose(sim, id, index) {
 function settle(sim, c, index) {
   const t = sim.town, o = choiceOptions(c)[index];
   applyEffects(sim, o, c.lots);
-  t.shows = addShow(t.shows, c.type, index, sim.day);
+  t.shows = addShow(t.shows, c.type, index, sim.day, c.lots);
   if (o.gamble) t.gambles.push({ type: c.type, lots: c.lots, left: o.gamble.after, won: roll(t) < o.gamble.chance, win: o.gamble.win, lose: o.gamble.lose, text: o.gamble.text });
   t.choices = t.choices.filter((x) => x !== c);
 }

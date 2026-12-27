@@ -10,7 +10,13 @@ const C = (size, name, more) => ({ scene: 'festival', days: 9, size, name, ...mo
 const P = (name, more) => ({ scene: 'party', days: 14, size: 0.6, name, ...more });
 const RING = { scene: 'buoys', days: 24 * MONTH };
 const PATROL = (months) => ({ scene: 'patrol', days: months * MONTH });
+/** Something built, there for good: amenities.js finds its spot. */
+const B = (fix) => ({ scene: `built:${fix}`, fix, days: 1e6 });
 export const SHOWS = {
+  sleepy: [B('playground'), P('Movie night', { every: 1, months: 6, days: 6 })],
+  retreat: [B('cabin')], cabins: [B('cabins'), B('cabins')], trespass: [B('gate')], tower: [B('tower'), B('pine')], dish: [B('tower2')],
+  solar: [B('solar'), B('solarshore')], wetfield: [B('wildlife'), B('storage')], ads: [{ ...B('billboard'), days: 12 * MONTH }],
+  deckbandlate: [B('soundwall')], dock: [{ ...B('double'), many: true }, { ...B('double'), many: true }], dockrow: [null, B('dock2')], runoff: [{ scene: 'reeds', days: 48 * MONTH }],
   tournament: [T(0.7, 'Fishing tournament'), T(0.3, 'Residents\' tournament')],
   bigclub: [T(1, 'Weekend tournament'), T(0.5, 'Club tournament')],
   tour: [T(1, 'Bass tour', { every: 12, months: 60 }), T(1, 'Bass tour')],
@@ -20,7 +26,6 @@ export const SHOWS = {
   outgrown: [F(1, 'Three-day fair', { ashore: true }), F(0.6, 'Lake festival')],
   concert: [C(0.8, 'Concert', { every: 1, months: 18 }), C(0.8, 'Concert')],
   cookout: [P('Cookout'), P('Cookout'), null, P('Cookout')],
-  sleepy: [null, P('Movie night', { every: 1, months: 6, days: 6 })],
   deckband: [P('Live music', { every: 1, months: 6, days: 8, at: 'rest' }), P('Live music', { at: 'rest' })],
   fishfry: [P('Fish fry', { at: 'rest' }), P('Fish fry', { at: 'rest', size: 1 })],
   stand: [{ scene: 'stand', days: 24 * MONTH }],
@@ -40,18 +45,18 @@ export const SHOWS = {
 export const ASKED = { weeds: 'weeds', algae: 'scum', collision: 'wreck', fuelspill: 'slick' };
 
 /** The list with a new answer on it. The same scene started again takes the older one's place; ones long over are dropped. */
-export function addShow(shows, type, opt, day) {
+export function addShow(shows, type, opt, day, lots = []) {
   const d = SHOWS[type]?.[opt], left = (shows || []).filter((s) => s.until > day && SHOWS[s.type]?.[s.opt]);
   if (!d) return left;
   const until = day + (d.every ? d.months * MONTH : d.days);
-  return [...left.filter((s) => SHOWS[s.type][s.opt].scene !== d.scene || SHOWS[s.type][s.opt].every), { type, opt, from: day, until }];
+  return [...left.filter((s) => SHOWS[s.type][s.opt].scene !== d.scene || SHOWS[s.type][s.opt].every || d.many), { type, opt, from: day, until, ...(d.many ? { lots } : {}) }];
 }
 /** What is on right now: [{ key, scene, share (0..1 of this showing), days, size, name, ... }]. */
 export function showsNow(town, day) {
   const out = [];
   for (const s of town?.shows || []) {
     const d = SHOWS[s.type]?.[s.opt];
-    if (!d || day < s.from || day >= s.until) continue;
+    if (!d || d.fix || day < s.from || day >= s.until) continue;
     const every = d.every ? d.every * MONTH : Infinity, turn = d.every ? Math.floor((day - s.from) / every) : 0, since = day - s.from - (turn ? turn * every : 0);
     if (since < d.days) out.push({ ...d, key: `${s.type}${s.opt}.${Math.round(s.from)}.${turn}`, share: since / d.days });
   }

@@ -2,6 +2,7 @@
 // All of it is drawn by code in cell coordinates (10 m). Houses are painted once per shape and direction, then stamped.
 
 import { dockParts } from './docks.js';
+import { inPoly, distSeg } from './geom.js';
 import { framing, damWorks, STAGES } from './worksart.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -50,18 +51,7 @@ export function lotFrame(l) {
   frames.set(l, f);
   return f;
 }
-export function inPoly(x, y, p) {
-  let c = false;
-  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
-    if ((p[i][1] > y) !== (p[j][1] > y) && x < ((p[j][0] - p[i][0]) * (y - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) c = !c;
-  }
-  return c;
-}
-export function distSeg(px, py, a, b) {
-  const vx = b[0] - a[0], vy = b[1] - a[1], l2 = vx * vx + vy * vy;
-  const t = l2 ? clamp(((px - a[0]) * vx + (py - a[1]) * vy) / l2, 0, 1) : 0;
-  return Math.hypot(px - (a[0] + t * vx), py - (a[1] + t * vy));
-}
+export { inPoly, distSeg };
 
 // ---------- houses ----------
 // shingle colours seen from the air: greys, browns, a few clay reds

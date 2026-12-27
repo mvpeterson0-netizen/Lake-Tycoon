@@ -17,6 +17,7 @@ import {
   budgetDam, budgetLots, kpis, lotsTable, pickCard, presetChips, frontageLabel, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
   startGrowth, cancelGrowth, shiftGrowth, fitTown, budgetGrow, buyGrowth, growBudget, finishGrowth, fillShare,
+  additions,
   layTo, layAll, plantBuy, rateSet, offerAct, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
 } from './plan.js';
 import { advance } from './sim.js';
@@ -955,6 +956,7 @@ $('site-body').addEventListener('click', (ev) => {
     const then = townAct(tb.dataset.town);
     if (then.grow) { planGrowth(); return; }
     if (then.tab) openTab(then.tab);
+    if (tb.dataset.town.startsWith('place:')) { const p = additions().find((a) => a.id === tb.dataset.town.slice(6))?.p; if (p) centerOn({ cx: p.x, cy: p.y }); } // show the player where it went
     if (then.lot != null) { game.sel = { type: 'lot', id: then.lot }; centerOn(game.lots[then.lot]); }
     syncServices();
     refreshPanel();
