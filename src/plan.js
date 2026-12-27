@@ -1247,7 +1247,7 @@ export function startGrowth(lake) {
   if (growBlock()) return false;
   for (const l of game.lots) l.frontFt ??= game.frontageFt;
   game.growing = {
-    n: game.sim.town.expansions.length + 1, lots: game.lots.length, keep: copy({ segs: game.segs, links: game.links, runs: game.runs }),
+    n: game.sim.town.expansions.length + 1, lots: game.lots.length, keep: copy({ segs: game.segs, links: game.links, runs: game.runs }), facing: game.lots.map((l) => l.link),
     front: game.frontageFt, bAll: game.bAll, depth: game.depthFt, net: game.net, flood: game.flood, acres: game.acres,
     oldWater: lake.water, level: lake.level, taken: [], hidden: [], bill: null, why: '',
   };
@@ -1261,6 +1261,7 @@ function undoDrafts() {
   for (const id of [...g.taken, ...g.hidden]) { delete game.lots[id].gone; delete game.lots[id].covered; }
   g.taken = []; g.hidden = [];
   Object.assign(game, { segs: k.segs, links: k.links, runs: k.runs });
+  game.lots.forEach((l, i) => { l.link = g.facing[i]; }); // B lots go back to facing the road they had
   computeActive();
 }
 export function cancelGrowth() {
