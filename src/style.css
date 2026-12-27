@@ -210,6 +210,8 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 
 /* planning a bigger lake: the dam's height follows from where it stands */
 #site.growing #height { display:none; }
+#dam-which:empty { display:none; }
+#dam-which .chip { font-size:11px; min-height:34px; }
 .req.grow { border-left-color:#3d7ea8; }
 
 /* price buttons, naming, the road tool */
