@@ -236,21 +236,38 @@ export const MARINA = {
   months: 6,                               // to build
   base: 120000, pierBase: 20000, perSlip: 6000, // building, ramp and parking; a later pier; each slip
   sizes: [10, 20, 40], perPier: 20, maxSlips: 200, // one lakefront lot holds one pier
-  rent: 100, rents: [0.75, 1, 1.4], rentSensitivity: 1.5, // $ a month at the fair rate; the player's choices; how fast demand falls as rent rises
-  store: 30, upkeep: 500, upkeepPerSlip: 10, // $ a month: fuel and store takings per rented slip; running costs
-  wantB: 0.4, wantA: 0.05,                 // share of homes that want a slip at the fair rate
+  rent: 125, rents: [0.67, 1, 1.4, 1.9], rentSensitivity: 2, // $ a month for 1; the player's choices; how fast demand falls as rent passes what people would pay
+  worthBase: 0.55, worthStar: 0.15,        // what people would pay, as a share of `rent`: 1 at 3 stars, 1.3 at 5
+  wantB: 0.4, wantA: 0.05,                 // share of homes that want a slip at the price they think it is worth
   visitorsPerAcre: 0.45, crowdPutsOff: 0.8, visitorsLike: { fish: 0.3, buzz: 0.2 }, // visitors who want one per lake acre; less when crowded; more or fewer by what the lake is known for
   fillShare: 0.25,                         // of the gap between wanted and rented slips closed each month
+  store: 20, upkeep: 350, upkeepPerSlip: 6, // $ a month: bait, ice and snacks per rented slip; insurance, power and phone; the same per slip
+  help: [{ pay: 0, slips: 12 }, { pay: 1400, slips: 40 }, { pay: 4200, slips: 120 }], // dock help: wages a month and the boats it can look after: nobody, part time, full time
+  helpBest: 0.5, helpSlope: 1.25, helpWorst: 1.2, helpEasy: 0.6, // rating: all the help boaters could want; how it falls as each helper gets more boats
+  care: { little: { pay: 3, to: 35 }, normal: { pay: 12, to: 78 }, thorough: { pay: 22, to: 96 } }, // pier upkeep: $ a slip a month, and the condition (0 to 100) it settles at
+  carePace: 0.06, careGood: 70, careMoves: 1, // how fast condition moves; the condition that neither helps nor hurts; rating at 100, and twice that at the worst
+  startRating: 3, ratingPace: 0.08, waterMoves: 0.4, crowdMoves: 0.9, // rating a new marina has; share of the gap closed a month; clear water; a crowded lake
+  fuelCost: 60000, fuelBoat: 9, fuelStars: 0.25, fuelHomes: 0.5, // fuel dock: price; profit a boat a month; rating; share of lakefront homes that fill up there
+  hireCost: 120000, hireBoats: 4, hireDays: 6, hirePrice: 240, hireKeep: 0.4, hireOut: 0.3, // boats to rent out: price for all; days each goes out a month at 3 stars; $ a day; share kept after fuel, repairs and insurance; out at a busy time
   residentBoats: 0.05, visitorBoats: 0.15, // boats out at a busy time per slip, on top of the home's own
-  moodA: 1, moodB: 4, visitorMood: { A: -8, B: -3 }, // open marina (B: when everyone who wants a slip has one); every slip let to visitors
+  moodA: 1, moodB: 4, visitorMood: { A: -8, B: -3 }, // open marina at 3 stars (B: when everyone who wants a slip has one); every slip let to visitors
   valueB: 0.05, growB: 1.5,                // B homes: extra value, and how much faster they add people
 };
 export const MARINA_GRANT = { opens: MARINA.opens, share: 0.25, max: 90000, months: 12 };
+// Checked against surveys of US restaurants (sources in the README): about $3,600 to build and $10,600 in yearly sales per seat, food 34% and wages 36% of sales.
 export const RESTAURANT = {
-  opens: 100, months: 6, cost: 120000,
-  perPerson: 45, perSlip: 70, passing: 1500, full: 36000, margin: 0.35, fixed: 3000, buzz: 0.2, // sales a month; the most one restaurant can serve; share kept; fixed costs; swing with how lively the lake is
-  startRepute: 0.85, reputeMin: 0.65, reputeMax: 1.3, reputeSwing: 0.16, reputePull: 0.08, // sales are multiplied by the reputation, which drifts
-  lease: 500, closeYear: 0.12, quitAfter: 6, letMonths: 4, // rented out: $ a month, chance a year of closing, losing months before giving up, months empty at least
-  mood: 3, emptyMood: -2,
+  opens: 100, months: 6, seatCost: 3600, sizes: [40, 80], crews: [2, 3, 5], // people it takes; $ a seat; seats; crew a shift for 40 seats
+  menus: {                                 // $ a guest, share of sales spent on food, guests one worker can look after a shift, appeal to residents and to outside guests, how much outside guests care about the rating
+    grill: { price: 16, food: 0.32, perWorker: 16, near: 1.1, far: 1, farPower: 1.3 },
+    family: { price: 22, food: 0.34, perWorker: 14, near: 1, far: 0.85, farPower: 1.6 },
+    supper: { price: 36, food: 0.37, perWorker: 10, near: 0.4, far: 0.8, farPower: 2.5 },
+  },
+  days: { weekends: { days: 13, shifts: 1, reach: 0.7 }, dinners: { days: 26, shifts: 1, reach: 1 }, allday: { days: 30, shifts: 2, reach: 1.3 } }, // days a month, shifts a day, share of possible trade it catches
+  visits: 2.2, visitsBoat: 3, outside: 320, outsideAcre: 0.8, outsideAcresMax: 600, farLikes: { buzz: 0.4, fish: 0.2 }, // meals a month per resident and per rented slip; outside guests, more on a bigger and better known lake
+  nearBase: 0.55, nearStar: 0.15, turns: 1.6, stretch: 1.4, drainedTrade: 0.4, luck: 0.08, // residents by rating; times a seat fills a shift; how far a crew can be pushed; trade left when the lake is empty; swing from month to month
+  shiftPay: 117, bills: 900, billsSeat: 8, billsShare: 0.06, // one worker for one shift (6.5 hours at $18 with taxes); power, insurance and repairs a month, per seat, and as a share of sales
+  startRating: 3, ratingPace: 0.08, easyLoad: 0.6, serviceBest: 0.75, serviceSlope: 1.9, serviceWorst: 1.4, waitHurts: 0.5, waterMoves: 0.3, crowdMoves: 0.3, regulars: 0.3, regularMonths: 36, // what moves the rating
+  rentShare: 0.06, rentLeast: 500, operatorNeeds: 300, closeYear: 0.12, quitAfter: 6, letMonths: 4, // rented out: share of sales as rent, profit an operator needs, chance a year of closing, losing months before giving up, months empty at least
+  mood: 3, emptyMood: -2,                  // residents' mood at 3 stars, and while it stands empty
 };
 export const MARINA_STORY = { visitors: { buzz: 0.08, fish: -0.03 }, restaurant: { buzz: 0.03 } }; // pushes a month on what the lake is known for
