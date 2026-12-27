@@ -12,7 +12,7 @@ import { drawDam } from './art.js';
 import { growDam, facing, growLake, growHeight, suggestDam, upperDam, fillingWater, growBill, oldDamCost, padMask } from './grow.js';
 import { shoreLoops } from './lots.js';
 import {
-  addB, dropB, setAllB, layB, bLotsHtml, dockOf, spotOf, slipsFor, missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
+  addB, dropB, setAllB, layB, bLotsHtml, dockOf, spotOf, slipsFor, missingFor, setSurface, linkHandles, dragHandle, removeVia, restoreSuggested,
   game, money, startEstimate, borrowAndBuild, applyPrices, syncServices, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat,
   budgetDam, budgetLots, kpis, statusRow, pickCard, presetChips, frontageLabel, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
@@ -31,6 +31,7 @@ import { shoreAct } from './marinaui.js';
 import { initWhy, refreshWhy, closeWhy } from './explain.js';
 import { at } from './why.js';
 import { DAYS_PER_MONTH } from './simbase.js';
+import { surfacePicker } from './roadui.js';
 import { townPane, damPane, moneyPane, townAct, newsText, askKey } from './townui.js';
 import { apply as applySave, unrle } from './save.js';
 import { DAYS_PER_YEAR, REAL_SECONDS_PER_YEAR } from './constants.js';
@@ -873,6 +874,7 @@ function refreshPanel() {
     $('front-val').innerHTML = frontageLabel();
     $('chips').innerHTML = presetChips();
     $('b-lots').innerHTML = bLotsHtml();
+    $('new-roads').innerHTML = surfacePicker();
     const b = budgetLots(lake);
     $('lot-budget').innerHTML = b.html;
     $('buy').disabled = !b.ok;
@@ -934,6 +936,10 @@ $('b-lots').addEventListener('click', (ev) => {
   if (!b) return;
   setAllB(b.dataset.b === '1');
   refreshPanel();
+});
+for (const id of ['new-roads', 'dam-pane']) $(id).addEventListener('click', (ev) => { // what new roads are made of
+  const b = ev.target.closest('[data-act^="surface-"]');
+  if (b) { setSurface(b.dataset.act.slice(8)); refreshPanel(); }
 });
 /** Lower the dam until what is left covers `keep`: the highest dam that fits, down to the smallest usable lake. */
 function lowerToFit(keep) {
@@ -1006,6 +1012,7 @@ function pickAction(ev) {
   const act = b.dataset.act;
   if (act === 'toggle') toggleItem(sel);
   if (act === 'reset') restoreSuggested(game.links[sel.id]);
+  if (act.startsWith('surface-')) setSurface(act.slice(8));
   if (act === 'build') buildTo(sel);
   if (act === 'loanbuild') borrowAndBuild(sel);
   if (act.startsWith('lay-')) layTo(sel, act.slice(4));

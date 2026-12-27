@@ -1,6 +1,6 @@
 // Money rules for lots and roads, kept free of any screen code so a simulation can run them later.
 // Every number comes from constants.js (placeholders).
-import { FOUR_LANE_MOVE_PER_MILE, M_PER_MILE, RING_LAND_COST_PER_ACRE, B_LAND_COST_PER_ACRE, ROAD_COST_PER_FT, TERRAIN_COSTS_ON, STEEP_EXTRA_PER_FT, CREEK_CROSSING_COST, BRIDGE_EXTRA_PER_FT, PRICE_ROUND, WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, HOMES_PER_PLANT,
+import { FOUR_LANE_MOVE_PER_MILE, M_PER_MILE, RING_LAND_COST_PER_ACRE, B_LAND_COST_PER_ACRE, SURFACES, TERRAIN_COSTS_ON, STEEP_EXTRA_PER_FT, CREEK_CROSSING_COST, BRIDGE_EXTRA_PER_FT, PRICE_ROUND, WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, HOMES_PER_PLANT,
   RIVER_SPILLWAY_ON, RIVER_FROM_SQMI, RIVER_SPILLWAY_COST, LOAN_MIN, FIRST_ROAD_SPARE } from './constants.js';
 
 /** What a lot is called: A lots are on the water, B lots are across the lake road. Saves from before B lots only hold A lots.
@@ -8,7 +8,7 @@ import { FOUR_LANE_MOVE_PER_MILE, M_PER_MILE, RING_LAND_COST_PER_ACRE, B_LAND_CO
 export const lotName = (l) => (l.row === 'B' ? `B${l.no}` : `A${l.no ?? l.id + 1}`);
 export const landCost = (l) => l.acres * (l.row === 'B' ? B_LAND_COST_PER_ACRE : RING_LAND_COST_PER_ACRE);
 
-export const roadCost = (feet) => feet * ROAD_COST_PER_FT;
+export const roadCost = (feet, surface = 'asphalt') => feet * SURFACES[surface].cost;
 
 /** Extra cost of a road on difficult ground, kept separate from the base price: { steep, creek, total } in dollars. */
 export function roadExtras({ steepFt = 0, creeks = 0, bridgeFt = 0 } = {}) {
@@ -18,7 +18,7 @@ export function roadExtras({ steepFt = 0, creeks = 0, bridgeFt = 0 } = {}) {
 }
 
 /** Totals for the lots, road pieces and connecting roads that are still in the plan (pass only active items). `times`: how much dearer building is in a bigger town. */
-export function platTotals(lots, segs, links, times = 1) {
+export function platTotals(lots, segs, links, times = 1, surface = 'asphalt') {
   const acres = lots.reduce((a, l) => a + l.acres, 0);
   const potential = lots.reduce((a, l) => a + l.price, 0);
   const lotRoadFt = segs.reduce((a, s) => a + s.lengthFt, 0);
@@ -32,8 +32,8 @@ export function platTotals(lots, segs, links, times = 1) {
     segs: segs.length, links: links.length,
     lotRoadFt, linkFt, roadFt: lotRoadFt + linkFt,
     lotRoadExtra, linkExtra,
-    lotRoadCost: (roadCost(lotRoadFt) + lotRoadExtra) * times, linkCost: (roadCost(linkFt) + linkExtra) * times,
-    roadCost: (roadCost(lotRoadFt + linkFt) + lotRoadExtra + linkExtra) * times,
+    lotRoadCost: (roadCost(lotRoadFt, surface) + lotRoadExtra) * times, linkCost: (roadCost(linkFt, surface) + linkExtra) * times,
+    roadCost: (roadCost(lotRoadFt + linkFt, surface) + lotRoadExtra + linkExtra) * times,
   };
 }
 

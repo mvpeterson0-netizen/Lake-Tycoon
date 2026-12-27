@@ -1,8 +1,8 @@
 // Everything that moves on the map: boats, crews at work, cars, and what the player's answers bring to the lake (shows.js).
 // Two canvases of their own, so the map itself is not redrawn for them: `water` lies under the docks and houses, `air` over them.
 // Motion runs on its own clock, which site.js moves on only while the game runs, faster at 2x and 4x. It never touches the rules.
-import { game, buildings, dockOf, shorePath, additions, trailLines } from './plan.js';
-import { lotFrame, houseAt, houseHalf, chainRoads, rng, inPoly } from './art.js';
+import { game, buildings, dockOf, shorePath, additions, trailLines, surfaceAt } from './plan.js';
+import { lotFrame, houseAt, houseHalf, chainRoads, rng, inPoly, STREET } from './art.js';
 import { dockParts, dockPoints, pierPoints } from './docks.js';
 import { createFleet } from './fleet.js';
 import { KEEP } from './nav.js';
@@ -295,7 +295,7 @@ export function createLively(water, air) {
     for (const g of seen.going || []) {
       const share = roadShare(sim, g.of);
       if (share >= 1) continue;
-      drawRoadWorks(ax, toScreen, g.pts, rw, s, share);
+      drawRoadWorks(ax, toScreen, g.pts, rw, s, share, surfaceAt(g.of) === 'asphalt' ? undefined : STREET[surfaceAt(g.of)]);
       const at = (v) => pointAt(g.pts, v), k = Math.max(1, 9 / (0.5 * s) / 2.2);
       if (share < 0.45) { const [x, y, a] = at(share / 0.45); machine(ax, toScreen, s, 'dozer', x, y, a, now, k); if (moving && Math.random() < 0.12) puff(x, y, 1.1); }
       if (share > 0.2 && share < 0.7) { const [x, y, a] = at((share - 0.2) / 0.5); machine(ax, toScreen, s, 'tipper', x, y, a + Math.PI, now, k); }

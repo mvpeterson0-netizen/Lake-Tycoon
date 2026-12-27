@@ -1,18 +1,17 @@
 // What buyers of wide lots expect, with no screen code. The first half acre of a lot sells at the full price; the land beyond it is
-// only worth its full (lower) price where the road is nicer and there is something to do by the water. Numbers are in constants.js.
-//   sim.town.nice   road stretches with curbs, lights and trees: { [road key]: true }
-import { LOT_FULL_ACRES, WIDE_FROM_ACRES, WIDE_PRICE_CUT, WIDE_SLOWER, NICE_ROAD_PER_FT } from './constants.js';
+// only worth its full (lower) price where the road has sidewalks and there is something to do by the water. Numbers are in constants.js.
+import { LOT_FULL_ACRES, WIDE_FROM_ACRES, WIDE_PRICE_CUT, WIDE_SLOWER } from './constants.js';
 import { landPrice } from './lots.js';
-import { costTimes, spend, townPrice, priceLot } from './simbase.js';
+import { townPrice, priceLot } from './simbase.js';
+import { roadKey, surfacePrice, upgradeBill, upgradeRoad } from './roads.js';
 
 export const isWide = (l) => l.acres > WIDE_FROM_ACRES;
-const keyOf = (l) => (l.seg >= 0 ? `s${l.seg}` : null);
 /** What the buyer of a wide lot looks for: [{ key, what, met }]. Empty for an ordinary lot. */
 export function wishes(sim, l) {
   if (!isWide(l)) return [];
   const t = sim?.town, s = t?.services || {};
   return [
-    { key: 'road', what: 'Nicer road', met: !!t?.nice?.[keyOf(l)] },
+    { key: 'road', what: 'Sidewalks', met: t?.roads[roadKey(l)]?.surface === 'walks' },
     { key: 'beach', what: 'Beach', met: !!s.beach },
     { key: 'dock', what: 'Community dock', met: !!s.dock },
     { key: 'trail', what: 'Trail', met: !!s.trail },
@@ -28,29 +27,29 @@ export const extraShare = (l) => 1 - landPrice(Math.min(l.acres, LOT_FULL_ACRES)
 /** What the unmet wishes leave of the suggested price, and of the chance of a sale. Without the town rules nothing changes. */
 export const widePrice = (sim, l) => (isWide(l) && (!sim || sim.town) ? 1 - extraShare(l) * WIDE_PRICE_CUT * unmet(sim, l) : 1);
 export const widePace = (sim, l) => (sim?.town ? 1 - WIDE_SLOWER * unmet(sim, l) : 1);
-/** Work out every suggested price again: a bigger town and met wishes make lots worth more. */
-export function repriceLots(sim, lots = sim.lots) {
+/** Work out every suggested price again: a bigger town, a better road and met wishes make lots worth more.
+ *  `plan`: what roads that are not built yet will be made of. */
+export function repriceLots(sim, lots = sim.lots, plan = undefined) {
   const times = townPrice(sim);
-  for (const l of lots) priceLot(l, times, widePrice(sim, l));
+  for (const l of lots) priceLot(l, times, widePrice(sim, l) * surfacePrice(sim, l, plan));
 }
 
-/** The nicer road along a wide lot: { key, ft, cost }, or null when it is there already or no road is built yet. */
-export function niceRoad(sim, l) {
-  const key = keyOf(l), r = sim?.town?.roads[key];
-  if (!isWide(l) || !r || sim.town.nice?.[key]) return null;
-  return { key, ft: r.ft, cost: Math.round(r.ft * NICE_ROAD_PER_FT * costTimes(sim)) };
+/** Sidewalks along a wide lot: { key, ft, cost }, or null when they are there already or no road is built yet. */
+export function sidewalks(sim, l) {
+  const key = roadKey(l);
+  if (!isWide(l) || !sim?.town?.roads[key]) return null;
+  const b = upgradeBill(sim, [key], 'walks');
+  return b.ft ? { key, ft: b.ft, cost: b.cost } : null;
 }
-/** Every stretch with a wide lot on it that still has a plain road. */
-export function plainRoads(sim) {
+/** Every stretch with a wide lot on it that has no sidewalks yet. */
+export function noSidewalks(sim) {
   const out = new Map();
-  for (const l of sim.lots) if (l.active) { const r = niceRoad(sim, l); if (r) out.set(r.key, r); }
+  for (const l of sim.lots) if (l.active) { const r = sidewalks(sim, l); if (r) out.set(r.key, r); }
   return [...out.values()];
 }
-export function buildNiceRoad(sim, key) {
-  const r = plainRoads(sim).find((x) => x.key === key);
-  if (!r || sim.over || sim.cash < r.cost) return false;
-  spend(sim, 'roads', r.cost, 'Nicer road', `${Math.round(r.ft)} ft of curbs, lights and trees`);
-  sim.town.nice = { ...sim.town.nice, [key]: true };
-  repriceLots(sim);
-  return true;
+/** A better surface, with every lot along it priced again. Returns the stretches done, or null. */
+export function improveRoads(sim, keys, to) {
+  const done = upgradeRoad(sim, keys, to);
+  if (done) repriceLots(sim);
+  return done;
 }

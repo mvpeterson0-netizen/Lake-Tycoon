@@ -102,14 +102,14 @@ export function pointAt(pts, share) {
   return [b[0], b[1], Math.atan2(b[1] - a[1], b[0] - a[0])];
 }
 /** A road being built: graded first, then gravel, then asphalt behind the paver. */
-export function drawRoadWorks(ctx, toScreen, pts, rw, s, share) {
+export function drawRoadWorks(ctx, toScreen, pts, rw, s, share, top = 'rgb(74,74,76)') {
   const line = (list, w, c, a = 1) => { ctx.globalAlpha = a; ctx.strokeStyle = c; ctx.lineWidth = w; linePath(ctx, toScreen, list); ctx.stroke(); ctx.globalAlpha = 1; };
   const graded = Math.min(1, share / 0.45), gravel = Math.max(0, Math.min(1, (share - 0.2) / 0.5)), paved = Math.max(0, (share - 0.45) / 0.55);
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   line(pts, rw * 1.1, 'rgba(120,96,68,0.35)');
   line(partOf(pts, Math.max(0.03, graded)), rw * 1.7, dirtFill(ctx, toScreen, s), 0.95);
   if (gravel > 0) line(partOf(pts, gravel), rw * 1.1, 'rgb(172,164,146)');
-  if (paved > 0) line(partOf(pts, paved), rw * 0.98, 'rgb(74,74,76)'); // fresh asphalt is dark, it greys once in use
+  if (paved > 0) line(partOf(pts, paved), rw * 0.98, top); // fresh asphalt is dark, it greys once in use
 }
 
 // ---------- the dam ----------

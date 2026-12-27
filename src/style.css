@@ -253,3 +253,7 @@ table.finish td { vertical-align:middle; } table.finish button { min-height:28px
 .chips.named > span + .chip { border-left:1px solid var(--rule); }
 .ttl .good, .makes .good { color:var(--good); } .ttl .bad, .makes .bad { color:var(--bad); }
 .makes { margin-left:auto; align-self:center; font-size:12px; }
+
+/* road surfaces */
+.chips.surf .chip { font-size:11px; min-height:44px; white-space:nowrap; } .chips.surf .chip small { font-size:10px; line-height:1.2; }
+.card .grid .small, #dam-pane .grid .small { min-height:26px; }

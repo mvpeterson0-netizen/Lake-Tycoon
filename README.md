@@ -66,7 +66,7 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 - `src/simbase.js` shared readers and the ledger, `src/mood.js` why households are happy or not, `src/town.js` everything else (dam, road wear, incidents, petitions, demand, assessments, loans, grants, expansions). `src/sim.js` runs the month and calls them. All state is plain data in `sim.town` and is saved with the game.
 - `src/townui.js` draws the panels (Town, Dam, Money) and the to-do lines for them.
 - `TOWN_RULES_ON` in `src/constants.js` turns the rules on. With it off the town plays by the older rules only. Saves from before the rules are upgraded when opened.
-- `src/deals.js` takes a lot from the contract (10% down) through lot work, closing and permit to the owner's home, with finishes, home sizes and surprises; `src/dealui.js` draws it. `src/widelots.js` holds what buyers of lots over an acre expect: land past the first half acre sells for less, and for half of that without a nicer road, beach, dock and trail.
+- `src/deals.js` takes a lot from the contract (10% down) through lot work, closing and permit to the owner's home, with finishes, home sizes and surprises; `src/dealui.js` draws it. `src/widelots.js` holds what buyers of lots over an acre expect: land past the first half acre sells for less, and for half of that without sidewalks, beach, dock and trail.
 - Loans (`town.js`): a bigger lake's loan asks for no payments for 8 years while 40% of every closing pays it down; the bank also lends on the lots a road opens, and helps a town out of cash once in 5 years.
 - `src/choices.js` holds the questions the town asks (weeds, tournaments, rentals, docks and so on), each with two to four answers. `town.js` paces them: everything that asks for the player in a month counts first, and questions fill what is left up to `ASKS_PER_MONTH`. It also tracks boats per acre and water quality.
 - Lot prices rise with the town (`townPrice`, `priceLot`): `lot.base` is the layout's own price, `lot.suggested` is that times the town's size factor, set every month.
@@ -80,6 +80,13 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 - `src/explain.js` is the shared part: wrap a value in `tap(key, text)` and register `explain(key, () => ({ title, lines, total, note, go }))` once. Its header comment lists the fields. `src/why.js` holds the cards for the site budget, lots, monthly table, status row, loans and a bigger lake.
 - `spend()` and `earn()` in `src/simbase.js` take what an amount was for and how it was worked out. They are kept in `sim.log`, then in each month's report for the last 12 months, and saved. Parts must add up to the amount (`test/explain.test.js`).
 - `src/flows.js` works out what repeats every month. The month step books water and power from it, and the status row under the top figures shows the same numbers. Standing conditions go there, not on the to-do list, which holds only things the player can finish.
+
+## Road surfaces
+- `src/roads.js` holds the rules, `src/roadui.js` the screens, `SURFACES` in `constants.js` the numbers: gravel, chip seal (also called tar and chip), asphalt, concrete, concrete with sidewalks. `game.surface` is what the next road is built of; a finished road's own surface is in `sim.town.roads[key].surface`.
+- The surface in front of a lot moves its price and its household's mood. Each surface is made for so many homes; every home on the way out counts (`lot.way`), and past that number the road wears up to 3 times as fast and gravel gets dustier. A worn stretch bothers everyone who drives over it.
+- Upgrading costs the difference plus 15%. Buying land only needs cash or a loan for a first gravel road.
+- Older saves: every road becomes asphalt, and roads that had curbs and lights become concrete with sidewalks.
+- Numbers are first guesses. Order and rough spread follow [AsphaPro's cost guide](https://asphapro.com/blog/how-much-does-it-cost-to-pave-a-private-road.html) and the chip seal facts of [Grays Harbor County](https://www.graysharbor.us/departments/public_services/public_works_division/chip_sealing_facts.php); effects on prices, mood and traffic are made up for the game.
 
 ## Main road, drawn roads and names
 

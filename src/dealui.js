@@ -5,7 +5,7 @@ import { tap } from './explain.js';
 import { FINISHES, PERMITS, SNAGS } from './constants.js';
 import { lotName } from './economy.js';
 import { lotWork, needsWork, patience, permitOf, usualFinish, snagView, waitingLots } from './deals.js';
-import { wishes, niceRoad, plainRoads } from './widelots.js';
+import { wishes } from './widelots.js';
 
 const row = (k, v, cls = '') => `<tr class="${cls}"><th>${k}</th><td>${v}</td></tr>`;
 const months = (n) => `${n} month${n === 1 ? '' : 's'}`;
@@ -61,15 +61,6 @@ export function wishRows(sim, l) {
   const w = sim?.town ? wishes(sim, l) : [], miss = w.filter((x) => !x.met);
   if (!w.length) return '';
   return row('Buyers want', miss.length ? miss.map((x) => x.what.toLowerCase()).join(', ') : 'nothing more', miss.length ? 'bad' : 'good');
-}
-export function niceRoadButton(sim, l) {
-  const r = niceRoad(sim, l);
-  return r ? btn(`nice:${r.key}`, `Nicer road ${money(r.cost)}`, !canPay(r.cost), true) : '';
-}
-/** All the plain roads along wide lots, for the roads panel. */
-export function niceRoadsHtml(sim) {
-  const all = plainRoads(sim), cost = all.reduce((a, r) => a + r.cost, 0);
-  return all.length ? `<div class="actions">${btn('nice:all', `Nicer road at all wide lots ${money(cost)}`, !canPay(cost), true)}</div>` : '';
 }
 /** The usual finish and home size, for every lot that has none of its own. */
 export function usualHtml(sim) {

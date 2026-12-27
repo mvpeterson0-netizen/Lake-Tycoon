@@ -1,27 +1,26 @@
 // How households feel about the town, as a list of named reasons so the player can see why. No screen code.
 // `sim.town` (town.js) holds the state of the newer rules; without it only services and rates count.
 import {
-  EMPTY_HOME_BOATS, EXTRA_BOATS_MAX, FAIR_RATE_TOTAL, TASTE_SPREAD, DRAINED_MOOD, SERVICES, ROAD_GOOD, ROAD_BAD, ROAD_MOOD, DAM_GRADES,
+  EMPTY_HOME_BOATS, EXTRA_BOATS_MAX, FAIR_RATE_TOTAL, TASTE_SPREAD, DRAINED_MOOD, SERVICES, DAM_GRADES,
   INCIDENT_MOOD, INCIDENT_GRACE_DAYS, BOATS_OUT, BOAT_ACRES_GOOD, BOAT_ACRES_BAD, CROWDED_MOOD, CROWDED_VALUE, WATER_MOOD, PETITION_MIN_HIT,
 } from './constants.js';
 import { storyValue, storyTraffic, storyMood } from './story.js';
 import { marinaBoats, marinaMood, marinaValue } from './marina.js';
 import { clamp, over, homes, occupied, homeValue } from './simbase.js';
+import { roadKey, roadMood, roadUse, surfaceMood, surfaceOf, worstCond } from './roads.js';
+export { roadKey, roadMood } from './roads.js';
 
 export const BASE_MOOD = 75;
 const BUSY_BELOW = 0.3; // crowding from here up is called crowded, not just busy
 /** Reasons a household can complain about and the player can fix. The words are what residents say. */
 export const COMPLAINTS = {
   water: 'No water', power: 'No power', overWater: 'Water works overloaded', overPower: 'Power link overloaded',
-  rates: 'Rates are too high', road: 'The road is worn out', dam: 'The dam is in poor shape', incident: 'Waiting for a repair crew',
+  rates: 'Rates are too high', road: 'The road is worn out', dust: 'Dust from the gravel road', dam: 'The dam is in poor shape', incident: 'Waiting for a repair crew',
   assess: 'The special assessment', drained: 'The lake is empty',
   crowded: 'Too many boats', visitors: 'Too many visitors', lakeWater: 'The water is murky',
 };
 
 export const damGrade = (rating) => DAM_GRADES.find((g) => rating >= g.from) || DAM_GRADES[DAM_GRADES.length - 1];
-/** The road piece a lot fronts: a stretch of lot road, or for some B lots a connecting road. */
-export const roadKey = (l) => (l.seg >= 0 ? `s${l.seg}` : l.link != null ? `l${l.link}` : null);
-export const roadMood = (cond) => ROAD_MOOD * clamp((ROAD_GOOD - cond) / (ROAD_GOOD - ROAD_BAD), 0, 1);
 
 /** Sum of the running changes of one kind that answers to choices have left (0 when none). */
 export const mod = (sim, key) => (sim.town?.mods || []).reduce((a, x) => a + (x.key === key ? x.value : 0), 0);
@@ -73,6 +72,7 @@ export function moodContext(sim) {
   if (!t) return c;
   c.services = Object.keys(SERVICES).reduce((a, k) => a + (t.services[k] ? SERVICES[k].mood : 0), 0);
   c.crowd = crowdNow(sim);
+  c.use = roadUse(sim);
   c.marina = marinaMood(sim);
   for (const i of t.incidents) {
     if (sim.day - i.day < INCIDENT_GRACE_DAYS) continue;
@@ -99,7 +99,10 @@ export function moodParts(sim, l, ctx = moodContext(sim)) {
   if (t.dam.drainLeft > 0) add('drained', DRAINED_MOOD);
   add('services', ctx.services);
   const road = t.roads[roadKey(l)];
-  if (road) add('road', roadMood(road.cond));
+  if (road) {
+    add('road', roadMood(worstCond(sim, l)));
+    add(surfaceOf(road).dust ? 'dust' : 'surface', surfaceMood(road, ctx.use[roadKey(l)]));
+  }
   add('petition', t.petitionMood);
   for (const [key, v] of ctx.marina[rowOf(l)]) add(key, v);
   add('crowded', CROWDED_MOOD[rowOf(l)] * ctx.crowd);

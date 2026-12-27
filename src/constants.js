@@ -28,7 +28,22 @@ export const LOT_PRICE_PER_ACRE = 120000; // sale price follows acreage only (Mi
 export const LOT_FULL_ACRES = 0.5, LOT_EXTRA_PER_ACRE = 45000; // the land past the first half acre sells for less an acre; otherwise a few very wide lots earn many times what the same shore does in ordinary ones
 export const PREMIUM_PENINSULA = 1.6; // lot with water on several sides
 export const PREMIUM_VIEW = 1.4; // gentle rise above the water with a view
-export const ROAD_COST_PER_FT = 90; // building a two-lane lot road along the back of the lots
+// What a two-lane road can be made of, cheapest first (roads.js). FIRST GUESSES: the order and rough spread follow published US road costs and
+// lifespans (sources in the README); prices, moods and traffic are tuned for the game.
+//   short: for buttons   cost: $ a foot, roadbed included   fix, job: $ a foot to make it like new, and what that is called   wear: condition points lost a year, from 100
+//   homes: how many can drive over it before it wears faster   mood: of the homes along it (dust: worse with traffic)   price: times the lot price along it
+export const SURFACES = {
+  gravel: { name: 'Gravel', short: 'Gravel', cost: 45, fix: 3.5, job: 'Grade', wear: 14, homes: 15, mood: -3, dust: true, price: 0.92 },
+  chip: { name: 'Chip seal', short: 'Chip seal', cost: 60, fix: 6, job: 'Reseal', wear: 7, homes: 50, mood: -1, price: 0.97 },
+  asphalt: { name: 'Asphalt', short: 'Asphalt', cost: 90, fix: 9, job: 'Repave', wear: 3.5, homes: 150, mood: 0, price: 1 },
+  concrete: { name: 'Concrete', short: 'Concrete', cost: 115, fix: 12, job: 'Patch', wear: 1.4, homes: 400, mood: 1, price: 1.02 },
+  walks: { name: 'Concrete, sidewalks', short: 'Sidewalks', cost: 140, fix: 14, job: 'Patch', wear: 1.4, homes: 400, mood: 3, price: 1.05 },
+};
+export const SURFACE_ORDER = Object.keys(SURFACES);
+export const START_SURFACE = 'gravel';     // what new roads are made of until the player picks
+export const UPGRADE_FACTOR = 1.15;        // a better surface later costs the difference and this much for doing the work twice
+export const ROAD_BUSY_MAX = 3;            // a road with far more homes than it is made for wears at most this many times as fast
+export const ROAD_COST_PER_FT = SURFACES.asphalt.cost; // for guesses made before a surface is picked
 export const ROAD_WIDTH_M = 9;
 export const ROAD_SEGMENT_M = 450; // roads are built (and paid for) in pieces about this long
 export const FOUR_LANE_MOVE_PER_MILE = 2500000; // moving a major (4-lane) road the lake floods: motorway/trunk classes
@@ -133,12 +148,10 @@ export const SERVICES = {                  // moods add up to the plan's +10; th
   dock: { name: 'Community dock', cost: 18000, upkeep: 50, mood: 2 },
 };
 // Road wear (the plan gives only the mood range, 0 to -10; the rest are first guesses)
-export const ROAD_WEAR_PER_YEAR = 6;       // condition points, from 100 when new or repaved
-export const ROAD_WEAR_SPREAD = 0.35;     // each stretch wears this much faster or slower, so they do not all need repaving at once
+export const ROAD_WEAR_SPREAD = 0.35;     // each stretch wears this much faster or slower, so they do not all need work at once
 export const ROAD_GOOD = 70, ROAD_BAD = 20; // no mood cost at ROAD_GOOD or better, the full cost at ROAD_BAD or worse
 export const ROAD_MOOD = -10;
 export const ROAD_TODO_BELOW = 60;         // a stretch worse than this joins the to-do list
-export const REPAVE_PER_FT = 4;
 // Petitions
 export const PETITION_SHARE = 0.25;        // share of households with the same complaint
 export const PETITION_MIN_HIT = 5;         // a cause counts as a complaint when it costs a household this much mood
@@ -318,7 +331,6 @@ export const COST_RISE = 0.5;              // roads, lines and lot work get dear
 export const WIDE_FROM_ACRES = 1;          // a lot this size or smaller is an ordinary one (100 ft of waterfront is about 0.4 to 0.7, 200 ft about 1.7)
 export const WIDE_PRICE_CUT = 0.5;         // with none of the wishes met, the land past the first half acre is worth this much less
 export const WIDE_SLOWER = 0.5;            // and the lot is this much less likely to sell in a month
-export const NICE_ROAD_PER_FT = 30;        // curbs, lights and trees along a road that is already built
 // ---- Loans that come and go (town.js): a way back for a town in trouble. PLACEHOLDERS, tuned in simulations. ----
 export const GROW_LOAN_REST = 96;          // months a loan for a bigger lake asks for no payments: interest is added, and lot sales pay it down
 export const LOAN_FROM_SALES = 0.4;        // share of every closing that pays loans down while there is one; the monthly payment falls with it
