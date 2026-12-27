@@ -25,7 +25,7 @@ import {
 import { lotName, landCost, askingPrice, cleanPrice, priceText, roadCost, roadExtras, platTotals as totals, purchase, fourLaneMove, openCost, firstRoadCheck } from './economy.js';
 import {
   createSim, spend, buildPlant, setRate, requests, population, capacity, homesOn, valueNow, satisfaction,
-  dateLabel, monthIndex, saleRate as saleChance, acceptOffer, declineOffer,
+  dateLabel, monthIndex, saleRate as saleChance, priceInterest, acceptOffer, declineOffer,
 } from './sim.js';
 import { townPrice, priceLot } from './simbase.js';
 import { LOT_STATES, PLANNED, lotState, waitsFor } from './lotstate.js';
@@ -1136,7 +1136,7 @@ function lotCard(l, sel) {
       t += row('Fees a year', money(valueNow(game.sim, l) * (sim.rates.water * !!l.water + sim.rates.power * !!l.power)));
     } else if (l.sold) t += row('Building', lotState(sim, l) === 'building' ? 'Now' : `Needs ${waitsFor(sim, l).replace('lines', 'water and power') || 'a builder'}`);
     else if (l.held) t += row('Held back', 'not for sale');
-    else if (l.roadOk) t += row('Chance of sale this month', `${Math.round(saleChance(sim, l) * 100)}%`);
+    else if (l.roadOk) t += priceInterest(l) ? row('Chance of sale this month', `${Math.round(saleChance(sim, l) * 100)}%`) : row('Priced too high', 'no buyers', 'bad');
     if (!l.roadOk) { const b = buildLine(sel); t += b.rows; btn += b.btn; } else btn += utilButtons(sel);
     btn += lotButtons(l);
   }

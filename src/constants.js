@@ -98,6 +98,7 @@ export const DEFAULT_RATES = { water: 0.005, power: 0.007 };
 export const MAX_RATE = 0.025;
 export const BASE_SALE_RATE = 0.1;         // chance a lot with a road, at the suggested price, with good services, finds a buyer in a month (before appeal)
 export const PRICE_SENSITIVITY = 2.2;      // sale speed goes with (asking / suggested) to minus this power
+export const PRICE_FADE_FROM = 1.3, PRICE_STOP = 1.8; // above this many times the suggested price buyers also start to walk away, and at the second nobody buys
 export const BUILD_CHANCE = 0.15;          // monthly chance an owner with water and power starts a home
 export const GROW_CHANCE = 0.012;          // monthly chance a happy home gets bigger (about 14% a year)
 export const BUILD_VALUE = [110000, 180000, 280000, 420000]; // house value by size level, for a 0.4 acre lot
@@ -106,11 +107,12 @@ export const MOVE_IN_SAT = 60, LEAVE_SAT = 45, GROW_SAT = 65, LEAVE_MONTHS = 3;
 export const BANKRUPT_MONTHS = 3;          // cash below zero this many month-ends in a row ends the game (simple rule for now)
 // ---- Asking prices (player controlled). The suggested price follows acreage; the player sets an asking price. ----
 export const PRICE_FACTOR_MIN = 0.5; // all-lots control: share of the suggested price
-export const PRICE_FACTOR_MAX = 2;
+export const PRICE_FACTOR_MAX = 1.75; // nobody buys at PRICE_STOP
 export const PRICE_FACTOR_STEP = 0.05;
 export const PRICE_ROUND = 500; // asking prices are whole multiples of this
 export const PRICE_STEPS = [1000, 5000, 20000]; // the buttons on a lot's card, down and up
 export const OFFER_SINGLE_FACTOR = 0.9, OFFER_BULK_FACTOR = 0.85, OFFER_MONTHS = 2; // buyer offers: share of the asking price paid at once, and months before the offer lapses
+export const OFFER_TOP = 1.15; // an offer never counts the asking price as more than this many times the suggested price
 
 // ---- Happiness, regular tasks, loans, assessments, grants and dam upkeep (milestone 4). ALL PLACEHOLDERS, from the game plan
 // unless a line says otherwise. The rules are in mood.js and town.js.

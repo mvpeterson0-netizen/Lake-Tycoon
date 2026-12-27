@@ -5,7 +5,7 @@
 // Every number comes from constants.js (placeholders).
 import {
   PLANT_COST, PLANT_UPKEEP_PER_MONTH, LINE_UPKEEP_PER_FT_MONTH, HOME_COST_PER_MONTH, FAIR_RATE_TOTAL,
-  DEFAULT_RATES, MAX_RATE, BASE_SALE_RATE, PRICE_SENSITIVITY, BUILD_CHANCE, GROW_CHANCE, RESIDENTS,
+  DEFAULT_RATES, MAX_RATE, BASE_SALE_RATE, PRICE_SENSITIVITY, PRICE_FADE_FROM, PRICE_STOP, OFFER_TOP, BUILD_CHANCE, GROW_CHANCE, RESIDENTS,
   OFFER_SINGLE_FACTOR, OFFER_BULK_FACTOR, OFFER_MONTHS, MOVE_IN_SAT, LEAVE_SAT, GROW_SAT, LEAVE_MONTHS, BANKRUPT_MONTHS,
 } from './constants.js';
 import {
@@ -71,12 +71,16 @@ export function appeal(sim) {
   const rateFactor = clamp(Math.pow(FAIR_RATE_TOTAL / t, 0.6), 0.6, 1.4);
   return (0.6 + (meanSatisfaction(sim) / 100) * 0.8) * rateFactor;
 }
+/** How the asking price speeds up or slows down a sale: 1 at the suggested price, 0 from PRICE_STOP times it up. */
+export function priceInterest(l) {
+  const times = l.price / l.suggested;
+  return Math.min(3, Math.pow(times, -PRICE_SENSITIVITY)) * clamp((PRICE_STOP - times) / (PRICE_STOP - PRICE_FADE_FROM), 0, 1);
+}
 /** Chance per month that a lot on the market finds a buyer. */
 export function saleRate(sim, l, townAppeal = appeal(sim), crowd = crowdNow(sim)) {
   if (l.sold || !l.active || !l.roadOk || l.held || drained(sim)) return 0;
-  const price = clamp(Math.pow(l.price / l.suggested, -PRICE_SENSITIVITY), 0.05, 3);
   const svc = l.water && l.power ? 1 : l.water || l.power ? 0.5 : 0.25;
-  return 1 - Math.exp(-BASE_SALE_RATE * price * svc * townAppeal * demandFor(sim, l, crowd));
+  return 1 - Math.exp(-BASE_SALE_RATE * priceInterest(l) * svc * townAppeal * demandFor(sim, l, crowd));
 }
 
 /** Small tasks for the player, worked out from the state (nothing is stored). With the town.js rules on, the most urgent come first. */
@@ -120,7 +124,7 @@ function makeOffer(sim, m) {
   const bulk = mk.length >= 3 && sim.rng() < 0.4;
   const lots = bulk ? pick(3) : pick(1);
   const factor = bulk ? OFFER_BULK_FACTOR : OFFER_SINGLE_FACTOR;
-  const items = lots.map((l) => ({ id: l.id, price: Math.round((l.price * factor) / 100) * 100 }));
+  const items = lots.map((l) => ({ id: l.id, price: Math.round((Math.min(l.price, l.suggested * OFFER_TOP) * factor) / 100) * 100 }));
   sim.offers.push({ id: sim.nextOffer++, type: bulk ? 'bulk' : 'single', items, total: items.reduce((a, i) => a + i.price, 0), asking: lots.reduce((a, l) => a + l.price, 0), lots: lots.map((l) => l.id), expires: m + OFFER_MONTHS });
 }
 export function acceptOffer(sim, id) {
