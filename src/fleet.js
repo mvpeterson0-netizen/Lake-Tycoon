@@ -60,6 +60,7 @@ export function createFleet(seed = 7) {
     b.path = path; b.at = 0; b.goal = goal; b.mode = 'go';
     return true;
   };
+  f.turn = () => { routes = 0; }; // the boats of a show get a route of their own each step
   function launch() {
     const free = [...f.docks.values()].filter((d) => !d.out && !d.stuck);
     if (free.length && r() < (f.exits.length ? 0.7 : 1)) {

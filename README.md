@@ -89,6 +89,15 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 - Residents get slips before visitors. Slips add boats to the crowding rule; visitors also cost mood, most for A lots, and push what the lake is known for (`MARINA_STORY`). Eight questions in `src/choices.js` need a marina or restaurant.
 - Every price, size, unlock and grant is in `MARINA`, `MARINA_GRANT`, `RESTAURANT` and `MARINA_STORY` in `src/constants.js`. They are placeholders.
 
+## What moves on the map
+- Canvas order in the stage: ground (WebGL), water (boats and lake events), the map itself, air (crews, cars, people, fireworks). `src/lively.js` runs the two moving ones; they stop with the clock and hold still for people who ask for reduced motion.
+- Boats: `src/nav.js` finds water deep enough and routes; `src/fleet.js` moves boats from their own docks and back. A hull never touches land (test/fleet.test.js). How many are out follows `acresPerBoat`.
+- Building takes time: `lot.build = { from, until, level }` in days for a new home (3 months), `lot.home.work` for an addition (2 months). `delayWork` holds a job up. `src/works.js` says how far along roads, dams, water and shore buildings are; `src/worksart.js` and `src/shoreworks.js` draw the stages.
+- Lake events: `src/shows.js` lists what each answer to a question puts on the map and for how long (saved as `town.shows`).
+- Additions: `src/amenities.js` finds a real spot once and keeps it in `town.places`; `src/amenityart.js` draws it. A new answer that builds something needs an entry in both, and in `SHOWS`.
+- None of this uses the simulation's dice, so it cannot change a game.
+- Test hooks: `window.__hold = true` stops the clock, `window.__tick(seconds)` steps it.
+
 ## Lot colours and the Lots table
 
 - `src/lotstate.js` decides what is happening on a lot (no road, held back, for sale, sold, building, home, empty home) and its colour. The map, the legend, the lot card and the table all read it; what kind of lot it is (point, view, ravine) is only written, never coloured. Planned lots are white.
