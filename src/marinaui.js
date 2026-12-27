@@ -17,8 +17,9 @@ const NEXT_DOOR = 14; // cells between the middles of two lots that can share a 
 /** What the player is looking at on a lot's card; not part of the game. */
 const ui = { lot: -1, kind: null, slips: 20, visitors: false, own: true, seats: RESTAURANT.sizes[0], run: {}, asked: -1 };
 const btn = (act, text, { off = false, ghost = false } = {}) => `<button data-act="shore-${act}" class="${ghost ? 'ghost' : ''}" ${off ? 'disabled' : ''}>${text}</button>`;
-const chips = (list) => `<div class="chips">${list.map(([act, name, on, sub, off]) => `<button class="chip ${on ? 'on' : ''}" data-act="shore-${act}" ${off ? 'disabled' : ''}>${name}${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</div>`;
+const chips = (list, name = '') => `<div class="chips ${name ? 'named' : ''}">${name ? `<span>${name}</span>` : ''}${list.map(([act, name, on, sub, off]) => `<button class="chip ${on ? 'on' : ''}" data-act="shore-${act}" ${off ? 'disabled' : ''}>${name}${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</div>`;
 const head = (title, right) => `<div class="ttl"><b>${title}</b><span>${right}</span></div>`;
+const stay = (h) => h.replace('class="actions"', 'class="actions stay"'); // keeps the build button in view while the card scrolls
 const signed = (v) => { const r = Math.round(v); return r > 0 ? `+${r}` : r < 0 ? `&minus;${-r}` : '0'; };
 const perYear = (rent) => money(Math.round((MARINA.rent * rent * 12) / 100) * 100);
 const plural = (n, w) => `${fmt(n)} ${w}${n === 1 ? '' : 's'}`;
@@ -66,14 +67,16 @@ export function lotButtons(l) {
 
 // ---------- figures and what is behind them ----------
 const MENU = { grill: 'Grill', family: 'Family', supper: 'Supper club' };
-const DAYS = { weekends: 'Weekends', dinners: 'Dinners', allday: 'Lunch and dinner' };
-const HELP = ['No dock help', 'Part time', 'Full time', 'Crew of three'];
-const CARE = { little: 'Little upkeep', normal: 'Normal', thorough: 'Thorough' };
+const DAYS = { weekends: 'Weekends', dinners: 'Dinners', allday: 'All day' };
+const HELP = ['No help', 'Part time', 'Full time', '3 people'];
+const CARE = { little: 'Little', normal: 'Normal', thorough: 'Thorough' };
 const GUESTS = { residents: 'Residents', boaters: 'From the slips', outside: 'From outside' };
 const stars = (v) => fmt(v, 1);
 const signed1 = (v) => `${v > 0 ? '+' : '&minus;'}${fmt(Math.abs(v), 1)}`;
 /** 3.4 of 5, and which way it is going. */
 const ratingText = (now, goal) => `${stars(now)} of 5${goal - now > 0.15 ? ', rising' : now - goal > 0.15 ? ', falling' : ''}`;
+/** What it makes, for the title and the build bar. */
+const makes = (v) => `<b class="${v < 0 ? 'bad' : 'good'}">${v < 0 ? 'loses' : 'makes'} ${money(Math.abs(v))}/mo</b>`;
 const ratingLines = (title, now, reasons, start, how) => {
   const goal = ratingGoal(reasons, start);
   return { title, lines: [{ what: 'Everyone starts at', text: stars(start) }, ...reasons.map((r) => ({ what: how[r.key][0], how: how[r.key][1], text: signed1(r.value) }))], total: { what: 'Heading for', how: `${stars(now)} now, moves a little every month`, text: stars(goal) } };
@@ -90,8 +93,8 @@ const kitchenPlan = () => { const plan = wantedPlan(); return { ...plan, rating:
 /** Menu, days and crew. */
 const kitchenChips = (r) => {
   const R = RESTAURANT, d = R.days[r.days];
-  return chips(Object.keys(MENU).map((k) => [`menu:${k}`, MENU[k], k === r.menu, `$${R.menus[k].price} a guest`])) + chips(Object.keys(DAYS).map((k) => [`days:${k}`, DAYS[k], k === r.days, `${R.days[k].days} days a month`])) +
-    chips(crewSizes(r.seats).map((n) => [`crew:${n}`, `Crew of ${n}`, n === r.crew, `${money(n * R.shiftPay * d.days * d.shifts)} a month`]));
+  return chips(Object.keys(MENU).map((k) => [`menu:${k}`, MENU[k], k === r.menu, `$${R.menus[k].price} a guest`]), 'Menu') + chips(Object.keys(DAYS).map((k) => [`days:${k}`, DAYS[k], k === r.days, `${R.days[k].days} days/mo`]), 'Open') +
+    chips(crewSizes(r.seats).map((n) => [`crew:${n}`, `${n} people`, n === r.crew, `${money(n * R.shiftPay * d.days * d.shifts)}/mo`]), 'Crew');
 };
 const kitchen = (which) => { if (which === 'plan') return kitchenPlan(); const r = openKitchen(); return r && { ...r, books: r.books || restBooks(game.sim, r, r.rating) }; };
 
@@ -125,8 +128,8 @@ explain('rest.month', (which) => {
 /** Sales, what they cost and what is left. */
 function books(r, which) {
   const b = r.books, open = (html) => tap(`rest.month:${which}`, html), need = evenGuests(r, b), less = (v) => open(`&minus;${money(v)}`);
-  return row('Guests a month', tap(`rest.guests:${which}`, `${fmt(b.served)}, needs ${fmt(need)} to break even`), b.served < need ? 'bad' : '') + row('Sales', open(money(b.sales))) +
-    row('Food', less(b.food)) + row('Wages', less(b.staff)) + row('Power, insurance, supplies', less(b.bills)) + row(b.profit < 0 ? 'Loss a month' : 'Profit a month', open(money(Math.abs(b.profit))), b.profit < 0 ? 'bad' : 'good');
+  return row('Guests', tap(`rest.guests:${which}`, `${fmt(b.served)} a month, needs ${fmt(need)}`), b.served < need ? 'bad' : '') + row('Sales', open(money(b.sales))) +
+    row('Food', less(b.food)) + row('Wages', less(b.staff)) + row('Other bills', less(b.bills)) + row(b.profit < 0 ? 'Loss' : 'Profit', open(money(Math.abs(b.profit))), b.profit < 0 ? 'bad' : 'good');
 }
 
 // ---------- planning ----------
@@ -148,19 +151,19 @@ function marinaPlan(l) {
   t += row('Added income a month, first year', money(f.income), f.income >= 0 ? 'good' : 'bad') + boatsRow(f.now, f.after, f.crowded);
   t += row('Mood, A homes and B homes', `${signed(f.mood.A)} and ${signed(f.mood.B)}`, Math.min(f.mood.A, f.mood.B) < -0.5 ? 'bad' : '') + cashRow(cost);
   return `<div class="card">${head(m ? 'Marina, another pier' : 'Marina', piers.length > 1 ? `Lots ${piers.map((p) => lotName(game.lots[p.lot])).join(' and ')}` : `Lot ${lotName(l)}`)}${chips(sizes)}` +
-    `${m ? '' : chips([['visitors:0', 'Residents only', !visitors], ['visitors:1', 'Visitors too', visitors]])}${table(t)}` +
-    `${actions(btn('build', `Build ${money(cost)}`, { off: !canPay(cost) }) + btn('back', 'Back', { ghost: true }))}</div>`;
+    `${m ? '' : chips([['visitors:0', 'Residents only', !visitors], ['visitors:1', 'Visitors too', visitors]], 'Rent to')}${table(t)}` +
+    `${stay(actions(btn('build', `Build ${money(cost)}`, { off: !canPay(cost) }) + btn('back', 'Back', { ghost: true })))}</div>`;
 }
 function restPlan(l) {
   const sim = game.sim, R = RESTAURANT, rent = operatorRent(sim, R.sizes[0]), cost = restCost(ui.seats), plan = kitchenPlan();
   let t = '', c = '';
   if (ui.own) {
-    c = chips(R.sizes.map((n) => [`seats:${n}`, `${n} seats`, n === ui.seats, money(restCost(n))])) + kitchenChips(plan);
+    c = chips(R.sizes.map((n) => [`seats:${n}`, `${n} seats`, n === ui.seats, money(restCost(n))]), 'Size') + kitchenChips(plan);
     t += row('Rating', tap('rest.rating:plan', `opens at ${stars(plan.rating)}, heading for ${stars(goalOf(plan, plan.books))}`)) + books(plan, 'plan') + cashRow(cost);
   } else t += row('Rent a month, about', rent ? money(rent) : 'nobody wants it yet', rent ? 'good' : 'bad') + row('How it is run', 'up to them') + row('If it does badly', 'they close');
-  t += row('Mood, open or closed', `${signed(R.mood)} or ${signed(R.emptyMood)}`);
+  t += row('Mood', `${signed(R.mood)}, or ${signed(R.emptyMood)} closed`);
   return `<div class="card">${head('Restaurant', `Lot ${lotName(l)}`)}${chips([['own:1', 'Run it yourself', ui.own], ['own:0', 'Rent out the lot', !ui.own]])}${c}${table(t)}` +
-    `${actions(btn('build', ui.own ? `Build ${money(cost)}` : 'Rent it out', { off: ui.own ? !canPay(cost) : !rent }) + btn('back', 'Back', { ghost: true }))}</div>`;
+    `${stay(actions(btn('build', ui.own ? `Build ${money(cost)}` : 'Rent it out', { off: ui.own ? !canPay(cost) : !rent }) + btn('back', 'Back', { ghost: true }) + (ui.own ? `<span class="makes">At first ${makes(plan.books.profit)}</span>` : '')))}</div>`;
 }
 
 // ---------- once it is there ----------
@@ -168,15 +171,15 @@ function restPlan(l) {
 export function buildingCard(l) { return l.site === 'marina' ? marinaCard(l) : restCard(); }
 function marinaCard(l) {
   const sim = game.sim, m = sim.town.marina, pier = m.piers.find((p) => p.lot === l.id), wait = pier.build > 0, open = slipsOpen(m), planned = slipsPlanned(m), dry = drained(sim);
-  let h = head('Marina', m.open ? ratingText(m.rating, ratingGoal(marinaReasons(sim), MARINA.startRating)) : 'being built'), t = '';
-  h += chips(MARINA.rents.map((v) => [`rent:${v}`, perYear(v), v === m.rent, 'a year'])) + chips([['visitors:0', 'Residents only', !m.visitors], ['visitors:1', 'Visitors too', m.visitors]]);
-  h += chips(HELP.map((name, i) => [`help:${i}`, name, i === m.help, `${money(MARINA.help[i].pay)} a month`])) + chips(Object.keys(CARE).map((k) => [`care:${k}`, CARE[k], k === m.care, `${money(MARINA.care[k].pay * planned)} a month`]));
+  let h = head('Marina', m.open ? `rated ${ratingText(m.rating, ratingGoal(marinaReasons(sim), MARINA.startRating))}, ${makes(marinaMonth(sim, m, drained(sim)).profit)}` : 'being built'), t = '';
+  h += chips(MARINA.rents.map((v) => [`rent:${v}`, perYear(v), v === m.rent, 'a year']), 'Slip rent') + chips([['visitors:0', 'Residents only', !m.visitors], ['visitors:1', 'Visitors too', m.visitors]], 'Rent to');
+  h += chips(HELP.map((name, i) => [`help:${i}`, name, i === m.help, `${money(MARINA.help[i].pay)}/mo`]), 'Dock staff') + chips(Object.keys(CARE).map((k) => [`care:${k}`, CARE[k], k === m.care, `${money(MARINA.care[k].pay * planned)}/mo`]), 'Pier care');
   if (wait) t += row(pier.adding ? `${pier.adding} more slips open in` : `${plural(pier.slips, 'slip')} open in`, plural(pier.build, 'month'));
   if (m.open) {
     const month = marinaMonth(sim, m, dry), each = acresPerBoat(sim), crowded = crowding(each) > 0, worth = slipWorth(m);
     t += row('Rating', tap('marina.rating', `${stars(m.rating)} of 5`), m.rating < 2.5 ? 'bad' : '') + row('Slips rented', `${fmt(slipsRented(m))} of ${open}: ${plural(renters(m).home, 'resident')}, ${plural(renters(m).away, 'visitor')}`);
-    t += row('People would pay', tap('marina.worth', `${money(MARINA.rent * worth * 12)} a year`), m.rent > worth * 1.1 ? 'bad' : '') + row('Condition of the piers', `${fmt(m.cond)} of 100`, m.cond < 55 ? 'bad' : '');
-    t += row('Takings', tap('marina.month', money(month.takings))) + row('Costs', tap('marina.month', `&minus;${money(month.costs)}`)) + row(month.profit < 0 ? 'Loss a month' : 'Profit a month', tap('marina.month', money(Math.abs(month.profit))), month.profit >= 0 ? 'good' : 'bad');
+    t += row('People would pay', tap('marina.worth', `${money(MARINA.rent * worth * 12)} a year`), m.rent > worth * 1.1 ? 'bad' : '') + row('Pier condition', `${fmt(m.cond)} of 100`, m.cond < 55 ? 'bad' : '');
+    t += row('Takings', tap('marina.month', money(month.takings))) + row('Costs', tap('marina.month', `&minus;${money(month.costs)}`)) + row(month.profit < 0 ? 'Loss' : 'Profit', tap('marina.month', money(Math.abs(month.profit))), month.profit >= 0 ? 'good' : 'bad');
     if (dry) t += row('The lake is empty', 'no boats', 'bad'); else if (Number.isFinite(each)) t += row('Lake acres a boat', `${fmt(each, 1)}${crowded ? ', crowded' : ''}`, crowded ? 'bad' : '');
   }
   const next = MARINA.sizes.find((n) => n > pier.slips && n <= Math.min(MARINA.perPier, slipsFor(l))), cost = (next - pier.slips) * MARINA.perSlip;
@@ -186,7 +189,7 @@ function marinaCard(l) {
 }
 function restCard() {
   const sim = game.sim, r = sim.town.rest, own = r.mode === 'own', R = RESTAURANT, now = own ? kitchen('now') || { ...r, books: restBooks(sim, r, r.rating) } : null;
-  let h = head('Restaurant', !r.done ? 'being built' : own ? ratingText(r.rating, goalOf(now, now.books)) : r.open ? 'rented out' : 'closed'), t = '', more = '';
+  let h = head('Restaurant', !r.done ? 'being built' : own ? `rated ${ratingText(r.rating, goalOf(now, now.books))}, ${makes(now.books.profit)}` : r.open ? 'rented out' : 'closed'), t = '', more = '';
   if (own) h += kitchenChips(r);
   if (!r.done) t += row('Opens in', plural(r.build, 'month'));
   else if (own) {

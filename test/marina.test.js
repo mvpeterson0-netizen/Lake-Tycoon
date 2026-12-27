@@ -9,6 +9,7 @@ import * as T from '../src/town.js';
 import { createSim, advance, buildPlant, population } from '../src/sim.js';
 import { moodParts } from '../src/mood.js';
 import { pack, apply } from '../src/save.js';
+import { recurring, status, sum } from '../src/flows.js';
 
 /** A town of `n` homes, every other one a B lot, with `spare` unsold lakefront lots after them. */
 const town = ({ n = 60, spare = 4, cash = 2e6, acres = 100, seed = 5 } = {}) => {
@@ -224,4 +225,12 @@ test('piers stay over deep enough water and clear of each other', () => {
   assert.equal(pierSpot(front, [0, 1], lake(2)), null, 'too narrow');
   const b = pierSpot(front, [0, 1], wet, pierPoints(a));
   assert.equal(b, null, 'no room for a second in the same place');
+});
+test('the monthly status counts the marina and restaurant the way the books do', () => {
+  const sim = town({ n: 120 });
+  M.openRestaurant(sim, 121, 'own', PLAN); M.buildPiers(sim, [{ lot: 122, slips: 20 }]); run(sim, 9);
+  const { income, costs } = recurring(sim), at = (list, cat) => sum(list.filter((x) => x.cat === cat)), m = M.marinaMonth(sim), b = sim.town.rest.books;
+  assert.ok(Math.abs(at(income, 'marinaIn') - m.takings) < 1e-9 && Math.abs(at(costs, 'marinaOps') - m.costs) < 1e-9);
+  assert.ok(Math.abs(at(income, 'restIn') - at(costs, 'restOut') - b.profit) < 1e-9);
+  assert.ok(Number.isFinite(status(sim).cover));
 });
