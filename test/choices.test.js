@@ -5,6 +5,8 @@ import { createSim, advance, buildPlant, requests, setRate, population } from '.
 import { CHOICES, choiceOptions, effectLines } from '../src/choices.js';
 import { mod, moodParts, waterMood, crowdMood, acresPerBoat, lakeUse, valueNow } from '../src/mood.js';
 import * as T from '../src/town.js';
+import { SCORES, sway, storyValue, askWeight } from '../src/story.js';
+import { pack, apply } from '../src/save.js';
 import { demandFor } from '../src/town.js';
 
 const town = (n = 30, { homes = n, seed = 3, acres = 30, cash = 1e6 } = {}) => {
@@ -22,6 +24,8 @@ test('every question has two to four answers, and none is plainly worse than ano
   // Everything put on a "more is better" scale: money over the whole term, then each other effect on its own.
   const value = (o) => {
     const v = { cash: o.cash || 0, mood: o.mood || 0, water: o.water || 0, grow: o.grow ? 1 : 0, freedom: -(o.promise || 0), certain: o.gamble ? 0 : 1 };
+    for (const [k, x] of Object.entries(o.known || {})) if (k !== 'buzz') v[k] = x; // lively or quiet is a matter of taste
+    v.fuss = -([].concat(o.next || [])[1] ?? (o.next ? 1 : 0)) * 0.001;
     (o.taste || []).forEach((t, i) => { v[`taste${i}`] = t; });
     for (const [k, [x, n]] of Object.entries(o.mods || {})) {
       if (k === 'income') v.cash += x * n; else v[k] = (['traffic', 'incidents', 'powerCost', 'runoff'].includes(k) ? -1 : 1) * x * n;
@@ -70,7 +74,7 @@ test('an answer moves money, mood and water, and its running changes end on time
   assert.ok(requests(sim).some((q) => q.kind === 'choice' && q.id === 900));
   assert.ok(T.choose(sim, 900, 0));
   assert.equal(sim.cash, c + cut.cash);
-  assert.equal(sim.town.water, 58);
+  assert.equal(sim.town.water, 56);
   assert.equal(T.choose(sim, 900, 0), false); // already answered
   ask(sim, 'daypass');
   T.choose(sim, 900, 0);
@@ -79,7 +83,7 @@ test('an answer moves money, mood and water, and its running changes end on time
   assert.ok(rent > 0);
   sim.town.choices = [];
   let earned = 0;
-  for (let i = 0; i < 12; i++) { const before = mod(sim, 'income'); assert.ok(before >= rent); month(sim); earned += sim.report.ledger.choiceIn; sim.town.choices = []; }
+  for (let i = 0; i < 12; i++) { const before = mod(sim, 'income'); assert.ok(before >= rent); Object.assign(sim.town.story, { fish: 0, buzz: 0 }); month(sim); earned += sim.report.ledger.choiceIn; sim.town.choices = []; }
   assert.equal(earned, rent * 12);
   assert.equal(mod(sim, 'traffic'), 0);
 });
@@ -175,4 +179,83 @@ test('every B lot fits on a big lake and crowds a small one, and crowding costs 
   assert.equal(valueNow(small, { ...l, row: 'B' }) > valueNow(small, l), true);
   small.lots.slice(15).forEach((x) => { x.home.occupied = false; });
   assert.ok(Math.abs(acresPerBoat(small) - 8 / (22.5 * 0.15)) < 1e-9); // empty homes count for half
+});
+
+const nexts = (o) => [o, o.gamble?.win, o.gamble?.lose].filter((e) => e?.next).map((e) => [].concat(e.next)[0]);
+const ctx = (k = {}) => ({ h: 30, dam: 400000, luck: 1, lots: [0, 1], k });
+test('every follow-up exists, can be reached, and is never asked out of the blue', () => {
+  const led = new Set(Object.values(CHOICES).flatMap((d) => d.options(ctx({ fish: 5 })).flatMap(nexts)));
+  for (const n of led) assert.ok(CHOICES[n]?.follow, `${n} is led to but is no follow-up`);
+  for (const [type, d] of Object.entries(CHOICES)) if (d.follow) { assert.ok(led.has(type), `nothing leads to ${type}`); assert.ok(d.why, type); }
+  const branching = Object.values(CHOICES).filter((d) => !d.follow && d.options(ctx()).some((o) => o.next || o.known || o.gamble)).length;
+  assert.ok(branching >= 20);
+  const sim = town(30);
+  const seen = new Set();
+  for (let m = 0; m < 240; m++) { month(sim); sim.town.story.queue = []; for (const c of sim.town.choices) seen.add(c.type); sim.town.choices = []; sim.town.incidents = []; }
+  assert.ok(seen.size > 8 && [...seen].every((t) => !CHOICES[t].follow));
+});
+test('a good tournament brings a bigger club, a bad one a mess to clean up', () => {
+  const led = { won: new Set(), lost: new Set() };
+  for (let seed = 1; seed <= 60; seed++) {
+    const sim = town(30, { seed });
+    ask(sim, 'tournament'); T.choose(sim, 900, 0);
+    const { won } = sim.town.gambles[0], fish = sim.town.story.fish;
+    month(sim);
+    assert.ok(won ? sim.town.story.fish > fish : sim.town.story.fish < fish);
+    assert.ok(sim.events.some((e) => e.type === 'gamble' && e.say));
+    for (const q of sim.town.story.queue) led[won ? 'won' : 'lost'].add(q.type);
+    if (won && sim.town.story.queue.length) { // and the question really comes
+      let came = false;
+      for (let m = 0; m < 30 && !came; m++) { month(sim); came = sim.town.choices.some((c) => c.type === 'bigclub'); sim.town.choices = []; }
+      assert.ok(came);
+    }
+  }
+  assert.deepEqual([[...led.won], [...led.lost]], [['bigclub'], ['litter']]);
+});
+test('good fishing makes stocking worth more and lifts home values, without a word to the player', () => {
+  const [plain] = CHOICES.fish.options(ctx()), [known] = CHOICES.fish.options(ctx({ fish: 6 }));
+  assert.equal(plain.mods.income, undefined);
+  assert.ok(known.mods.income[0] * known.mods.income[1] > -known.cash * 0.8);
+  const sim = town(), v = valueNow(sim, sim.lots[0]);
+  sim.town.story.fish = 6;
+  assert.ok(valueNow(sim, sim.lots[0]) > v * 1.03);
+  for (const d of Object.values(CHOICES)) for (const o of d.options(ctx())) {
+    const { known: _k, next: _n, ...open } = o;
+    assert.deepEqual(effectLines(o), effectLines(open));
+  }
+  assert.ok(askWeight(sim, 'tournament', CHOICES.tournament) > askWeight({ town: { story: { ...sim.town.story, fish: 0 } } }, 'tournament', CHOICES.tournament));
+});
+test('what a lake is known for levels off and fades', () => {
+  const sim = town();
+  for (let i = 0; i < 200; i++) sway(sim, { fish: 3, green: 3, trust: 3, buzz: -3 });
+  assert.ok(SCORES.every((k) => Math.abs(sim.town.story[k]) <= 10));
+  assert.ok(storyValue(sim) < 0.26);
+  const top = sim.town.story.green;
+  for (let i = 0; i < 48; i++) { month(sim); sim.town.choices = []; sim.town.gambles = []; sim.town.story.queue = []; }
+  assert.ok(sim.town.story.green < top * 0.5);
+});
+test('the same two neighbors come back when their fight was never settled', () => {
+  let back = 0;
+  for (let seed = 1; seed <= 20; seed++) {
+    const sim = town(20, { seed });
+    ask(sim, 'dispute', [2, 5]); T.choose(sim, 900, 0);
+    for (let m = 0; m < 16; m++) { month(sim); const f = sim.town.choices.find((c) => c.type === 'feud'); if (f) { assert.deepEqual(f.lots, [2, 5]); assert.deepEqual(f.names, ['A3', 'A6']); back++; } sim.town.choices = []; }
+  }
+  assert.ok(back > 0 && back < 20);
+});
+test('a save from before lakes were known for anything carries on', () => {
+  const sim = town();
+  for (let i = 0; i < 30; i++) month(sim);
+  ask(sim, 'tournament');
+  sim.town.gambles = [{ type: 'weeds', left: 1, won: false, win: {}, lose: { mood: -3, water: -9 }, text: 'Algae after the spraying' }]; // as the live version stores them
+  delete sim.town.story;
+  const game = { lots: sim.lots, segs: [], links: [], runs: [], sim };
+  const s = JSON.parse(JSON.stringify(pack(game, { lat: 41, lon: -93, size: 4000, dam: null, ft: 20 }, { water: new Uint8Array(4), level: 1 })));
+  const g2 = {};
+  assert.equal(apply(g2, s, { applyPrices() {}, syncServices() {} }), null);
+  assert.ok(SCORES.every((k) => g2.sim.town.story[k] === 0));
+  assert.ok(T.openChoices(g2.sim)[0].options.length >= 3);
+  assert.ok(T.choose(g2.sim, 900, 0));
+  for (let i = 0; i < 60; i++) month(g2.sim);
+  assert.ok(Number.isFinite(g2.sim.cash) && SCORES.every((k) => Number.isFinite(g2.sim.town.story[k])));
 });

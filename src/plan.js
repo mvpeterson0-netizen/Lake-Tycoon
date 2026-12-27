@@ -21,7 +21,7 @@ import {
   dateLabel, monthIndex, saleRate as saleChance, acceptOffer, declineOffer,
 } from './sim.js';
 import { syncRoads, borrow, loanRoom } from './town.js';
-import { lakeUse, mod } from './mood.js';
+import { lakeUse, extraBoats } from './mood.js';
 import { townLine, LEDGER_LINES, LEDGER_COSTS } from './townui.js';
 import {
   WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, HOMES_PER_PLANT, FAIR_RATE_TOTAL, MAX_RATE, BANKRUPT_MONTHS, RESIDENTS, TOWN_RULES_ON, LOAN_LOT_SHARE, LOAN_MIN, FIRST_ROAD_WINDING,
@@ -1045,7 +1045,7 @@ function roadCard(sel) {
 const lakeAcres = () => game.sim?.town?.acres || game.acres || 0;
 /** Acres a boat on this lake once all of `lots` have homes, and the mood it costs: [text, colour] for a table row. */
 function useText(lots) {
-  const u = lakeUse(lakeAcres(), lots, game.sim ? mod(game.sim, 'traffic') : 0);
+  const u = lakeUse(lakeAcres(), lots, game.sim ? extraBoats(game.sim) : 0);
   return [`${fmt(u.acres, 1)} ac each, ${u.word}${u.crowd ? `, mood ${Math.round(u.mood)}` : ''}`, u.crowd ? 'bad' : 'good'];
 }
 /** What adding these B lots does to the lake, once every lot has a home. */

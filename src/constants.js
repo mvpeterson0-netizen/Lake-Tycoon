@@ -193,3 +193,18 @@ export const DAM_GRADES = [                // best first; fail = chance of failu
 export const DAM_ORDER_SHARE = 0.05;       // repair order, share of the dam's cost
 export const DAM_FAILURE_SHARE = 0.25, DAM_DRAINED_MONTHS = 6;
 export const LAKE_FILL_MONTHS = 6;         // first guess: months for a bigger lake to fill behind a new dam
+// What the lake becomes known for (story.js): hidden from the player. ALL FIRST GUESSES, tuned with STORY=1 in tools/town-run.mjs.
+// Each is what a score at its very top gives; [a, b] is used when a good and a bad score differ.
+export const STORY_FADE = 0.982;           // scores keep this share each month, so half is gone in about 3 years
+export const STORY_NATURE = 0.35;          // how much one lake leans differently from another
+export const STORY_VALUE = { fish: [0.08, 0.05], green: [0.045, 0.08], trust: [0.01, 0.05], buzz: [0, -0.04] }; // home values: quiet lakes gain a little
+export const STORY_SALES = { fish: 0.2, trust: 0.15, green: 0.1 };                   // buyer interest
+export const STORY_SIZE_BUZZ = { small: 0.4, standard: 0.2, large: -0.25 };          // lively lakes sell small lots, quiet lakes large ones
+export const STORY_TRAFFIC = { fish: 0.08, buzz: [0.15, 0.1] };                      // boats
+export const EXTRA_BOATS_MAX = 0.4;        // extra boats from answers and fame level off below this share, however many offers are taken
+export const STORY_SPENDING = { fish: [8, 0], buzz: [22, 0] };                      // $ a month per home that visitors to a well-known lake leave behind
+export const STORY_INCIDENTS = { buzz: [0.35, 0.2], trust: -0.2 };                   // breakdowns
+export const STORY_MOOD = { trust: 5, buzz: [-2, -1] };                         // mood points
+export const STORY_WATER = { green: [10, 12] };                                      // points the natural water quality moves
+export const STORY_FISH_WATER = 0.03;      // fishing gained or lost a month in very clear or murky water
+export const FOLLOW_KEEP_MONTHS = 14;      // a follow-up question that finds no quiet month by then is dropped

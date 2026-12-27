@@ -7,13 +7,24 @@ import * as K from '../src/constants.js';
 import { createSim, advance, buildPlant, spend, full, population, requests, acceptOffer, meanSatisfaction } from '../src/sim.js';
 import { acresPerBoat } from '../src/mood.js';
 import * as T from '../src/town.js';
+import { choiceOptions } from '../src/choices.js';
+import { SCORES, storyValue } from '../src/story.js';
 
+import { CHOICES as CH } from '../src/choices.js';
 const [file, N = 20, YEARS = 20] = process.argv.slice(2);
 const damK = K.COST_PER_YD3_FILL / 15, lotK = K.LOT_PRICE_PER_ACRE / 60000;
 const lakes = JSON.parse(fs.readFileSync(file)).sort((a, b) => a.name.localeCompare(b.name) || a.h - b.h);
 const today = (s) => !!s.b; // measured at today's prices, with the B lots that fit in `b`
 const startCost = (s) => (today(s) ? s.spent : s.spent - s.lake.damCost * (1 - damK));
 const damOf = (s) => (today(s) ? s.lake.damCost + (s.lake.spillCost || 0) : s.lake.damCost * damK);
+/** Which answer a player with one idea in mind picks: `want` weighs what the lake gets known for, cash and mood. */
+function wanted(sim, id, want) {
+  const c = sim.town.choices.find((x) => x.id === id), h = c.h;
+  const worth = (o) => (want.cash || 0) * ((o.cash || 0) + (o.mods?.income ? o.mods.income[0] * o.mods.income[1] : 0)) / (300 + 30 * h) + (want.mood || 0) * (o.mood || 0) +
+    Object.entries(o.known || {}).reduce((a, [k, v]) => a + (want[k] || 0) * v, 0) + (o.gamble ? o.gamble.chance * worth(o.gamble.win) + (1 - o.gamble.chance) * worth(o.gamble.lose) : 0);
+  const w = choiceOptions(c).map(worth);
+  return w.indexOf(Math.max(...w));
+}
 const med = (a, p = 0.5) => [...a].sort((x, y) => x - y)[Math.floor((a.length - 1) * p)];
 
 function lakeLots(s) {
@@ -105,7 +116,8 @@ function play(s, o, seed) {
       if (t && !o.careless) for (const i of T.openIncidents(sim)) if (T.sendCrew(sim, i.id)) out.choices++;
       if (t) for (const c of T.openChoices(sim)) {
         const n = c.options.length, dice = (Math.imul(c.id * 31 + seed, 2654435761) >>> 0) / 4294967296;
-        const i = o.force?.[c.type] ?? { first: 0, middle: 1, last: n - 1, random: Math.floor(dice * n) }[o.answers || 'random'];
+        if (o.log) o.log.push([m, c.type]);
+        const i = o.force?.[c.type] ?? (o.want ? wanted(sim, c.id, o.want) : null) ?? { first: 0, middle: 1, last: n - 1, random: Math.floor(dice * n) }[o.answers || 'random'];
         if (!T.choose(sim, c.id, i)) T.choose(sim, c.id, n - 1);
       }
       if (m >= 60 && m < 120) for (const f of sim.offers) if (!out.seen.has(f.id)) { out.seen.add(f.id); out.offers++; }
@@ -113,7 +125,7 @@ function play(s, o, seed) {
     if (t) {
       // everything that asked for the player this month, by kind
       const a = { crews: t.incidents.filter((x) => x.id >= out.id).length, choices: t.choices.filter((x) => x.id >= out.id).length, petitions: t.petitions.filter((x) => x.id >= out.id).length, offers: sim.nextOffer - out.offer, repave: T.repaveDue(sim) && !out.due ? 1 : 0, build: (r.ledger.roads > 0) + (r.ledger.lines + r.ledger.plants > 0) };
-      out.id = t.nextId; out.offer = sim.nextOffer; out.due = T.repaveDue(sim); out.asks.push(a); out.water = t.water;
+      out.id = t.nextId; out.offer = sim.nextOffer; out.due = T.repaveDue(sim); out.asks.push(a); out.water = t.water; out.known = SCORES.map((x) => t.story[x]); out.value = storyValue(sim);
     }
     out.ops.push(r.operating); out.left += r.movedOut; out.low = Math.min(out.low, sim.cash);
     for (const k of ['crews', 'repave', 'damUpkeep', 'inspections', 'damOrders']) out.minorCost += r.ledger[k];
@@ -141,6 +153,8 @@ function asksIn(R, a, b) {
   const sum = (x) => Object.values(x).reduce((s, v) => s + v, 0);
   return `${yr(sum)} (${yr((x) => x.choices)}/${yr((x) => x.crews)}/${yr((x) => sum(x) - x.choices - x.crews)}) [${Math.max(0, ...all.map(sum))}]`;
 }
+/** How alike the games of one player on one lake are: the share of their 5th to 30th questions that match, place by place. */
+const alike = (logs) => { let same = 0, n = 0; for (let i = 1; i < logs.length; i++) for (let j = 4; j < 30; j++) { n++; if (logs[i][j] && logs[i][j][1] === logs[i - 1][j]?.[1]) same++; } return Math.round((100 * same) / Math.max(1, n)); };
 const only = process.env.CASES?.split(',');
 if (process.env.ANSWERS) { // compare the answers to each question: the rest are answered at random, and only one question is pinned
   const { CHOICES } = await import('../src/choices.js');
@@ -154,6 +168,22 @@ if (process.env.ANSWERS) { // compare the answers to each question: the rest are
     }));
     console.log(type.padEnd(11), rows.map((r) => r.map(([cash, pop], j) => `${Math.round((cash - rows[0][j][0]) / 1000)}k ${(pop - rows[0][j][1]).toFixed(1)}p`).join(' / ')).join('  |  '));
   }
+  process.exit();
+}
+if (process.env.STORY) { // players who each want a different lake: do they get one, and does every way pay?
+  const WAYS = { random: null, angler: { fish: 1, cash: 0.1 }, party: { buzz: 1, cash: 0.1 }, quiet: { buzz: -1, mood: 0.1 }, steward: { trust: 1, green: 1, mood: 0.1 }, 'cash first': { cash: 1 }, 'never answers': 'last' };
+  const use = lakes.filter((l) => l.lots.length >= 12 && K.STARTER_GRANT - startCost(l) > 150000).filter((l, i) => i % 5 === 0).slice(0, +process.env.STORY || 8);
+  const all = {};
+  for (const s of use) {
+    console.log(`\n${s.name} ${s.h}ft ${s.lake.acres.toFixed(0)}ac ${s.lots.length} lots`);
+    for (const [name, w] of Object.entries(WAYS)) {
+      const logs = [], R = Array.from({ length: +N }, (_, i) => { const log = []; logs.push(log); return play(s, { log, ...(w === 'last' ? { answers: 'last' } : w ? { want: w } : {}) }, i + 1); });
+      const net = R.map((r) => (r.yr.at(-1)?.cash ?? 0) - (r.yr.at(-1)?.debt ?? 0)), pop = R.map((r) => r.yr.at(-1)?.pop ?? 0), v = R.map((r) => r.value * 100);
+      const row = { net: med(net), pop: med(pop) }; (all[name] ??= []).push(row);
+      console.log(`${name.padEnd(14)} cash ${k(med(net, 0.1))}/${k(row.net)}/${k(med(net, 0.9))} pop ${med(pop, 0.1)}/${row.pop}/${med(pop, 0.9)} op ${Math.round(med(R.map((r) => r.yr.at(-1)?.op ?? 0)))} mood ${Math.round(med(R.map((r) => r.yr.at(-1)?.mood ?? 0)))} bust ${R.filter((r) => r.over).length} known ${SCORES.map((x, i) => `${x} ${med(R.map((r) => r.known[i])).toFixed(1)}`).join(' ')} value ${med(v, 0.1).toFixed(1)}/${med(v).toFixed(1)}/${med(v, 0.9).toFixed(1)}% asks/yr ${asksIn(R, 60, 180)} follow-ups ${Math.round((100 * logs.flat().filter(([, t]) => CH[t].follow).length) / Math.max(1, logs.flat().length))}% kinds ${new Set(logs.flat().map((x) => x[1])).size} alike ${alike(logs)}%`);
+    }
+  }
+  console.log('\nshare of lakes where each way is best: ' + Object.keys(all).map((n) => `${n} cash ${use.filter((_, i) => Object.values(all).every((a) => a[i].net <= all[n][i].net)).length} people ${use.filter((_, i) => Object.values(all).every((a) => a[i].pop <= all[n][i].pop)).length}`).join(' | '));
   process.exit();
 }
 if (process.env.BLOTS) { // no, half or every B lot on each lake that can afford them

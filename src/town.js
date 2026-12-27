@@ -10,7 +10,7 @@ import {
   LOAN_RATE, LOAN_MONTHS, LOAN_MIN, LOAN_VALUE_SHARE, LOAN_LOT_SHARE,
   GRANT_HOMES_SHARE, SETTLEMENT_GRANT, EXPANSION_GRANT_SHARE, EXPANSION_GRANTS, MARINA_GRANT, RANKS,
   DAM_START_RATING, DAM_INSPECTION_COST, DAM_UPKEEP, DAM_GRADES, DAM_ORDER_SHARE, DAM_FAILURE_SHARE, DAM_DRAINED_MONTHS, LAKE_FILL_MONTHS,
-  ASKS_PER_MONTH, CHOICE_MIN_HOMES, CHOICE_MAX_OPEN, CHOICE_MONTHS, CHOICE_MOOD_MIN, CHOICE_MOOD_MAX, BROKEN_PROMISE_MOOD, REPAVE_ASK_SHARE,
+  ASKS_PER_MONTH, FOLLOW_KEEP_MONTHS, CHOICE_MIN_HOMES, CHOICE_MAX_OPEN, CHOICE_MONTHS, CHOICE_MOOD_MIN, CHOICE_MOOD_MAX, BROKEN_PROMISE_MOOD, REPAVE_ASK_SHARE,
   WATER_NATURAL, WATER_RECOVERY, WATER_RUNOFF, WATER_WAKES, BOAT_ACRES_GOOD,
   LEAVE_SAT, LEAVE_MONTHS, FAIR_RATE_TOTAL, BANKRUPT_MONTHS, RESIDENTS,
 } from './constants.js';
@@ -18,6 +18,7 @@ import { DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, operating, spend, earn,
 import { lotName } from './economy.js';
 import { COMPLAINTS, complaints, damGrade, roadKey, moodContext, moodParts, mod, acresPerBoat, crowdNow, crowdValue, propertyValue, BASE_MOOD } from './mood.js';
 import { CHOICES, choiceTitle, choiceOptions, effectLines } from './choices.js';
+import { newStory, scores, sway, fadeStory, storySales, storySpending, storyIncidents, naturalWater, askWeight } from './story.js';
 
 const newDam = (cost) => ({ cost, condition: DAM_START_RATING, rating: DAM_START_RATING, upkeep: 'standard', order: null, drainLeft: 0, failures: 0 });
 export function newTown({ damCost = 0, acres = 0, seed = 1 } = {}) {
@@ -27,7 +28,7 @@ export function newTown({ damCost = 0, acres = 0, seed = 1 } = {}) {
     petitions: [], petitionMood: 0, petitionRest: {}, assessMood: 0, lastAssess: null,
     demand: Object.fromEntries(LOT_SIZES.map((s) => [s.id, 1])),
     loans: [], grants: {}, expansions: [], marina: null, // marina: { open: bool }, set by the marina feature when it is built
-    acres, water: WATER_NATURAL, mods: [], choices: [], choiceRest: {}, choiceMood: 0, gambles: [], promise: null,
+    acres, water: WATER_NATURAL, mods: [], choices: [], choiceRest: {}, choiceMood: 0, gambles: [], promise: null, story: newStory(seed),
     busy: 0, seenOffer: 1, seenId: 1, askedRepave: false,
     peakPop: 0, profits: [], marinaMonths: 0,
   };
@@ -35,6 +36,7 @@ export function newTown({ damCost = 0, acres = 0, seed = 1 } = {}) {
 /** Fill in whatever an older save lacks. `rules` turns these rules on for a save from before they existed. */
 export function upgradeSim(sim, { rules = false, damCost = 0, acres = 0 } = {}) {
   sim.ledger = { ...emptyLedger(), ...sim.ledger };
+  const known = !!sim.town?.story;
   if (!sim.town) {
     delete sim.town;
     if (!rules) return sim;
@@ -43,6 +45,7 @@ export function upgradeSim(sim, { rules = false, damCost = 0, acres = 0 } = {}) 
     const d = newTown({ damCost, acres });
     sim.town = { ...d, ...sim.town, dam: { ...d.dam, ...sim.town.dam }, demand: { ...d.demand, ...sim.town.demand } };
   }
+  if (!known) sim.town.story = newStory(sim.town.dice); // a save from before lakes were known for anything
   sim.town.seenOffer = Math.max(sim.town.seenOffer, sim.nextOffer - sim.offers.length);
   for (const l of occupied(sim)) l.home.taste ??= newTaste(sim);
   return sim;
@@ -62,7 +65,7 @@ export const drained = (sim) => !!sim.town && sim.town.dam.drainLeft > 0;
 
 // ---------- what buyers want ----------
 export const lotSize = (l) => LOT_SIZES.find((s) => l.acres < s.below).id;
-export const demandFor = (sim, l, crowd = crowdNow(sim)) => (sim.town ? sim.town.demand[lotSize(l)] * Math.max(0.1, 1 + mod(sim, 'sales')) * crowdValue(l, crowd) : 1);
+export const demandFor = (sim, l, crowd = crowdNow(sim)) => (sim.town ? sim.town.demand[lotSize(l)] * Math.max(0.1, 1 + mod(sim, 'sales') + storySales(sim, lotSize(l))) * crowdValue(l, crowd) : 1);
 
 // ---------- services ----------
 export function buildService(sim, id) {
@@ -110,7 +113,7 @@ export function sendCrew(sim, id) {
 }
 function drawIncident(sim) {
   const t = sim.town, hs = occupied(sim);
-  const happens = roll(t) < Math.min(INCIDENT_MAX_CHANCE, hs.length / INCIDENT_HOMES) * Math.max(0, 1 + mod(sim, 'incidents'));
+  const happens = roll(t) < Math.min(INCIDENT_MAX_CHANCE, hs.length / INCIDENT_HOMES) * Math.max(0, 1 + mod(sim, 'incidents') + storyIncidents(sim));
   if (!happens || t.incidents.length >= INCIDENT_MAX_OPEN) return;
   const types = Object.keys(INCIDENTS).filter((k) => k !== 'boat' || !drained(sim));
   let w = roll(t) * types.reduce((a, k) => a + INCIDENTS[k].weight, 0);
@@ -348,14 +351,14 @@ function stepWater(sim) {
   const t = sim.town;
   if (!t.acres || t.dam.drainLeft > 0) return;
   const load = (occupied(sim).length / t.acres) * WATER_RUNOFF * Math.max(0, 1 + mod(sim, 'runoff')) + WATER_WAKES * crowdNow(sim);
-  t.water = clamp(t.water + (WATER_NATURAL - t.water) * WATER_RECOVERY - load, 0, 100);
+  t.water = clamp(t.water + (naturalWater(sim) - t.water) * WATER_RECOVERY - load, 0, 100);
 }
 
 // ---------- choices ----------
 const openNow = (sim) => (sim.town?.choices || []).filter((c) => c.day <= sim.day);
-/** Questions waiting for an answer: [{ id, type, title, lots, months, options: [{ label, cash, can, effects }] }]. */
+/** Questions waiting for an answer: [{ id, type, title, lots, months, why (follow-ups only), options: [{ label, cash, can, effects }] }]. */
 export const openChoices = (sim) => openNow(sim).map((c) => ({
-  id: c.id, type: c.type, title: choiceTitle(c), lots: c.lots, months: Math.max(1, c.due - monthIndex(sim) + 1),
+  id: c.id, type: c.type, title: choiceTitle(c), why: CHOICES[c.type].why, lots: c.lots, months: Math.max(1, c.due - monthIndex(sim) + 1),
   options: choiceOptions(c).map((o) => ({ label: o.label, cash: o.cash || 0, can: !(o.cash < 0) || sim.cash >= -o.cash, effects: effectLines(o, c.names) })),
 }));
 function applyEffects(sim, o, lots = []) {
@@ -368,6 +371,15 @@ function applyEffects(sim, o, lots = []) {
   (o.taste || []).forEach((v, i) => { const h = sim.lots[lots[i]]?.home; if (h) h.taste = clamp((h.taste || 0) + v, -TASTE_SPREAD, TASTE_SPREAD); });
   if (o.grow) { const h = sim.lots[lots[0]]?.home; if (h) h.level = Math.min(RESIDENTS.length, h.level + 1); }
   if (o.promise) t.promise = { rate: sim.rates.water + sim.rates.power, left: o.promise };
+  if (o.known) sway(sim, o.known);
+  if (o.next) follow(sim, o.next, lots);
+}
+/** Line up a follow-up question for some months from now, unless it is already on its way. */
+function follow(sim, next, lots) {
+  const t = sim.town, [type, chance] = Array.isArray(next) ? next : [next, 1], d = CHOICES[type];
+  if (roll(t) >= chance || t.story.queue.some((q) => q.type === type)) return;
+  const [a, b] = d.follow;
+  t.story.queue.push({ type, at: monthIndex(sim) + a + Math.floor(roll(t) * (b - a + 1)), lots: d.same ? lots : [] });
 }
 /** Answer a question. False when it is gone or the answer costs more than the cash on hand. */
 export function choose(sim, id, index) {
@@ -379,25 +391,27 @@ export function choose(sim, id, index) {
 function settle(sim, c, o) {
   const t = sim.town;
   applyEffects(sim, o, c.lots);
-  if (o.gamble) t.gambles.push({ type: c.type, left: o.gamble.after, won: roll(t) < o.gamble.chance, win: o.gamble.win, lose: o.gamble.lose, text: o.gamble.text });
+  if (o.gamble) t.gambles.push({ type: c.type, lots: c.lots, left: o.gamble.after, won: roll(t) < o.gamble.chance, win: o.gamble.win, lose: o.gamble.lose, text: o.gamble.text });
   t.choices = t.choices.filter((x) => x !== c);
 }
 function stepChoices(sim, m) {
   const t = sim.town;
   t.choiceMood = Math.abs(t.choiceMood) < 0.05 ? 0 : t.choiceMood * MOOD_FADE;
-  const income = mod(sim, 'income');
+  const income = mod(sim, 'income') + storySpending(sim, occupied(sim).length);
   if (income > 0) earn(sim, 'choiceIn', income);
   if (income < 0) spend(sim, 'choiceOut', -income);
   t.mods = t.mods.map((x) => ({ ...x, left: x.left - 1 })).filter((x) => x.left > 0);
   t.gambles = t.gambles.filter((g) => {
     if (--g.left > 0) return true;
-    applyEffects(sim, g.won ? g.win : g.lose);
-    tell(sim, 'gamble', { text: g.text, won: g.won, effects: effectLines(g.won ? g.win : g.lose) });
+    const end = g.won ? g.win : g.lose;
+    applyEffects(sim, end, g.lots);
+    tell(sim, 'gamble', { text: g.text, won: g.won, say: end.say, cash: end.cash || 0 });
     return false;
   });
   if (t.promise) {
     if (sim.rates.water + sim.rates.power > t.promise.rate + 1e-9) {
       t.choiceMood = clamp(t.choiceMood + BROKEN_PROMISE_MOOD, CHOICE_MOOD_MIN, CHOICE_MOOD_MAX);
+      sway(sim, { trust: -4 });
       t.promise = null;
       tell(sim, 'promiseBroken');
     } else if (--t.promise.left <= 0) t.promise = null;
@@ -420,17 +434,25 @@ function drawChoices(sim, m) {
   if (hs.length < CHOICE_MIN_HOMES || drained(sim)) return;
   const s = {
     homes: hs.length, pop: population(sim), unsold: sim.lots.filter((l) => l.active && !l.sold && l.roadOk).length,
-    water: t.acres ? t.water : 100, crowded: acresPerBoat(sim) < BOAT_ACRES_GOOD, damCost: t.dam.cost, promise: t.promise,
+    water: t.acres ? t.water : 100, crowded: acresPerBoat(sim) < BOAT_ACRES_GOOD, damCost: t.dam.cost, promise: t.promise, ...scores(sim),
   };
+  t.story.queue = t.story.queue.filter((q) => m < q.at + FOLLOW_KEEP_MONTHS);
   while (t.busy >= 1 && t.choices.length < CHOICE_MAX_OPEN) {
     const picks = (d) => hs.filter((l) => !d.needs || NEEDS[d.needs](l));
-    const can = Object.entries(CHOICES).filter(([k, d]) => m >= (t.choiceRest[k] ?? -1) && (!d.when || d.when(s)) && picks(d).length >= (d.lots || 0));
-    if (!can.length) return;
-    let w = roll(t) * can.reduce((a, [, d]) => a + d.weight, 0);
-    const [type, d] = can.find(([, x]) => (w -= x.weight) < 0) || can[0];
-    const from = picks(d), lots = [];
+    const fits = ([k, d]) => m >= (t.choiceRest[k] ?? -1) && (!d.when || d.when(s)) && picks(d).length >= (d.lots || 0);
+    // What earlier answers led to comes first, then something new.
+    const due = t.story.queue.find((q) => m >= q.at && fits([q.type, CHOICES[q.type]]) && q.lots.every((id) => hs.some((l) => l.id === id)));
+    let type = due?.type;
+    if (due) t.story.queue = t.story.queue.filter((q) => q !== due);
+    else {
+      const can = Object.entries(CHOICES).filter(([, d]) => !d.follow).filter(fits).map(([k, d]) => [k, askWeight(sim, k, d)]);
+      if (!can.length) return;
+      let w = roll(t) * can.reduce((a, [, x]) => a + x, 0);
+      [type] = can.find(([, x]) => (w -= x) < 0) || can[0];
+    }
+    const d = CHOICES[type], from = picks(d), lots = due ? [...due.lots] : [];
     while (lots.length < (d.lots || 0)) lots.push(from.splice(Math.floor(roll(t) * from.length), 1)[0].id);
-    t.choices.push({ id: t.nextId++, type, lots, names: lots.map((id) => lotName(sim.lots[id])), h: hs.length, dam: t.dam.cost, luck: 0.8 + roll(t) * 0.4, day: sim.day + roll(t) * DAYS_PER_MONTH, due: m + CHOICE_MONTHS });
+    t.choices.push({ id: t.nextId++, type, lots, names: lots.map((id) => lotName(sim.lots[id])), h: hs.length, dam: t.dam.cost, luck: 0.8 + roll(t) * 0.4, k: scores(sim), day: sim.day + roll(t) * DAYS_PER_MONTH, due: m + CHOICE_MONTHS });
     t.seenId = t.nextId;
     t.choiceRest[type] = m + d.rest;
     t.busy -= 1;
@@ -444,6 +466,7 @@ export function townMonth(sim, m) {
   t.assessMood = Math.abs(t.assessMood) < 0.05 ? 0 : t.assessMood * MOOD_FADE;
   for (const r of Object.values(t.roads)) r.cond = Math.max(0, r.cond - (ROAD_WEAR_PER_YEAR * r.wear) / 12);
   for (const k of Object.keys(t.services)) if (SERVICES[k]) spend(sim, 'serviceUpkeep', SERVICES[k].upkeep);
+  fadeStory(sim);
   stepChoices(sim, m);
   stepWater(sim);
   stepPetitions(sim, m);

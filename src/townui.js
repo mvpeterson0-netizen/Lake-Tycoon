@@ -2,7 +2,7 @@
 import { game, money, fmt, canPay } from './plan.js';
 import * as K from './constants.js';
 import * as T from './town.js';
-import { complaints, moodSummary, acresPerBoat, damGrade, crowdMood, lakeUse, waterMood, mod, COMPLAINTS } from './mood.js';
+import { complaints, moodSummary, acresPerBoat, damGrade, crowdMood, lakeUse, waterMood, mod, extraBoats, COMPLAINTS } from './mood.js';
 import { occupied } from './simbase.js';
 import { lotName } from './economy.js';
 
@@ -22,7 +22,7 @@ function choiceCard(sim, id) {
   const open = (all.some((x) => x.id === ui.choice) ? ui.choice : all[0].id) === id;
   const left = plural(c.months, 'month');
   if (!open) return `<button class="req choice" data-town="ask:${id}"><b>${c.title}</b> <small>${left}</small></button>`;
-  return `<div class="choice open">${head(c.title, left)}${c.options.map((o, i) =>
+  return `<div class="choice open">${head(c.title, left)}${c.why ? `<p class="note">${c.why}.</p>` : ''}${c.options.map((o, i) =>
     `<button class="opt" data-town="answer:${id}:${i}" ${o.can ? '' : 'disabled'}><b>${o.label}</b><small>${o.can ? o.effects.join(', ') || 'no change' : `not enough cash, needs ${money(-o.cash)}`}</small></button>`).join('')}` +
     `<p class="note">No answer means: ${c.options.at(-1).label.toLowerCase()}.</p></div>`;
 }
@@ -76,7 +76,7 @@ export function damPane() {
   h += head('Upkeep a year') + chips('upkeep', Object.entries(K.DAM_UPKEEP).map(([id, u]) => ({ id, name: `${u.name} ${money(d.cost * u.share)}`, sub: u.rating ? `rating ${signed(u.rating)}` : 'holds rating' })), d.upkeep);
   if (d.order) h += `<div class="actions">${btn('order', `Repair the dam ${money(d.order.cost)}`, { off: sim.cash < d.order.cost })}</div>`;
   if (t.acres) {
-    const a = acresPerBoat(sim), mw = waterMood(t.water), mb = crowdMood(a), full = lakeUse(t.acres, sim.lots.filter((l) => l.active), mod(sim, 'traffic')), extra = Math.round(mod(sim, 'traffic') * 100);
+    const a = acresPerBoat(sim), mw = waterMood(t.water), mb = crowdMood(a), full = lakeUse(t.acres, sim.lots.filter((l) => l.active), extraBoats(sim)), extra = Math.round(extraBoats(sim) * 100);
     h += head('Lake', 'mood') + table(row(`Water quality ${Math.round(t.water)}`, signed(mw), mw <= -3 ? 'bad' : '') +
       (d.drainLeft > 0 ? '' : row(Number.isFinite(a) ? `Boats, ${fmt(a, 1)} acres each` : 'No boats yet', signed(mb), mb < 0 ? 'bad' : '') +
         (extra ? row('Boats from your answers', `${signed(extra)}%`) : '') +
@@ -150,7 +150,7 @@ export function newsText(e) {
     case 'petition': return `Petition: ${COMPLAINTS[e.cause].toLowerCase()}`;
     case 'petitionMet': return 'Petition settled, mood up';
     case 'petitionIgnored': return 'Petition ignored, mood down';
-    case 'gamble': return `${e.text}: ${e.won ? 'good news' : 'bad news'}${e.effects.length ? `, ${e.effects.join(', ')}` : ''}`;
+    case 'gamble': return `${e.text}: ${e.say || (e.won ? 'good news' : 'bad news')}${e.cash ? `, ${e.cash > 0 ? '+' : '-'}${money(Math.abs(e.cash))}` : ''}`;
     case 'promiseBroken': return 'You broke the rate promise, mood down';
     case 'choiceLapsed': return `No answer given: ${e.title}`;
     default: return '';
