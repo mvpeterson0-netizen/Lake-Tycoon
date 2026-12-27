@@ -103,7 +103,11 @@ export function createLively(water, air) {
     if (at === 'rest' && rest?.done) return game.lots[rest.lot];
     if (heart() < 0) return null;
     const [hx, hy] = fleet.middle(heart()), free = game.lots.filter((l) => l.active && !l.sold && l.row !== 'B' && l.roadOk);
-    return free.sort((a, b) => Math.hypot(a.cx - hx, a.cy - hy) - Math.hypot(b.cx - hx, b.cy - hy))[0] || null;
+    return free.sort((a, b) => Math.hypot(a.cx - hx, a.cy - hy) - Math.hypot(b.cx - hx, b.cy - hy))[0] || green();
+  }
+  function green() { // every lot is sold: the open grass amenities.js keeps for this
+    const p = additions().find((a) => a.id === 'green')?.p, r = 1.5;
+    return p ? { cx: p.x, cy: p.y, poly: [[-r, r], [-r, -r], [r, -r], [r, r]].map(([u, v]) => [p.x - p.dy * u + p.dx * v, p.y + p.dx * u + p.dy * v]) } : null;
   }
   function inside(l, count, seed) { // spots on a lot, away from its edges
     const r = rng(seed), out = [], xs = l.poly.map((p) => p[0]), ys = l.poly.map((p) => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
@@ -122,7 +126,7 @@ export function createLively(water, air) {
   function setUp(show, early) {
     const s = { ...show, boats: [], seed: Math.round(show.key.length * 131 + game.sim.lots.length * 7 + (parseInt(show.key.replace(/\D/g, ''), 10) % 9973)) }, h = heart(), rnd = rng(s.seed);
     if (h < 0) return s;
-    const acres = game.sim.town.acres || 20, some = (most) => Math.max(3, Math.round(Math.min(1, 0.35 + acres / 120) * most * s.size));
+    const acres = game.sim.town.acres || 20, some = (most) => Math.max(3, Math.round(Math.min(1, 0.5 + acres / 120) * most * s.size));
     if (s.scene === 'tournament' || s.scene === 'festival') {
       const many = some(s.scene === 'tournament' ? 26 : 22), spots = spotsRound(h, many, s.scene === 'tournament' ? 3.4 : 4.2, s.seed);
       s.at = fleet.middle(h);
@@ -153,7 +157,7 @@ export function createLively(water, air) {
     } else if (['slick', 'boom', 'boatshow'].includes(s.scene)) {
       const pier = buildings().find((b) => b.kind === 'marina' && !b.ghost), c = pier ? fleet.openNear(pier.spot.x + pier.spot.dx * (pier.spot.len + 3), pier.spot.y + pier.spot.dy * (pier.spot.len + 3), 7) : h;
       s.at = fleet.middle(c < 0 ? h : c);
-      s.patches = [{ x: s.at[0], y: s.at[1], blobs: Array.from({ length: 13 }, () => { const a = rnd() * 6.28, d = Math.sqrt(rnd()) * 1.5; return [Math.cos(a) * d, Math.sin(a) * d, 0.2 + rnd() * 0.5]; }) }];
+      if (s.scene !== 'boatshow') s.patches = [{ x: s.at[0], y: s.at[1], blobs: Array.from({ length: 13 }, () => { const a = rnd() * 6.28, d = Math.sqrt(rnd()) * 1.5; return [Math.cos(a) * d, Math.sin(a) * d, 0.2 + rnd() * 0.5]; }) }];
       if (s.scene === 'boom') boatFor(s, { kind: 'work', tone: 0.35, x: s.at[0] + 1.9, y: s.at[1], a: 1.6, still: true });
       if (s.scene === 'boatshow') spotsRound(c < 0 ? h : c, 14, 1.4, s.seed).forEach(([x, y], i) => boatFor(s, { kind: s.wood ? 'wood' : ['runabout', 'ski', 'pontoon', 'sail'][i % 4], x, y, a: 0.4, tone: (i % 4) / 4 + 0.05, still: true }));
     }
@@ -371,6 +375,7 @@ export function createLively(water, air) {
     const pop = population(game.sim), dry = drained(game.sim), at = (p, u, v) => [p.x + p.dx * v - p.dy * u, p.y + p.dy * v + p.dx * u];
     for (const { id, p, share } of additions()) {
       if (!p || !seenAt(p.x, p.y)) continue;
+      if (share < 1 && (id === 'gate' || id === 'billboard')) continue; // up in a day, beside the road
       if (share < 1) { const [X, Y] = toScreen(p.x, p.y); crew(toScreen, s, p.x - p.dx * 0.8, p.y - p.dy * 0.8, p.size * 0.6, 0.6, p.dx, p.dy, share, 5, 4); machine(ax, toScreen, s, 'digger', ...at(p, p.size * 0.5, -0.9), 0.6, now, 1.2); bar(X, Y - Math.max(14, s * 2), 30, share); continue; }
       const r = rng(Math.round(p.x * 13 + p.y * 7)), some = (most) => Math.min(most, 2 + Math.round((pop / 120) * most));
       if (id === 'beach') for (let i = 0, k = some(16); i < k; i++) {

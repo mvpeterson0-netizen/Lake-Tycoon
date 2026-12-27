@@ -1037,7 +1037,7 @@ function tick(dt) {
   runClock(dt);
   lively.step(dt, game.speed);
   const now = performance.now(), stageNow = lively.stage();
-  if ((stageNow !== drawnStage && now - drawnAt > REDRAW_MS) || window.__hold) {
+  if (stageNow !== drawnStage && (window.__hold || now - drawnAt > REDRAW_MS)) {
     drawnStage = stageNow; drawnAt = now;
     if (lowWater()) paintTerrain();
     draw(); // also draws what moves
@@ -1061,7 +1061,7 @@ function runClock(dt) {
 requestAnimationFrame(frame);
 window.__lively = lively; window.__tick = tick; // test hooks
 window.__game = game; // tests and debugging
-window.__plan = { dockOf, spotOf, slipsFor, setAllB, addB, dropB, layB, dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, planGrowth, tapDam: (x, y) => newDam(x, y), advance: (d) => { const m = advance(game.sim, d); if (m.length) { applyPrices(); showFill(); } refreshPanel(); return m; }, refresh: () => refreshPanel() };
+window.__plan = { dockOf, spotOf, slipsFor, setAllB, additions, addB, dropB, layB, dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, planGrowth, tapDam: (x, y) => newDam(x, y), advance: (d) => { const m = advance(game.sim, d); if (m.length) { applyPrices(); showFill(); } refreshPanel(); return m; }, refresh: () => refreshPanel() };
 
 // ---------- entry ----------
 export async function openSite(lat, lon) {

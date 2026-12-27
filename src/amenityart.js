@@ -61,7 +61,7 @@ export function drawAdded(ctx, toScreen, id, p, s, share = 1) {
   if (!fn) return;
   const ang = Math.atan2(-p.dx, p.dy), r = rng(Math.round(p.x * 31 + p.y * 17) + 3), back = (p.back ?? p.size) + 0.6;
   inFrame(ctx, toScreen, p, s, () => {
-    if (share < 1) {
+    if (share < 1 && id !== 'gate' && id !== 'billboard') {
       ctx.fillStyle = 'rgba(146,118,86,0.85)'; ctx.beginPath(); ctx.ellipse(0, -back * 0.45, p.size * Math.min(1, share * 5), back * 0.55 * Math.min(1, share * 5), 0, 0, 7); ctx.fill();
       ctx.beginPath(); ctx.rect(-8, -back - 1, 16, (back + 4.5) * Math.max(0, (share - 0.25) / 0.75)); ctx.clip();
     }

@@ -12,15 +12,17 @@ const SHORE = {
 };
 /** Things ashore: clear ground all round them, and what makes a good spot. */
 const LAND = {
-  playground: { r: 1.3, like: 'homes' }, cabin: { r: 1.0, like: 'quiet' }, cabins: { r: 2.4, like: 'quiet' }, tower: { r: 0.9, like: 'high' }, pine: { r: 0.9, like: 'high' }, tower2: { r: 0.9, like: 'high' },
+  green: { r: 1.6, like: 'homes' }, playground: { r: 1.3, like: 'homes' }, cabin: { r: 1.0, like: 'quiet' }, cabins: { r: 2.4, like: 'quiet' }, tower: { r: 0.9, like: 'high' }, pine: { r: 0.9, like: 'high' }, tower2: { r: 0.9, like: 'high' },
   solar: { r: 3.2, like: 'flat' }, solarshore: { r: 2.2, like: 'homes' }, wildlife: { r: 2.4, like: 'low' }, storage: { r: 1.8, like: 'road' },
 };
+const ASHORE = ['party', 'stand']; // these need open grass when no lot is free
 const ROADSIDE = { gate: 0.75, billboard: 0.45 }; // how far down the way in
 
 /** Everything there is to place: [{ id, from (day the work began, null when long done) }]. */
 export function added(town) {
   const out = Object.keys(town.services || {}).filter((k) => town.services[k]).map((id) => ({ id, from: town.began?.[id] ?? null }));
   for (const s of town.shows || []) { const fix = SHOWS[s.type]?.[s.opt]?.fix; if (fix && !out.some((o) => o.id === fix)) out.push({ id: fix, from: s.from }); }
+  if ((town.shows || []).some((s) => ASHORE.includes(SHOWS[s.type]?.[s.opt]?.scene) || SHOWS[s.type]?.[s.opt]?.ashore)) out.push({ id: 'green', from: null });
   return out;
 }
 
