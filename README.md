@@ -82,3 +82,9 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 - One lakefront lot holds one pier of 10 or 20 slips; a first marina of 40 takes two lots near each other. Lots can be held off the market (`lot.held`) or bought back at `BUY_OUT_FACTOR` times their value. A lot that is built on has `lot.site` and is out of the lot business but still counts as in use when the lake grows.
 - Residents get slips before visitors. Slips add boats to the crowding rule; visitors also cost mood, most for A lots, and push what the lake is known for (`MARINA_STORY`). Eight questions in `src/choices.js` need a marina or restaurant.
 - Every price, size, unlock and grant is in `MARINA`, `MARINA_GRANT`, `RESTAURANT` and `MARINA_STORY` in `src/constants.js`. They are placeholders.
+
+## Lot colours and the Lots table
+
+- `src/lotstate.js` decides what is happening on a lot (no road, held back, for sale, sold, building, home, empty home) and its colour. The map, the legend, the lot card and the table all read it; what kind of lot it is (point, view, ravine) is only written, never coloured. Planned lots are white.
+- `src/lotstable.js` draws the table: tap a header to sort, again to reverse; tap a coloured count to show only those lots.
+- Lot prices are written and typed in thousands (`priceText`, `parsePrice` in `src/economy.js`): 28k, 28.5k, 28000 and a bare 28 are all understood.
