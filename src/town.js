@@ -18,7 +18,7 @@ import { DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, operating, spend, earn,
 import { lotName } from './economy.js';
 import { COMPLAINTS, complaints, damGrade, roadKey, moodContext, moodParts, mod, acresPerBoat, crowdNow, crowdValue, propertyValue, valueNow, BASE_MOOD } from './mood.js';
 import { CHOICES, choiceTitle, choiceOptions, effectLines } from './choices.js';
-import { stepMarina, marinaGrantTotal, loseBuildings, slipsRented, slipsOpen } from './marina.js';
+import { stepMarina, upgradeShore, marinaGrantTotal, loseBuildings, slipsRented, slipsOpen } from './marina.js';
 import { newStory, scores, sway, fadeStory, storySales, storySpending, storyIncidents, naturalWater, askWeight } from './story.js';
 
 const newDam = (cost) => ({ cost, condition: DAM_START_RATING, rating: DAM_START_RATING, upkeep: 'standard', order: null, drainLeft: 0, failures: 0 });
@@ -49,6 +49,7 @@ export function upgradeSim(sim, { rules = false, damCost = 0, acres = 0 } = {}) 
   if (!known) sim.town.story = newStory(sim.town.dice); // a save from before lakes were known for anything
   sim.town.seenOffer = Math.max(sim.town.seenOffer, sim.nextOffer - sim.offers.length);
   for (const l of occupied(sim)) l.home.taste ??= newTaste(sim);
+  upgradeShore(sim);
   return sim;
 }
 
@@ -475,7 +476,7 @@ function drawChoices(sim, m) {
   const s = {
     homes: hs.length, pop: population(sim), unsold: sim.lots.filter((l) => l.active && !l.sold && l.roadOk && !l.held).length,
     water: t.acres ? t.water : 100, crowded: acresPerBoat(sim) < BOAT_ACRES_GOOD, damCost: t.dam.cost, promise: t.promise, ...scores(sim),
-    slips: slipsRented(t.marina), slipsFull: !!t.marina?.open && slipsRented(t.marina) > slipsOpen(t.marina) * 0.95, visitors: t.marina?.v || 0, eats: !!t.rest?.open,
+    slips: slipsRented(t.marina), slipsFull: !!t.marina?.open && slipsRented(t.marina) > slipsOpen(t.marina) * 0.95, visitors: t.marina?.v || 0, eats: !!t.rest?.open, dockStars: t.marina?.open ? t.marina.rating : 0, piers: t.marina?.open ? t.marina.cond : 100, foodStars: t.rest?.open && t.rest.mode === 'own' ? t.rest.rating : 0,
   };
   t.story.queue = t.story.queue.filter((q) => m < q.at + FOLLOW_KEEP_MONTHS);
   while (t.busy >= 1 && t.choices.length < CHOICE_MAX_OPEN) {
@@ -493,7 +494,7 @@ function drawChoices(sim, m) {
     }
     const d = CHOICES[type], from = picks(d), lots = due ? [...due.lots] : [];
     while (lots.length < (d.lots || 0)) lots.push(from.splice(Math.floor(roll(t) * from.length), 1)[0].id);
-    t.choices.push({ id: t.nextId++, type, lots, names: lots.map((id) => lotName(sim.lots[id])), h: hs.length, dam: t.dam.cost, luck: 0.8 + roll(t) * 0.4, k: scores(sim), day: sim.day + roll(t) * DAYS_PER_MONTH, due: m + CHOICE_MONTHS });
+    t.choices.push({ id: t.nextId++, type, lots, names: lots.map((id) => lotName(sim.lots[id])), h: hs.length, dam: t.dam.cost, luck: 0.8 + roll(t) * 0.4, k: scores(sim), stars: t.rest?.rating, day: sim.day + roll(t) * DAYS_PER_MONTH, due: m + CHOICE_MONTHS });
     t.seenId = t.nextId;
     t.choiceRest[type] = m + d.rest;
     t.busy -= 1;

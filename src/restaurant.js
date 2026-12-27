@@ -5,6 +5,7 @@
 import { RESTAURANT, WATER_NATURAL } from './constants.js';
 import { clamp, population, spend, earn } from './simbase.js';
 import { mod, crowdNow } from './mood.js';
+import { exact, fmt, percent } from './format.js';
 
 const R = RESTAURANT;
 const drained = (sim) => sim.town.dam.drainLeft > 0;
@@ -12,13 +13,13 @@ export const restUnlocked = (sim) => !!sim.town && (sim.town.peakPop >= R.opens 
 export const restCost = (seats) => seats * R.seatCost;
 /** Crew sizes to choose from in a place this big. */
 export const crewSizes = (seats) => R.crews.map((n) => Math.round((n * seats) / R.sizes[0]));
-export const firstPlan = (seats = R.sizes[0]) => ({ seats, menu: 'grill', days: 'weekends', crew: crewSizes(seats)[1] });
+export const firstPlan = (seats = R.sizes[0]) => ({ seats, menu: 'family', days: 'weekends', crew: crewSizes(seats)[1] });
 
 /** A month's guests and money for a plan at a rating: { guests: [{ key, n }], wanted, served, price, sales, food, staff, bills, profit, load }.
  *  sales = served x price, and profit = sales - food - staff - bills. `luck` is this month's share of the usual trade. */
 export function restBooks(sim, plan, rating = R.startRating, luck = 1) {
   const menu = R.menus[plan.menu], days = R.days[plan.days], t = sim.town, m = t.marina, s = t.story, dry = drained(sim) ? R.drainedTrade : 1;
-  const near = R.nearBase + R.nearStar * rating, far = (rating / R.startRating) ** menu.farPower;
+  const near = (rating / R.startRating) ** R.nearPower, far = (rating / R.startRating) ** menu.farPower;
   const known = 1 + ((s?.buzz || 0) * R.farLikes.buzz + (s?.fish || 0) * R.farLikes.fish) / 10;
   const guests = [
     { key: 'residents', n: population(sim) * R.visits * menu.near * near },
@@ -30,6 +31,20 @@ export function restBooks(sim, plan, rating = R.startRating, luck = 1) {
   const sales = served * menu.price, food = sales * menu.food, staff = plan.crew * R.shiftPay * shifts, bills = R.bills + R.billsSeat * plan.seats + sales * R.billsShare;
   return { guests, wanted, served, price: menu.price, sales, food, staff, bills, profit: sales - food - staff - bills, load: Math.min(wanted, room) / hands, full: wanted / room };
 }
+/** The same month as named sums: { sales: [...], costs: [...] }, each [{ what, how, amt }]. */
+export function restParts(plan, b) {
+  const days = R.days[plan.days], menu = R.menus[plan.menu];
+  return {
+    sales: [{ what: 'Meals and drinks', how: `${fmt(b.served)} guests × ${exact(b.price)}`, amt: b.sales }],
+    costs: [
+      { what: 'Food and drink', how: `${percent(menu.food)} of ${exact(b.sales)}`, amt: b.food },
+      { what: 'Wages', how: `${plan.crew} people × ${days.days * days.shifts} shifts × ${exact(R.shiftPay)}`, amt: b.staff },
+      { what: 'Power, insurance, supplies', how: `${exact(R.bills)} + ${plan.seats} seats × ${exact(R.billsSeat)} + ${percent(R.billsShare)} of sales`, amt: b.bills },
+    ],
+  };
+}
+/** Guests a month before it pays for itself. */
+export const evenGuests = (plan, b) => Math.ceil((b.staff + R.bills + R.billsSeat * plan.seats) / (b.price * (1 - R.menus[plan.menu].food - R.billsShare)));
 /** What the rating is heading for and why: [{ key, value }], counted from R.startRating. */
 export function restReasons(sim, plan, books, months = 0) {
   const t = sim.town, out = [];
@@ -49,7 +64,7 @@ export function bestPlan(sim, seats = R.sizes[0], rating = R.startRating) {
   let best = null;
   for (const menu of Object.keys(R.menus)) for (const days of Object.keys(R.days)) for (const crew of crewSizes(seats)) {
     const plan = { seats, menu, days, crew }, books = restBooks(sim, plan, rating);
-    if (books.load <= 1.05 && (!best || books.profit > best.books.profit)) best = { plan, books };
+    if (books.load <= 1.2 && (!best || books.profit > best.books.profit)) best = { plan, books };
   }
   return best;
 }
@@ -101,12 +116,13 @@ export function stepRestaurant(sim, roll) {
     r.books = restBooks(sim, r, r.rating, 1 + (roll(t) - 0.5) * 2 * R.luck);
     r.months++;
     r.last = r.books.profit;
-    earn(sim, 'restIn', r.books.sales); spend(sim, 'restOut', r.books.food + r.books.staff + r.books.bills);
+    const parts = restParts(r, r.books);
+    earn(sim, 'restIn', r.books.sales, parts.sales); spend(sim, 'restOut', r.books.food + r.books.staff + r.books.bills, parts.costs);
     r.rating += (ratingGoal(restReasons(sim, r, r.books, r.months), R.startRating) - r.rating) * R.ratingPace;
   } else if (r.open) {
     const rent = operatorRent(sim);
     if (rent) r.rent = rent;
-    earn(sim, 'restIn', r.rent); r.last = r.rent;
+    earn(sim, 'restIn', r.rent, 'Restaurant rent', 'paid by whoever runs it'); r.last = r.rent;
     r.loss = rent ? 0 : r.loss + 1;
     if (r.loss >= R.quitAfter || roll(t) < R.closeYear / 12) { Object.assign(r, { open: false, empty: 0, loss: 0, last: 0, rent: 0 }); news.push('restClosed'); }
   } else if (++r.empty >= R.letMonths && operatorWants(sim)) { Object.assign(r, { open: true, last: 0, rent: operatorRent(sim) }); news.push('restBack'); }

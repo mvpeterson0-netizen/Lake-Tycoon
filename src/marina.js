@@ -7,6 +7,7 @@
 //   lot.held: kept off the market by the player.  lot.site: 'marina' | 'rest', the lot is built on and out of the lot business.
 import { MARINA, RESTAURANT, MARINA_STORY, MARINA_GRANT, WATER_NATURAL } from './constants.js';
 import { clamp, occupied, spend, earn } from './simbase.js';
+import { exact, count, fmt } from './format.js';
 import { sway } from './story.js';
 import { mod, crowdNow } from './mood.js';
 import { stepRestaurant, upgradeRestaurant, openRestaurant as open, ratingGoal } from './restaurant.js';
@@ -122,7 +123,7 @@ export function marinaReasons(sim, m = sim.town.marina, crowd = crowdNow(sim)) {
 }
 /** Slips wanted at today's rent and rating: { b, a, v }. */
 export function slipDemand(sim, crowd) {
-  const { marina: m, acres, water } = sim.town, occ = occupied(sim), k = clamp((m.rent / slipWorth(m)) ** -M.rentSensitivity, 0, 1.4), nb = occ.filter(isB).length, s = sim.town.story;
+  const { marina: m, acres, water } = sim.town, occ = occupied(sim), k = clamp((m.rent / slipWorth(m)) ** -M.rentSensitivity, 0, 1.4) * clamp((m.rating - M.wreck) / (M.sound - M.wreck), 0, 1), nb = occ.filter(isB).length, s = sim.town.story;
   const name = 1 + ((s?.fish || 0) * M.visitorsLike.fish + (s?.buzz || 0) * M.visitorsLike.buzz) / 10;
   return {
     b: nb * Math.min(0.9, M.wantB * k), a: (occ.length - nb) * M.wantA * k,
@@ -135,18 +136,25 @@ export function fillSlips(sim, crowd) {
   let left = slipsOpen(m);
   for (const k of ['b', 'a', 'v']) { m[k] = Math.min(left, m[k] + (Math.min(left, want[k]) - m[k]) * M.fillShare); left -= m[k]; }
 }
-/** A month's money: { parts: [{ key, amount }] (costs below zero), takings, costs, profit }. The parts add up to the profit. */
+/** A month's money: { parts: [{ what, how, amt }] (costs below zero), takings, costs, profit }. The parts add up to the profit. */
 export function marinaMonth(sim, m = sim.town.marina, dry = false) {
   const slips = slipsOpen(m), rented = slipsRented(m), front = occupied(sim).filter((l) => !isB(l)).length;
+  const fills = rented + front * M.fuelHomes, goes = M.hireDays * (m.rating / M.startRating), care = M.care[m.care].pay;
   const parts = [
-    { key: 'rent', amount: rented * M.rent * m.rent }, { key: 'store', amount: rented * M.store },
-    { key: 'fuel', amount: m.fuel && !dry ? (rented + front * M.fuelHomes) * M.fuelBoat : 0 },
-    { key: 'hire', amount: m.hire && !dry ? M.hireBoats * M.hireDays * M.hirePrice * M.hireKeep * (m.rating / M.startRating) ** 1.5 : 0 },
-    { key: 'help', amount: -M.help[m.help].pay }, { key: 'care', amount: -M.care[m.care].pay * slips }, { key: 'bills', amount: -(M.upkeep + M.upkeepPerSlip * slips) },
-  ].filter((p) => p.amount);
-  const sum = (sign) => parts.reduce((a, p) => a + Math.max(0, sign * p.amount), 0);
+    { what: 'Slip rent', how: `${count(rented, 'slip')} × ${exact(M.rent * m.rent)}`, amt: rented * M.rent * m.rent },
+    { what: 'Bait, ice and snacks', how: `${count(rented, 'slip')} × ${exact(M.store)}`, amt: rented * M.store },
+    { what: 'Fuel dock', how: `${count(fills, 'boat')} × ${exact(M.fuelBoat)} kept`, amt: m.fuel && !dry ? fills * M.fuelBoat : 0 },
+    { what: 'Boats rented out', how: `${M.hireBoats} boats × ${fmt(goes, 1)} days × ${exact(M.hirePrice)}, ${Math.round(M.hireKeep * 100)}% kept`, amt: m.hire && !dry ? M.hireBoats * goes * M.hirePrice * M.hireKeep : 0 },
+    { what: 'Dock help', how: 'wages', amt: -M.help[m.help].pay },
+    { what: 'Pier upkeep', how: `${count(slips, 'slip')} × ${exact(care)}`, amt: -care * slips },
+    { what: 'Insurance, power, phone', how: `${exact(M.upkeep)} + ${count(slips, 'slip')} × ${exact(M.upkeepPerSlip)}`, amt: -(M.upkeep + M.upkeepPerSlip * slips) },
+  ].filter((p) => p.amt);
+  const sum = (sign) => parts.reduce((a, p) => a + Math.max(0, sign * p.amt), 0);
   return { parts, takings: sum(1), costs: sum(-1), profit: sum(1) - sum(-1) };
 }
+/** The takings, or the costs as plain amounts, the way the ledger keeps them. */
+export const inParts = (parts) => parts.filter((p) => p.amt > 0);
+export const outParts = (parts) => parts.filter((p) => p.amt < 0).map((p) => ({ ...p, amt: -p.amt }));
 /** Called by town.js at each month end. `roll` is the town's own dice, used only when there is a restaurant. Returns news. */
 export function stepMarina(sim, { crowd, drained, roll }) {
   const t = sim.town, news = [], known = { fish: 0, buzz: 0 };
@@ -155,8 +163,8 @@ export function stepMarina(sim, { crowd, drained, roll }) {
     for (const p of m.piers) if (p.build > 0 && --p.build === 0) { delete p.adding; news.push(m.open ? 'pierOpen' : 'marinaOpen'); m.open = true; }
     if (m.open) {
       if (drained) m.a = m.b = m.v = 0; else fillSlips(sim, crowd);
-      const { takings, costs } = marinaMonth(sim, m, drained);
-      earn(sim, 'marinaIn', takings); spend(sim, 'marinaOps', costs);
+      const { parts, takings, costs } = marinaMonth(sim, m, drained);
+      earn(sim, 'marinaIn', takings, inParts(parts)); spend(sim, 'marinaOps', costs, outParts(parts));
       m.cond += (M.care[m.care].to - m.cond) * M.carePace;
       m.rating += (ratingGoal(marinaReasons(sim, m, crowd), M.startRating) - m.rating) * M.ratingPace;
       const busy = t.acres ? clamp(m.v / (t.acres * M.visitorsPerAcre), 0, 1) : 0;
