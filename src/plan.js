@@ -22,7 +22,8 @@ import {
   createSim, spend, buildPlant, setRate, requests, population, capacity, homesOn, valueNow, satisfaction,
   dateLabel, monthIndex, saleRate as saleChance, acceptOffer, declineOffer,
 } from './sim.js';
-import { syncRoads, borrow, loanRoom, startExpansion, addLots, takeLots, expanding, drained, grants } from './town.js';
+import { townPrice, priceLot } from './simbase.js';
+import { syncRoads, borrow, loanRoom, growLoanRoom, growGrant, startExpansion, addLots, takeLots, expanding, drained, grants } from './town.js';
 import { lakeUse, extraBoats } from './mood.js';
 import { townLine, LEDGER_LINES, LEDGER_COSTS } from './townui.js';
 import {
@@ -204,7 +205,8 @@ export function layoutPlat(dem, lake, wallCells) {
   }
   for (const l of r.lots) l.frontFt = game.frontageFt;
   game.lots.push(...r.lots); game.segs.push(...r.segs); game.depthFt = r.depthFt;
-  for (const l of r.lots) l.suggested = l.price; // what the layout works out; l.price from here on is the asking price
+  const times = townPrice(game.sim);
+  for (const l of r.lots) { l.suggested = l.price; priceLot(l, times); } // what the layout works out, more in a bigger town; l.price from here on is the asking price
   applyPrices();
   game.sel = null;
 
@@ -299,10 +301,11 @@ export function layB() {
     n: dem.n, cell: dem.cell, elev: dem.elev, acc: hydrology(dem).acc, level: net.level, blocked: net.blocked, shoreDist: net.shoreDist,
     roads, lots: game.growing ? game.lots.filter((l) => l.active || isDraft(l)) : game.lots, frontageFt: game.frontageFt,
   });
-  const no = Math.max(0, ...game.lots.filter((l) => l.row === 'B').map((l) => l.no)), n = game.growing?.n;
+  const no = Math.max(0, ...game.lots.filter((l) => l.row === 'B').map((l) => l.no)), n = game.growing?.n, times = townPrice(game.sim);
   for (const l of made) {
     const was = old.find((o) => Math.hypot(o.cx - l.cx, o.cy - l.cy) < near);
     game.lots.push({ ...l, ...(n ? { batch: n } : {}), no: l.no + no, frontFt: game.frontageFt, id: game.lots.length, suggested: l.price, on: was ? was.on : game.bAll, custom: was?.custom ?? null });
+    priceLot(game.lots.at(-1), times);
   }
   applyPrices();
   computeActive();
@@ -1462,12 +1465,16 @@ function dropSpares() {
   }
 }
 
-/** Everything paid on the day the works start, what is left, and a loan if the cash falls short and the bank covers it. */
+/** What the first suggested spot may cost: today's cash and the grant, but no loan. The player can look further down the valley. */
+export const growBudget = () => (game.cash + growGrant(game.sim, Infinity)) * 0.85;
+/** Everything paid on the day the works start, less the grant, what is left, and a loan if the cash falls short and the bank covers it. */
 export function growTotal() {
-  const g = game.growing, land = game.phase === 'lots' ? platTotals().landCost : 0, total = (g.bill?.total || 0) + land;
-  const short = Math.max(0, total - game.cash), room = Math.floor(loanable() / 1000) * 1000;
+  const g = game.growing, p = game.phase === 'lots' ? platTotals() : null, land = p?.landCost || 0, total = (g.bill?.total || 0) + land;
+  const grant = g.bill ? growGrant(game.sim, g.bill.dam) : 0, short = Math.max(0, total - grant - game.cash);
+  const value = p ? activeLots().reduce((a, l) => a + l.suggested, 0) : Infinity; // not known until the lots are laid out
+  const room = Math.floor(growLoanRoom(game.sim, total, value) / 1000) * 1000;
   const loan = short ? Math.max(LOAN_MIN, Math.ceil(short / 1000) * 1000) : 0;
-  return { land, total, left: game.cash - total, loan: loan <= room ? loan : 0, ok: !!g.bill && !g.cut && !g.onDam && (!short || loan <= room), room };
+  return { land, total, grant, left: game.cash + grant - total, loan: loan <= room ? loan : 0, ok: !!g.bill && !g.cut && !g.onDam && (!short || loan <= room), room };
 }
 const first = () => { const { cost } = firstLot(); return Number.isFinite(cost) ? cost : 0; };
 function growKpis(lake, cell) {
@@ -1502,11 +1509,13 @@ export function budgetGrow(lake) {
     h += row(`Land, ${plural(p.lots - p.bLots, 'A lot')}`, minus(t.land - bLand));
     if (p.bLots) h += row(`Land, ${plural(p.bLots, 'B lot')}`, minus(bLand));
   }
+  if (t.grant) h += row('Bigger lake grant', `+${money(t.grant)}`, 'good');
   h += row('Cash left', money(t.left), `total ${t.left < 0 ? 'bad' : 'good'}`);
   if (t.loan) h += row('Loan for the rest', money(t.loan));
+  if (t.room >= LOAN_MIN) h += row('Bank lends up to', money(t.room));
   if (lots && first()) h += row('Keep for the first new road', money(first()), t.left < first() ? 'bad' : '');
   const gr = grants(game.sim).find((x) => x.id === `expansion${g.n}`);
-  if (gr) { const sum = Math.min(gr.total, b.dam * EXPANSION_GRANT_SHARE); h += row(gr.open ? 'Grant, in three parts' : `Grant once ${gr.opens} people live here`, `+${money(sum)}`); }
+  if (gr && !gr.open) h += row(`Grant once ${gr.opens} people live here`, `+${money(Math.min(gr.total, b.dam * EXPANSION_GRANT_SHARE))}`);
   h += row('Months to fill', LAKE_FILL_MONTHS);
   if (lots && p.lots) {
     h += row(`New roads later, ${fmt(p.roadFt / 5280, 2)} mi`, money(p.roadCost)) + row('Average lot sells for', money(p.avgPrice));
@@ -1521,7 +1530,7 @@ export function budgetGrow(lake) {
 /** Pay for the works. The town carries on at once; the new lots wait until the lake is full. */
 export function buyGrowth(lake, dam) {
   const g = game.growing, sim = game.sim, t = growTotal();
-  if (!t.ok || (t.loan && !borrow(sim, t.loan))) return false;
+  if (!t.ok || (t.loan && !borrow(sim, t.loan, t.room))) return false;
   const fresh = game.lots.splice(g.lots);
   if (!startExpansion(sim, { damCost: g.bill.dam, landCost: t.total - g.bill.dam, acres: lake.acres })) { game.lots.push(...fresh); return false; }
   addLots(sim, fresh);

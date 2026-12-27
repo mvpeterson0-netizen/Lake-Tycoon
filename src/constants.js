@@ -95,7 +95,7 @@ export const PRICE_SENSITIVITY = 2.2;      // sale speed goes with (asking / sug
 export const BUILD_CHANCE = 0.15;          // monthly chance an owner with water and power starts a home
 export const GROW_CHANCE = 0.012;          // monthly chance a happy home gets bigger (about 14% a year)
 export const BUILD_VALUE = [110000, 180000, 280000, 420000]; // house value by size level, for a 0.4 acre lot
-export const RESIDENTS = [2, 3, 3, 4];
+export const RESIDENTS = [3, 4, 4, 5];       // people in a home, by size level (Michael: 3 to 5)
 export const MOVE_IN_SAT = 60, LEAVE_SAT = 45, GROW_SAT = 65, LEAVE_MONTHS = 3;
 export const BANKRUPT_MONTHS = 3;          // cash below zero this many month-ends in a row ends the game (simple rule for now)
 // ---- Asking prices (player controlled). The suggested price follows acreage; the player sets an asking price. ----
@@ -171,11 +171,17 @@ export const LOAN_RATE = 0.07, LOAN_MONTHS = 240, LOAN_MIN = 10000;
 export const LOAN_VALUE_SHARE = 0.03, LOAN_LOT_SHARE = 0.25; // most that can be owed: share of property value + share of unsold lots
 export const FIRST_ROAD_SPARE = 10000;      // a day-one loan for the first road brings this much extra, for the first months' running costs
 export const FIRST_ROAD_WINDING = 2;       // before lots are laid out the first road is guessed at this many times the straight distance (measured: 0.2 to 8 times on 11 lakes)
-// Grants, each paid in three equal parts (see grants() in town.js for the goals)
+// Expansion loan: the bank lends more for a bigger lake than for anything else, because the new lots pay it back
+export const GROW_LOAN_FROM = 50;          // people living here before the bank offers it
+export const GROW_LOAN_BILL = 0.8;         // most of the expansion's bill it covers
+export const GROW_LOAN_LOTS = 0.6;         // and most of what the new lots should sell for
+// Lot prices rise with the town: suggested price x (1 + people / TOWN_PRICE_PEOPLE), up to TOWN_PRICE_MAX times. They fall again if people leave.
+export const TOWN_PRICE_PEOPLE = 400, TOWN_PRICE_MAX = 2.5;
+// Grants, paid in equal parts (see grants() in town.js for the goals)
 export const GRANT_HOMES_SHARE = 0.9;      // "homes on 90% of lots"
 export const SETTLEMENT_GRANT = { opens: 50, total: 45000 };
-export const EXPANSION_GRANT_SHARE = 0.25; // of the new dam's cost
-export const EXPANSION_GRANTS = [{ opens: 60, max: 250000 }, { opens: 150, max: 500000 }, { opens: 300, max: 750000 }, { opens: 600, max: 1000000 }];
+export const EXPANSION_GRANT_SHARE = 0.6; // of the new dam's cost
+export const EXPANSION_GRANTS = [{ opens: 40, max: 750000 }]; // one per expansion, paid whole when work starts; later expansions get none
 export const MARINA_GRANT = { opens: 300, total: 360000, months: 36 };
 export const RANKS = [{ pop: 0, name: 'New lake' }, { pop: 50, name: 'Settlement' }, { pop: 150, name: 'Village' }, { pop: 300, name: 'Town' }, { pop: 600, name: 'Lake city' }];
 // Dam

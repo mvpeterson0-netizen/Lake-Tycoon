@@ -1,7 +1,7 @@
 // Time, money and people for the lake town, with no screen code so many years can run quickly in node.
 // The sim works on lot objects (the same ones the plan screens use) and reads/writes these fields:
 //   in:  active, suggested (price from the layout), price (asking price, set by the player), acres, roadOk, water, power
-//   out: sold, soldFor, home, listedMonths
+//   out: sold, soldFor, home, listedMonths; `suggested` rises with the town from `base`, the layout's own price
 // Every number comes from constants.js (placeholders).
 import {
   PLANT_COST, PLANT_UPKEEP_PER_MONTH, LINE_UPKEEP_PER_FT_MONTH, HOME_COST_PER_MONTH, FAIR_RATE_TOTAL,
@@ -9,7 +9,7 @@ import {
   OFFER_SINGLE_FACTOR, OFFER_BULK_FACTOR, OFFER_MONTHS, MOVE_IN_SAT, LEAVE_SAT, GROW_SAT, LEAVE_MONTHS, BANKRUPT_MONTHS,
 } from './constants.js';
 import {
-  DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, ledgerIncome, ledgerSpent, operating, spend, capacity, homes, homesOn, full, population,
+  DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, ledgerIncome, ledgerSpent, operating, spend, capacity, homes, homesOn, full, population, townPrice, priceLot,
 } from './simbase.js';
 import { lotName } from './economy.js';
 import { moodContext, satisfaction, meanSatisfaction, mod, crowdNow, valueNow } from './mood.js';
@@ -182,7 +182,11 @@ export function monthStep(sim) {
   }
   const L = sim.ledger;
   sim.cash += L.waterFees + L.powerFees - L.waterOps - L.powerOps; // everything else moved the cash when it happened
-  if (sim.town) townMonth(sim, m);
+  if (sim.town) {
+    townMonth(sim, m);
+    const times = townPrice(sim);
+    for (const l of sim.lots) priceLot(l, times); // a bigger town makes every lot worth more
+  }
   const income = ledgerIncome(L), spent = ledgerSpent(L);
   Object.assign(r, { ledger: { ...L }, income, spent, net: income - spent, operating: operating(L), cash: sim.cash, pop: population(sim), homes: homes(sim).length });
   if (sim.events.length > 200) sim.events.splice(0, sim.events.length - 200);

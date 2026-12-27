@@ -3,7 +3,7 @@ import { game, money, fmt, canPay, growBlock } from './plan.js';
 import * as K from './constants.js';
 import * as T from './town.js';
 import { complaints, moodSummary, acresPerBoat, damGrade, crowdMood, lakeUse, waterMood, mod, extraBoats, COMPLAINTS } from './mood.js';
-import { occupied } from './simbase.js';
+import { occupied, townPrice } from './simbase.js';
 import { lotName } from './economy.js';
 
 /** What the player has open or picked in these panels; not part of the game. */
@@ -53,7 +53,7 @@ export function townPane() {
   const sim = game.sim, t = sim.town, occ = occupied(sim).length;
   const r = T.rank(sim), near = T.nearLeaving(sim);
   let h = table(row('Community size', r.name.toLowerCase()) + (r.next ? row('Next size', `${r.next.name.toLowerCase()}, ${r.next.pop} people`) : '') +
-    (near ? row('Close to leaving', plural(near, 'home'), 'bad') : ''));
+    row('Town size adds to lot prices', `+${Math.round((townPrice(sim) - 1) * 100)}%`) + (near ? row('Close to leaving', plural(near, 'home'), 'bad') : ''));
   if (occ) {
     const sum = moodSummary(sim).filter((p) => Math.abs(p.value) >= 0.05);
     const total = 75 + sum.reduce((a, p) => a + p.value, 0);
@@ -126,7 +126,7 @@ export function moneyPane() {
 
   // The marina grant waits until a marina can be built on the map.
   const all = T.grants(sim), next = t.expansions.length;
-  const show = all.filter((x) => x.id === 'settlement' || (x.id.startsWith('expansion') && x.paid < 3 && +x.id.slice(9) <= next + 1));
+  const show = all.filter((x) => x.id === 'settlement' || (x.id.startsWith('expansion') && x.paid < x.parts.length && +x.id.slice(9) <= next + 1));
   for (const g of show) h += head(g.id === 'settlement' ? 'Community grant' : t.expansions[+g.id.slice(9) - 1] ? 'Bigger lake grant' : 'Next bigger lake grant', g.open ? money(g.total) : `up to ${money(g.total)}, at ${g.opens} people`) + '<table class="grid"><tbody>' + g.parts.map((x) =>
     `<tr><td class="l wrap">${x.goal}</td><td>${money(x.amount)}</td><td class="${x.paid ? 's' : ''}">${x.paid ? 'Paid' : `${Math.floor(x.progress * 100)}%`}</td></tr>`).join('') + '</tbody></table>';
   return h;

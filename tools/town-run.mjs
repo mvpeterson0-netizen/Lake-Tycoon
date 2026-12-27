@@ -98,8 +98,8 @@ function play(s, o, seed) {
       if (next) {
         const cur = sites.at(-1), acres = (S) => S.lots.reduce((a, l) => a + l.acres, 0);
         const dam = damOf(next), land = (Math.max(0, next.lake.acres - cur.lake.acres) + Math.max(0, acres(next) - acres(cur))) * K.LAND_COST_PER_ACRE + K.SITE_FIXED_COST;
-        const award = Math.min(K.EXPANSION_GRANTS[t.expansions.length].max, dam * K.EXPANSION_GRANT_SHARE);
-        if (sim.cash > dam + land + 150000 - (t.peakPop >= K.EXPANSION_GRANTS[t.expansions.length].opens ? award / 3 : 0) && T.startExpansion(sim, { damCost: dam, landCost: land, acres: next.lake.acres })) {
+        const award = T.growGrant(sim, dam);
+        if (sim.cash > dam + land + 150000 - award && T.startExpansion(sim, { damCost: dam, landCost: land, acres: next.lake.acres })) {
           (out.expandedAt ??= []).push(m); sites.push(next); out.waitLots = true;
         }
       }
