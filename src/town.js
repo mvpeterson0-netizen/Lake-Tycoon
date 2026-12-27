@@ -14,9 +14,11 @@ import {
   WATER_NATURAL, WATER_RECOVERY, WATER_RUNOFF, WATER_WAKES, BOAT_ACRES_GOOD,
   LEAVE_SAT, LEAVE_MONTHS, FAIR_RATE_TOTAL, BANKRUPT_MONTHS, RESIDENTS, BUY_OUT_FACTOR, SNAGS, LOAN_FROM_SALES, ROAD_LOAN_SHARE, BANK_HELP,
 } from './constants.js';
-import { DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, operating, spend, earn, homes, occupied, population, full, roll, startWork } from './simbase.js';
+import { DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, operating, spend, earn, homes, occupied, population, full, roll, startWork, tell } from './simbase.js';
 import { lotName } from './economy.js';
 import { COMPLAINTS, complaints, damGrade, roadKey, moodContext, moodParts, mod, acresPerBoat, crowdNow, crowdValue, propertyValue, valueNow, BASE_MOOD } from './mood.js';
+import { stepFamilies, upgradeFamilies, remember } from './household.js';
+import { stepResults } from './results.js';
 import { CHOICES, choiceTitle, choiceOptions, effectLines } from './choices.js';
 import { stepMarina, upgradeShore, marinaGrantTotal, loseBuildings, slipsRented, slipsOpen } from './marina.js';
 import { damLine, loanLines, billLines } from './flows.js';
@@ -56,10 +58,10 @@ export function upgradeSim(sim, { rules = false, damCost = 0, acres = 0 } = {}) 
   sim.town.seenOffer = Math.max(sim.town.seenOffer, sim.nextOffer - sim.offers.length);
   for (const l of occupied(sim)) l.home.taste ??= newTaste(sim);
   upgradeShore(sim);
+  upgradeFamilies(sim);
   return sim;
 }
 
-const tell = (sim, type, more) => sim.events.push({ type, day: sim.day, ...more });
 const ready = (sim, cost = 0) => !!sim.town && !sim.over && sim.cash >= cost;
 
 /** A household's own taste, with what it makes of its lot when `l` is given. */
@@ -335,7 +337,7 @@ export function addLots(sim, lots) {
 }
 /** Lots the bigger lake takes: the household moves away and nothing can be built there again. The money is part of the expansion's bill. */
 export function takeLots(sim, ids) {
-  for (const id of ids) Object.assign(clearDeal(sim.lots[id]), { gone: true, active: false, sold: false, build: null, home: null, site: null });
+  for (const id of ids) Object.assign(clearDeal(sim.lots[id]), { gone: true, active: false, sold: false, build: null, home: null, site: null, buyer: null });
   loseBuildings(sim, ids);
   forget(sim, ids);
 }
@@ -353,6 +355,8 @@ export function buyBack(sim, id) {
   const l = sim.lots[id], cost = l && buyBackCost(sim, l);
   if (!l?.active || !l.sold || !ready(sim, cost)) return false;
   spend(sim, 'buildings', cost, `Lot ${lotName(l)} bought back`, `${exact(cost / BUY_OUT_FACTOR)} × ${BUY_OUT_FACTOR}`);
+  remember(sim, l, 'back');
+  delete l.buyer;
   Object.assign(clearDeal(l), { sold: false, soldFor: null, build: null, home: null, listedMonths: 0, held: true, custom: null, price: l.suggested });
   forget(sim, [id]);
   return true;
@@ -485,7 +489,7 @@ function stepChoices(sim, m) {
     if (--g.left > 0) return true;
     const end = g.won ? g.win : g.lose;
     applyEffects(sim, end, g.lots, g.text);
-    tell(sim, 'gamble', { text: g.text, won: g.won, say: end.say, cash: end.cash || 0 });
+    tell(sim, 'gamble', { kind: g.type, text: g.text, won: g.won, say: end.say, cash: end.cash || 0 });
     return false;
   });
   if (t.promise) {
@@ -549,6 +553,7 @@ export function townMonth(sim, m) {
   for (const k of Object.keys(t.services)) if (SERVICES[k]) spend(sim, 'serviceUpkeep', SERVICES[k].upkeep, `${SERVICES[k].name} upkeep`);
   fadeStory(sim);
   stepChoices(sim, m);
+  stepResults(sim, m);
   stepWater(sim);
   stepPetitions(sim, m);
   stepExpansion(sim);
@@ -564,6 +569,7 @@ export function townMonth(sim, m) {
   t.profits = [...t.profits, operating(sim.ledger)].slice(-12);
   t.marinaMonths = t.marina?.open && pop >= MARINA_GRANT.opens && yearProfit(t) > 0 ? t.marinaMonths + 1 : 0;
   payGrants(sim);
+  stepFamilies(sim, m);
 }
 
 // ---------- to do ----------

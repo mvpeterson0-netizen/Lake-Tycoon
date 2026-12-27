@@ -1,7 +1,7 @@
 // How households feel about the town, as a list of named reasons so the player can see why. No screen code.
 // `sim.town` (town.js) holds the state of the newer rules; without it only services and rates count.
 import {
-  EMPTY_HOME_BOATS, EXTRA_BOATS_MAX, FAIR_RATE_TOTAL, TASTE_SPREAD, DRAINED_MOOD, SERVICES, ROAD_GOOD, ROAD_BAD, ROAD_MOOD, DAM_GRADES,
+  EMPTY_HOME_BOATS, EXTRA_BOATS_MAX, FAIR_RATE_TOTAL, TASTE_SPREAD, DRAINED_MOOD, SERVICES, SHADE_TREES, ROAD_GOOD, ROAD_BAD, ROAD_MOOD, DAM_GRADES,
   INCIDENT_MOOD, INCIDENT_GRACE_DAYS, BOATS_OUT, BOAT_ACRES_GOOD, BOAT_ACRES_BAD, CROWDED_MOOD, CROWDED_VALUE, WATER_MOOD, PETITION_MIN_HIT,
 } from './constants.js';
 import { storyValue, storyTraffic, storyMood } from './story.js';
@@ -94,6 +94,8 @@ export function moodParts(sim, l, ctx = moodContext(sim)) {
   const t = sim.town;
   if (!t) return out;
   add('taste', clamp(l.home?.taste || 0, -TASTE_SPREAD, TASTE_SPREAD));
+  add('goodwill', l.home?.fam?.warm || 0);
+  if (l.extra?.trees) add('trees', SHADE_TREES.mood);
   add('assess', t.assessMood);
   add('dam', damGrade(t.dam.rating).mood);
   if (t.dam.drainLeft > 0) add('drained', DRAINED_MOOD);
