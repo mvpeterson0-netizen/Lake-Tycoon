@@ -15,7 +15,7 @@ import { marinaForecast } from './marinaplan.js';
 
 const NEXT_DOOR = 14; // cells between the middles of two lots that can share a 40-slip marina
 /** What the player is looking at on a lot's card; not part of the game. */
-const ui = { lot: -1, kind: null, slips: 20, visitors: false, own: true, seats: RESTAURANT.sizes[0], asked: -1 };
+const ui = { lot: -1, kind: null, slips: 20, visitors: false, own: true, seats: RESTAURANT.sizes[0], run: {}, asked: -1 };
 const btn = (act, text, { off = false, ghost = false } = {}) => `<button data-act="shore-${act}" class="${ghost ? 'ghost' : ''}" ${off ? 'disabled' : ''}>${text}</button>`;
 const chips = (list) => `<div class="chips">${list.map(([act, name, on, sub, off]) => `<button class="chip ${on ? 'on' : ''}" data-act="shore-${act}" ${off ? 'disabled' : ''}>${name}${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</div>`;
 const head = (title, right) => `<div class="ttl"><b>${title}</b><span>${right}</span></div>`;
@@ -83,8 +83,16 @@ const waterWords = () => `${fmt(game.sim.town.water)} of 100`;
 const goalOf = (r, books) => ratingGoal(restReasons(game.sim, r, books, r.months), RESTAURANT.startRating);
 const openMarina = () => { const m = game.sim?.town?.marina; return m?.open ? m : null; };
 const openKitchen = () => { const r = game.sim?.town?.rest; return r?.done && r.mode === 'own' ? r : null; };
-/** The plan on the card right now, with the figures it should start out with. */
-const kitchenPlan = () => { const plan = firstPlan(ui.seats); return { ...plan, books: restBooks(game.sim, plan) }; };
+/** The restaurant on the planning card: what the player has picked so far. */
+const wantedPlan = () => { const first = firstPlan(ui.seats), plan = { ...first, ...ui.run }; return crewSizes(ui.seats).includes(plan.crew) ? plan : { ...plan, crew: first.crew }; };
+/** The same with the figures it should start out with. */
+const kitchenPlan = () => { const plan = wantedPlan(); return { ...plan, rating: RESTAURANT.startRating, months: 0, books: restBooks(game.sim, plan) }; };
+/** Menu, days and crew. */
+const kitchenChips = (r) => {
+  const R = RESTAURANT, d = R.days[r.days];
+  return chips(Object.keys(MENU).map((k) => [`menu:${k}`, MENU[k], k === r.menu, `$${R.menus[k].price} a guest`])) + chips(Object.keys(DAYS).map((k) => [`days:${k}`, DAYS[k], k === r.days, `${R.days[k].days} days a month`])) +
+    chips(crewSizes(r.seats).map((n) => [`crew:${n}`, `Crew of ${n}`, n === r.crew, `${money(n * R.shiftPay * d.days * d.shifts)} a month`]));
+};
 const kitchen = (which) => { if (which === 'plan') return kitchenPlan(); const r = openKitchen(); return r && { ...r, books: r.books || restBooks(game.sim, r, r.rating) }; };
 
 explain('marina.rating', () => {
@@ -99,8 +107,8 @@ explain('marina.worth', () => {
   return m && { title: 'What people would pay for a slip', lines: [{ what: 'Any slip on the lake', how: 'a year', amt: year * M.worthBase }, { what: 'For the rating', how: `${stars(m.rating)} × ${money(year * M.worthStar)}`, amt: year * M.worthStar * m.rating }], note: 'Ask more than this and fewer people rent.' };
 });
 explain('marina.month', () => { const m = openMarina(); return m && { title: 'Marina, a month', lines: marinaMonth(game.sim, m, drained(game.sim)).parts, total: { what: 'Profit', amt: marinaMonth(game.sim, m, drained(game.sim)).profit } }; });
-explain('rest.rating', () => {
-  const r = kitchen('now');
+explain('rest.rating', (which) => {
+  const r = kitchen(which);
   return r && ratingLines('Restaurant rating', r.rating, restReasons(game.sim, r, r.books, r.months), RESTAURANT.startRating, {
     service: ['Service', `${fmt((r.books.load) * RESTAURANT.menus[r.menu].perWorker)} guests a worker each shift, ${RESTAURANT.menus[r.menu].perWorker} is all they can do`], seats: ['Waiting for a table', `${fmt(r.books.full * 100)}% of the seats asked for`],
     water: ['Lake water', waterWords()], crowd: ['Noisy, crowded lake', crowdWords()], regulars: ['Regulars', `open ${plural(r.months, 'month')}`], events: ['Your to-do answers', 'wears off'],
@@ -147,8 +155,8 @@ function restPlan(l) {
   const sim = game.sim, R = RESTAURANT, rent = operatorRent(sim, R.sizes[0]), cost = restCost(ui.seats), plan = kitchenPlan();
   let t = '', c = '';
   if (ui.own) {
-    c = chips(R.sizes.map((n) => [`seats:${n}`, `${n} seats`, n === ui.seats, money(restCost(n))]));
-    t += row('Opens with', `${MENU[plan.menu]}, ${DAYS[plan.days].toLowerCase()}, crew of ${plan.crew}`) + books(plan, 'plan') + cashRow(cost);
+    c = chips(R.sizes.map((n) => [`seats:${n}`, `${n} seats`, n === ui.seats, money(restCost(n))])) + kitchenChips(plan);
+    t += row('Rating', tap('rest.rating:plan', `opens at ${stars(plan.rating)}, heading for ${stars(goalOf(plan, plan.books))}`)) + books(plan, 'plan') + cashRow(cost);
   } else t += row('Rent a month, about', rent ? money(rent) : 'nobody wants it yet', rent ? 'good' : 'bad') + row('How it is run', 'up to them') + row('If it does badly', 'they close');
   t += row('Mood, open or closed', `${signed(R.mood)} or ${signed(R.emptyMood)}`);
   return `<div class="card">${head('Restaurant', `Lot ${lotName(l)}`)}${chips([['own:1', 'Run it yourself', ui.own], ['own:0', 'Rent out the lot', !ui.own]])}${c}${table(t)}` +
@@ -179,14 +187,11 @@ function marinaCard(l) {
 function restCard() {
   const sim = game.sim, r = sim.town.rest, own = r.mode === 'own', R = RESTAURANT, now = own ? kitchen('now') || { ...r, books: restBooks(sim, r, r.rating) } : null;
   let h = head('Restaurant', !r.done ? 'being built' : own ? ratingText(r.rating, goalOf(now, now.books)) : r.open ? 'rented out' : 'closed'), t = '', more = '';
-  if (own) {
-    h += chips(Object.keys(MENU).map((k) => [`menu:${k}`, MENU[k], k === r.menu, `$${R.menus[k].price} a guest`])) + chips(Object.keys(DAYS).map((k) => [`days:${k}`, DAYS[k], k === r.days, `${R.days[k].days} days a month`]));
-    h += chips(crewSizes(r.seats).map((n) => [`crew:${n}`, `Crew of ${n}`, n === r.crew, `${money(n * R.shiftPay * R.days[r.days].days * R.days[r.days].shifts)} a month`]));
-  }
+  if (own) h += kitchenChips(r);
   if (!r.done) t += row('Opens in', plural(r.build, 'month'));
   else if (own) {
     const next = R.sizes.find((n) => n > r.seats), cost = next && restCost(next - r.seats);
-    t += row('Rating', tap('rest.rating', `${stars(r.rating)} of 5`), r.rating < 2.5 ? 'bad' : '') + books(now, 'now');
+    t += row('Rating', tap('rest.rating:now', `${stars(r.rating)} of 5`), r.rating < 2.5 ? 'bad' : '') + books(now, 'now');
     more = (next ? btn('moreseats', `${next - r.seats} more seats ${money(cost)}`, { ghost: true, off: !canPay(cost) }) : '') + btn('lease', 'Let someone else run it', { ghost: true });
   } else {
     const rent = operatorRent(sim);
@@ -233,13 +238,15 @@ export function shoreAct(act, id) {
   else if (what === 'care') runMarina(sim, { care: a });
   else if (what === 'fuel' || what === 'hire') { if (canPay(extraCost(what))) buyExtra(sim, what); }
   else if (what === 'longer') lengthenPier(sim, id, +a);
-  else if (what === 'menu' || what === 'days') runRestaurant(sim, { [what]: a });
-  else if (what === 'crew') runRestaurant(sim, { crew: +a });
+  else if (what === 'menu' || what === 'days' || what === 'crew') {
+    const change = { [what]: what === 'crew' ? +a : a };
+    if (l.site) runRestaurant(sim, change); else Object.assign(ui.run, change);
+  }
   else if (what === 'moreseats') moreSeats(sim);
   else if (what === 'lease' || what === 'takeback') handOver(sim, what === 'lease' ? 'lease' : 'own');
   else if (what === 'build') {
     const kind = planOf(l), lots = kind === 'marina' ? piersFor(l) : [{ lot: id }], spots = lots.map((p) => spotOf(game.lots[p.lot], kind));
-    const ok = kind === 'marina' ? canPay(marinaCost(sim, lots.reduce((s, p) => s + p.slips, 0))) && buildPiers(sim, lots, ui.visitors) : kind === 'rest' && openRestaurant(sim, id, ui.own ? 'own' : 'lease', firstPlan(ui.seats));
+    const ok = kind === 'marina' ? canPay(marinaCost(sim, lots.reduce((s, p) => s + p.slips, 0))) && buildPiers(sim, lots, ui.visitors) : kind === 'rest' && openRestaurant(sim, id, ui.own ? 'own' : 'lease', wantedPlan());
     if (ok) { lots.forEach((p, i) => { game.lots[p.lot].pier = spots[i]; }); ui.kind = null; }
   }
 }
