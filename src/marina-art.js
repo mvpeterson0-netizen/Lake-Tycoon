@@ -1,7 +1,6 @@
 // How the marina, the lakeside restaurant and the boats out on the lake look from the air, and where a pier can go.
 // Cell coordinates (10 m), same light and tones as art.js.
 import { polyPath, inPoly, tree } from './art.js';
-import { SHORE } from './docks.js';
 const rng = (seed) => { let s = (seed * 2654435761) >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; };
 const shade = 'rgba(6,12,14,0.42)', DECK = 'rgb(150,140,122)', DECK2 = 'rgb(132,122,106)';
 
@@ -31,11 +30,12 @@ function lotPaving(ctx, toScreen, l, s) {
   polyPath(ctx, toScreen, l.poly); ctx.fillStyle = 'rgba(122,136,88,0.62)'; ctx.fill();
 }
 /** Asphalt with painted bays and parked cars, in the lot's own frame (+y = water). */
-function parking(ctx, r, x0, y0, w, h) {
+function parking(ctx, r, x0, y0, w, h, empty = false) {
   ctx.fillStyle = 'rgb(104,105,104)'; ctx.fillRect(x0, y0, w, h);
   ctx.strokeStyle = 'rgba(222,222,214,0.55)'; ctx.lineWidth = 0.025;
   for (let x = x0 + 0.05; x <= x0 + w; x += 0.25) { ctx.beginPath(); ctx.moveTo(x, y0 + 0.04); ctx.lineTo(x, y0 + 0.5); ctx.moveTo(x, y0 + h - 0.04); ctx.lineTo(x, y0 + h - 0.5); ctx.stroke(); }
   const n = Math.floor((w - 0.1) / 0.25);
+  if (empty) return;
   cars(ctx, r, x0 + 0.09, y0 + 0.07, n, 0.25, 1); cars(ctx, r, x0 + 0.09, y0 + h - 0.07, n, 0.25, -1);
 }
 /** Gabled roof with a lit and a shaded side. `sun` is how much the +y side faces away from the north-west light. */
@@ -57,7 +57,7 @@ function room(l, p) {
 
 /** The ground side of the marina on one lot, then its pier. `slips` on this pier (up to 20), `filled` of them with a boat. */
 export function drawMarina(ctx, toScreen, l, p, s, { slips = 20, filled = 20, first = true, ghost = false, seed = 5 }) {
-  const r = rng(seed), g = room(l, p), ang = Math.atan2(-p.dx, p.dy), pitch = Math.min(0.5, (p.len - 0.5) / (slips / 2));
+  const r = rng(seed), g = room(l, p), wide = g.right - g.left > 1.9, ang = Math.atan2(-p.dx, p.dy), pitch = Math.min(0.5, (p.len - 0.5) / (slips / 2));
   ctx.save(); if (ghost) ctx.globalAlpha = 0.72;
   lotPaving(ctx, toScreen, l, s);
   ctx.save(); polyPath(ctx, toScreen, l.poly); ctx.clip();
@@ -65,8 +65,8 @@ export function drawMarina(ctx, toScreen, l, p, s, { slips = 20, filled = 20, fi
     const w = g.right - g.left, h = g.bottom - g.top;
     if (first) {
       parking(ctx, r, g.left, g.top, w, 1.45);
-      ctx.fillStyle = 'rgb(176,172,160)'; ctx.fillRect(g.left + 0.1, g.top + 1.45, 0.45, h); // launch lane
-      gable(ctx, g.left + 0.85, g.top + 1.75, w - 0.95, 1.35, [112, 128, 138], ang);
+      if (wide) { ctx.fillStyle = 'rgb(176,172,160)'; ctx.fillRect(g.left + 0.1, g.top + 1.45, 0.45, h); } // launch lane
+      gable(ctx, g.left + (wide ? 0.85 : 0.1), g.top + 1.75, w - (wide ? 0.95 : 0.2), 1.35, [112, 128, 138], ang);
       ctx.fillStyle = 'rgba(232,232,226,0.8)'; ctx.fillRect(g.left + 1.2, g.top + 1.98, 0.12, 0.12); ctx.fillRect(g.left + 1.7, g.top + 2.7, 0.12, 0.12);
       for (const [u, v, q] of [[0.78, 3.4, 0.26], [w - 0.3, 3.5, 0.32], [w - 0.35, 4.2, 0.24]]) tree(ctx, g.left + u, g.top + v, q, 1);
       ctx.fillStyle = 'rgb(168,158,138)'; ctx.fillRect(-0.14, g.top + 3.1, 0.28, 9);
@@ -79,7 +79,7 @@ export function drawMarina(ctx, toScreen, l, p, s, { slips = 20, filled = 20, fi
   });
   ctx.restore();
   inFrame(ctx, toScreen, p, s, () => {
-    if (first) { ctx.fillStyle = 'rgba(176,172,160,0.75)'; ctx.fillRect(g.left + 0.1, g.bottom - 0.5, 0.45, 0.62 - g.bottom); } // ramp runs into the shallows
+    if (first && wide) { ctx.fillStyle = 'rgba(176,172,160,0.75)'; ctx.fillRect(g.left + 0.1, g.bottom - 0.5, 0.45, 0.62 - g.bottom); } // ramp runs into the shallows
     const L = p.len, y0 = L - pitch * (slips / 2) - 0.12;
     slab(ctx, -0.13, -0.2, 0.26, L + 0.2, DECK);
     slab(ctx, -0.6, L - 0.24, 1.2, 0.24, DECK);
@@ -91,13 +91,14 @@ export function drawMarina(ctx, toScreen, l, p, s, { slips = 20, filled = 20, fi
   ctx.restore();
 }
 
-export function drawRestaurant(ctx, toScreen, l, p, s, { ghost = false, seed = 9 } = {}) {
+/** The restaurant on its lot, with a deck over the water. `closed`: nobody there, no tables out. */
+export function drawRestaurant(ctx, toScreen, l, p, s, { ghost = false, closed = false, seed = 9 } = {}) {
   const r = rng(seed), g = room(l, p), ang = Math.atan2(-p.dx, p.dy);
   ctx.save(); if (ghost) ctx.globalAlpha = 0.72;
   lotPaving(ctx, toScreen, l, s);
   const w = g.right - g.left, bw = Math.min(2.3, w - 0.3), bx = -bw / 2 + (g.left + g.right) / 2;
   ctx.save(); polyPath(ctx, toScreen, l.poly); ctx.clip();
-  inFrame(ctx, toScreen, p, s, () => { parking(ctx, r, g.left, g.top, w, 1.45); });
+  inFrame(ctx, toScreen, p, s, () => { parking(ctx, r, g.left, g.top, w, 1.45, closed); });
   ctx.restore();
   inFrame(ctx, toScreen, p, s, () => {
     const by = Math.max(g.top + 1.85, g.bottom - 2.15), end = 0.42;
@@ -108,21 +109,24 @@ export function drawRestaurant(ctx, toScreen, l, p, s, { ghost = false, seed = 9
     gable(ctx, bx, by, bw, 1.15, [96, 78, 66], ang); gable(ctx, bx + bw * 0.55, by - 0.32, bw * 0.4, 0.5, [104, 86, 74], ang);
     ctx.fillStyle = 'rgb(186,188,186)'; ctx.fillRect(bx + 0.3, by + 0.2, 0.2, 0.16); ctx.fillRect(bx + 0.62, by + 0.2, 0.14, 0.14);
     const rows = Math.max(1, Math.floor((end - by - 1.25) / 0.46)), U = ['rgb(202,190,164)', 'rgb(150,62,50)', 'rgb(202,190,164)', 'rgb(78,96,108)'];
-    for (let j = 0; j < Math.min(3, rows); j++) for (let i = 0; i < 4; i++) { const x = bx + bw * (i + 0.5) / 4, y = end - 0.26 - j * 0.46; ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.arc(x + 0.05, y + 0.06, 0.17, 0, 7); ctx.fill(); ctx.fillStyle = U[(i + j) % 4]; ctx.beginPath(); for (let k = 0; k < 8; k++) ctx.lineTo(x + Math.cos(k * 0.785) * 0.17, y + Math.sin(k * 0.785) * 0.17); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 0.17, y); ctx.lineTo(x - 0.12, y - 0.12); ctx.lineTo(x, y - 0.17); ctx.fill(); }
+    if (!closed) for (let j = 0; j < Math.min(3, rows); j++) for (let i = 0; i < 4; i++) { const x = bx + bw * (i + 0.5) / 4, y = end - 0.26 - j * 0.46; ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.arc(x + 0.05, y + 0.06, 0.17, 0, 7); ctx.fill(); ctx.fillStyle = U[(i + j) % 4]; ctx.beginPath(); for (let k = 0; k < 8; k++) ctx.lineTo(x + Math.cos(k * 0.785) * 0.17, y + Math.sin(k * 0.785) * 0.17); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 0.17, y); ctx.lineTo(x - 0.12, y - 0.12); ctx.lineTo(x, y - 0.17); ctx.fill(); }
     slab(ctx, bx + 0.25, end, 0.2, 1.9, DECK); // place to tie up for lunch
-    for (const [sd, y, k] of [[-1, 0.95, 1], [1, 1.1, 0], [-1, 1.8, 0]]) boat(ctx, bx + 0.35 + sd * 0.32, y, 0, k, r(), 0.9);
+    if (!closed) for (const [sd, y, k] of [[-1, 0.95, 1], [1, 1.1, 0], [-1, 1.8, 0]]) boat(ctx, bx + 0.35 + sd * 0.32, y, 0, k, r(), 0.9);
   });
   ctx.restore();
 }
 
-/** Boats out on the lake, as many as the crowding rule counts, each on open water with a short wake. */
-export function boatsOut(water, n, wet, count, avoid = []) {
-  const cells = []; for (let i = 0; i < n * n; i++) if (water[i]) cells.push(i);
-  const r = rng(41), out = [];
-  for (let t = 0; t < 4000 && out.length < count; t++) {
+/** Boats out on the lake, up to `most`, each on open water. Always the same ones for the same `seed`, so fewer boats are the first of the list. */
+export function boatsOut(water, n, wet, most, avoid = [], seed = 41) {
+  const cells = [], r = rng(seed), out = [];
+  for (let i = 0; i < n * n; i++) if (water[i]) cells.push(i);
+  if (!cells.length) return out;
+  for (let t = 0; t < 1500 + most * 12 && out.length < most; t++) {
     const i = cells[Math.floor(r() * cells.length)], x = (i % n) + r(), y = ((i / n) | 0) + r(), a = r() * 6.28;
-    let ok = true; for (let k = 0; k < 10 && ok; k++) ok = wet(x + Math.cos(k * 0.63) * 3.2, y + Math.sin(k * 0.63) * 3.2) > 0.95;
-    if (ok && !out.some((b) => Math.hypot(b.x - x, b.y - y) < 4) && !avoid.some((b) => Math.hypot(b.x - x, b.y - y) < 7)) out.push({ x, y, a, k: Math.floor(r() * 2), t: r() });
+    if (out.some((b) => Math.hypot(b.x - x, b.y - y) < 4) || avoid.some((b) => Math.hypot(b.x - x, b.y - y) < 7)) continue;
+    let ok = true;
+    for (let k = 0; k < 10 && ok; k++) ok = wet(x + Math.cos(k * 0.63) * 3.2, y + Math.sin(k * 0.63) * 3.2) > 0.95;
+    if (ok) out.push({ x, y, a, k: Math.floor(r() * 2), t: r() });
   }
   return out;
 }

@@ -4,6 +4,7 @@ import * as K from '../src/constants.js';
 import { createSim, advance, buildPlant, population, requests, satisfaction, saleRate, setRate } from '../src/sim.js';
 import { complaints, moodParts, moodSummary } from '../src/mood.js';
 import * as T from '../src/town.js';
+import { townPrice } from '../src/simbase.js';
 import { pack, apply } from '../src/save.js';
 
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) <= e, `${a} is not ${b}`);
@@ -54,13 +55,17 @@ test('mood is the sum of named reasons, and households differ in taste', () => {
   assert.ok(new Set(tastes).size > 4 && tastes.every((t) => Math.abs(t) <= K.TASTE_SPREAD));
 });
 test('high rates drive households out one by one, not all in the same month', () => {
-  const sim = calm(town({ cash: 2e6 }));
-  for (let i = 0; i < 60; i++) { run(sim, 1); sim.town.choices = []; } // rates alone: ignoring five years of questions sours the town as well
-  setRate(sim, 'water', 0.0105); setRate(sim, 'power', 0.0125);
-  const months = [];
-  for (let i = 0; i < 12; i++) { run(sim, 1); if (sim.report.movedOut) months.push(i); }
-  assert.ok(months.length > 0);
-  assert.ok(population(sim) > 0);
+  let left = 0;
+  for (const seed of [1, 2, 3, 4, 5]) { // several towns, since one can lose everybody by bad luck
+    const sim = calm(town({ cash: 2e6, seed }));
+    for (let i = 0; i < 60; i++) { run(sim, 1); sim.town.choices = []; } // rates alone: ignoring five years of questions sours the town as well
+    setRate(sim, 'water', 0.0105); setRate(sim, 'power', 0.0125);
+    const months = [];
+    for (let i = 0; i < 12; i++) { run(sim, 1); if (sim.report.movedOut) months.push(i); }
+    assert.ok(months.length > 1);
+    if (population(sim) > 0) left++;
+  }
+  assert.ok(left >= 4);
 });
 test('a shared complaint becomes a petition: fixing it lifts mood, ignoring it lowers mood', () => {
   for (const fix of [true, false]) {
@@ -225,25 +230,55 @@ test('settlement grant pays in three parts, in order, once each', () => {
   run(sim, 12);
   assert.equal(sim.history.reduce((a, r) => a + r.ledger.grants, 0), 45000);
 });
-test('expansion: the award pays a third at each goal, and the taller dam takes over', () => {
+test('expansion: the first grant helps pay for the works, and the taller dam takes over', () => {
   const sim = calm(town({ cash: 4e6, homes: 20 }));
   sim.town.peakPop = 60;
   assert.equal(T.addLots(sim, [{}]), false);
   assert.ok(T.startExpansion(sim, { damCost: 900000, landCost: 100000 }));
   assert.equal(T.startExpansion(sim, { damCost: 1 }), false); // one at a time
-  run(sim, 1);
-  assert.equal(sim.events.find((e) => e.type === 'grant' && e.id === 'expansion1').amount, 75000);
-  run(sim, K.LAKE_FILL_MONTHS - 1);
+  assert.equal(sim.ledger.expansion, 1e6);
+  assert.equal(sim.events.find((e) => e.type === 'grant' && e.id === 'expansion1').amount, 540000);
+  assert.equal(sim.town.grants.expansion1, 1);
+  assert.equal(T.growGrant(sim, 900000), 0); // the second expansion gets none
+  run(sim, K.LAKE_FILL_MONTHS);
   assert.equal(T.expanding(sim), null);
   assert.equal(sim.town.dam.cost, 900000);
-  assert.equal(sim.town.grants.expansion1, 2);
   assert.ok(T.addLots(sim, Array.from({ length: 4 }, () => ({ acres: 0.4, suggested: 48000, roadOk: true, water: true, power: true }))));
   assert.deepEqual(sim.lots.slice(-4).map((l) => [l.id, l.batch]), [[20, 1], [21, 1], [22, 1], [23, 1]]);
-  sim.lots.slice(-4).forEach((l) => { l.sold = true; l.home = { level: 1, occupied: true, unhappy: 0, taste: 0 }; });
-  run(sim, 1);
-  assert.equal(sim.town.grants.expansion1, 3);
   const big = T.grants({ ...sim, town: { ...sim.town, expansions: [{ damCost: 9e6, full: false, fillLeft: 6 }] } }).find((g) => g.id === 'expansion1');
   assert.equal(big.total, K.EXPANSION_GRANTS[0].max);
+});
+test('expansion: too few people means no grant yet, and it is paid once they are there', () => {
+  const sim = calm(town({ cash: 2e6, homes: 20 }));
+  sim.town.peakPop = 0;
+  assert.ok(T.startExpansion(sim, { damCost: 1e6 }));
+  assert.equal(sim.ledger.grants, 0);
+  run(sim, 1); // 20 homes: more than 40 people
+  assert.equal(sim.town.grants.expansion1, 1);
+  run(sim, 3);
+  assert.equal(sim.history.reduce((a, r) => a + r.ledger.grants, 0) >= 600000, true);
+  assert.equal(sim.town.grants.expansion1, 1);
+});
+test('expansion loan: 80% of the bill, 60% of the new lots, less what is owed, from 50 people', () => {
+  const sim = town({ homes: 20 });
+  const room = T.growLoanRoom(sim, 4e6, 4e6);
+  assert.equal(room, 2.4e6);
+  assert.equal(T.growLoanRoom(sim, 1e6, 4e6), 800000);
+  assert.equal(T.borrow(sim, 2.4e6), false); // not for anything else
+  assert.ok(T.borrow(sim, 2.4e6, room));
+  assert.equal(Math.round(T.growLoanRoom(sim, 4e6, 4e6)), 0);
+  assert.equal(T.growLoanRoom(town({ homes: 6 }), 4e6, 4e6), T.loanRoom(town({ homes: 6 })));
+});
+test('lot prices rise with the town and never build on their own rise', () => {
+  const sim = calm(town({ homes: 20 })), l = sim.lots[19], was = l.suggested;
+  run(sim, 6);
+  const times = townPrice(sim);
+  assert.ok(times > 1.1);
+  assert.equal(l.base, was);
+  assert.equal(l.suggested, Math.round((was * times) / 500) * 500);
+  for (const x of sim.lots) x.home = null;
+  assert.equal(townPrice(sim), 1);
+  assert.equal(townPrice({ lots: Array.from({ length: 900 }, () => ({ active: true, home: { level: 1, occupied: true } })), town: {} }), K.TOWN_PRICE_MAX);
 });
 test('running out of cash warns with ways out that work, then ends the game', () => {
   const sim = calm(town({ homes: 6 }));

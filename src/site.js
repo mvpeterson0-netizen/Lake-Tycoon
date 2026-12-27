@@ -16,10 +16,11 @@ import {
   game, money, startEstimate, borrowAndBuild, applyPrices, syncServices, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat,
   budgetDam, budgetLots, kpis, lotsTable, pickCard, presetChips, frontageLabel, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
-  startGrowth, cancelGrowth, shiftGrowth, fitTown, budgetGrow, buyGrowth, finishGrowth, fillShare,
+  startGrowth, cancelGrowth, shiftGrowth, fitTown, budgetGrow, buyGrowth, growBudget, finishGrowth, fillShare,
   layTo, layAll, plantBuy, rateSet, offerAct, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
 } from './plan.js';
 import { advance } from './sim.js';
+import { shoreAct } from './marinaui.js';
 import { townPane, damPane, moneyPane, townAct, newsText, askKey } from './townui.js';
 import { apply as applySave, unrle } from './save.js';
 import { DAYS_PER_YEAR, REAL_SECONDS_PER_YEAR } from './constants.js';
@@ -317,8 +318,8 @@ async function planGrowth() {
   setBusy('Looking down the valley…');
   await paint();
   const g = game.growing, extra = (l) => checkFlood(dem, l).moveCost;
-  let d = suggestDam(dem, home.dam, g.level, g.oldWater, game.cash * 0.85, extra);
-  if (!d && dem.size < SITE_MAX_M) { setBusy(null); await grow(); d = suggestDam(dem, home.dam, g.level, g.oldWater, game.cash * 0.85, extra); }
+  let d = suggestDam(dem, home.dam, g.level, g.oldWater, growBudget(), extra);
+  if (!d && dem.size < SITE_MAX_M) { setBusy(null); await grow(); d = suggestDam(dem, home.dam, g.level, g.oldWater, growBudget(), extra); }
   setBusy(null);
   if (!game.growing) return;
   if (d) { dam = d; wallMask = damCells(dem, dam); render(); fitLake(); draw(); if (lake.status === 'edge') growSoon(); }
@@ -859,6 +860,7 @@ function pickAction(ev) {
   if (act === 'addB') addB(sel);
   if (act === 'dropB') dropB(sel);
   if (act === 'priceReset') setLotPrice(sel.id, null);
+  if (act.startsWith('shore-') && sel.type === 'lot') { shoreAct(act.slice(6), sel.id); syncServices(); }
   refreshPanel();
 }
 $('pick').addEventListener('click', pickAction);
@@ -955,6 +957,7 @@ function frame(t) {
   const from = game.sim.day;
   const made = advance(game.sim, dt * game.speed * (DAYS_PER_YEAR / REAL_SECONDS_PER_YEAR));
   if (made.length) {
+    applyPrices(); // lot prices move with the size of the town
     showFill();
     const news = game.sim.events.filter((e) => e.day > from).map(newsText).filter(Boolean).slice(0, 3);
     toast([reportToast(made[made.length - 1]), ...news].join('<br>'));
@@ -966,7 +969,7 @@ function frame(t) {
 }
 requestAnimationFrame(frame);
 window.__game = game; // tests and debugging
-window.__plan = { dockOf, setAllB, addB, dropB, layB, dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, planGrowth, tapDam: (x, y) => newDam(x, y), advance: (d) => { const m = advance(game.sim, d); if (m.length) showFill(); refreshPanel(); return m; }, refresh: () => refreshPanel() };
+window.__plan = { dockOf, setAllB, addB, dropB, layB, dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, planGrowth, tapDam: (x, y) => newDam(x, y), advance: (d) => { const m = advance(game.sim, d); if (m.length) { applyPrices(); showFill(); } refreshPanel(); return m; }, refresh: () => refreshPanel() };
 
 // ---------- entry ----------
 export async function openSite(lat, lon) {

@@ -84,6 +84,42 @@ export function planDock(front, dir, level, side, wet, taken = []) {
   return null;
 }
 
+// ---------- the marina's pier and the restaurant's deck ----------
+const PIER_HALF = 1.05, PIER_FULL = 5.7, PIER_ROOM = 0.8; // half the width with boats in, the length for 20 slips, water kept free past the end
+/** How long a pier with this many slips is drawn, in cells. */
+export const pierLength = (slips) => slips * 0.25 + 0.7;
+/** Slips that fit on a pier this long: 0, 10 or 20. */
+export const slipsAt = (len) => (len >= 4.9 ? 20 : len >= 2.8 ? 10 : 0);
+/** Points covering a pier (or, with `eat`, a restaurant's deck and the place to tie up) and the boats at it. */
+export function pierPoints({ x, y, dx, dy, len }, eat = false) {
+  const half = eat ? 1.2 : PIER_HALF, end = eat ? 2.6 : len + 0.4, pts = [];
+  for (let v = 0; v <= end; v += 0.3) for (let u = -half; u <= half + 1e-9; u += half / 3) pts.push({ kind: 'pier', x: x + dx * v - dy * u, y: y + dy * v + dx * u, out: v });
+  return pts;
+}
+/** Where a pier can leave this lot and run out over open water: { x, y, dx, dy, len }, or null when there is no room for even the smallest.
+ *  The longest clear reach wins, straight out from the lot if it can. `taken` = points of other piers. */
+export function pierSpot(front, dir, wet, taken = [], eat = false) {
+  const want = eat ? 2.6 : PIER_FULL, half = eat ? 0.75 : PIER_HALF, least = eat ? 2.4 : 2.8;
+  let best = null;
+  for (const [fx, fy, off] of front) for (const turn of [0, 0.12, -0.12, 0.25, -0.25, 0.4, -0.4]) {
+    const c = Math.cos(turn), s = Math.sin(turn), dx = dir[0] * c - dir[1] * s, dy = dir[0] * s + dir[1] * c;
+    let a = -2.5;
+    if (wet(fx + dx * a, fy + dy * a) > SHORE) continue;
+    while (a < 2.5 && wet(fx + dx * a, fy + dy * a) <= SHORE) a += 0.1;
+    if (a >= 2.5) continue;
+    const x = fx + dx * a, y = fy + dy * a;
+    const clear = (v) => [-half, -half / 2, 0, half / 2, half].every((u) => { const px = x + dx * v - dy * u, py = y + dy * v + dx * u; return wet(px, py) > AFLOAT && wet.raw(px, py) > 0.5; });
+    let v = 0.7;
+    while (v < want + PIER_ROOM && clear(v)) v += 0.1;
+    const spot = { x, y, dx, dy, len: Math.min(want, v - PIER_ROOM) }, score = spot.len - off * 0.35 - Math.abs(turn) * 1.5;
+    if (spot.len < least || (best && score <= best.score)) continue;
+    if (taken.length && pierPoints(spot, eat).some((q) => taken.some((t) => Math.abs(t.x - q.x) < 0.45 && Math.abs(t.y - q.y) < 0.45))) continue;
+    best = { ...spot, score };
+  }
+  if (best) delete best.score;
+  return best;
+}
+
 /** The drawn shoreline as closed loops of points, in cells. Used to keep yards from covering the water. */
 export function waterLoops(water, n, wet) {
   let x0 = n, y0 = n, x1 = -1, y1 = -1;

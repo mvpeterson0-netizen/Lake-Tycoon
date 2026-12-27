@@ -28,6 +28,7 @@ Open a site directly with `#site=lat,lon`, e.g. `/#site=40.84,-92.88`.
 - Homes and sold lots under the new water are bought out at `BUY_OUT_FACTOR` times their value. The old dam is always taken down. Short flooded stretches of road are led round; a road over the old dam is taken up and everyone who used it gets another way out (`reconnect`), built with the works. A dam that cuts lots off or stands on them is refused.
 - New lots also fill open shore within `GROW_LOT_REACH_M` of the new water and start where the old lots end, and the lake road is joined up (`closeRing`).
 - The lake fills over `LAKE_FILL_MONTHS`; new lots sell once it is full. `game.filling` is saved; older saves open without them.
+- Paying for it: the first expansion gets a grant the day work starts (`EXPANSION_GRANTS`, once enough people have lived here), and from `GROW_LOAN_FROM` people the bank lends up to `GROW_LOAN_BILL` of the bill or `GROW_LOAN_LOTS` of what the new lots should sell for, whichever is less (`growLoanRoom`).
 - All `GROW_*`, `OLD_DAM_*` and buy-out numbers are placeholders.
 
 ## Known limits
@@ -63,6 +64,7 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 - `src/townui.js` draws the panels (Town, Dam, Money) and the to-do lines for them.
 - `TOWN_RULES_ON` in `src/constants.js` turns the rules on. With it off the town plays by the older rules only. Saves from before the rules are upgraded when opened.
 - `src/choices.js` holds the questions the town asks (weeds, tournaments, rentals, docks and so on), each with two to four answers. `town.js` paces them: everything that asks for the player in a month counts first, and questions fill what is left up to `ASKS_PER_MONTH`. It also tracks boats per acre and water quality.
+- Lot prices rise with the town (`townPrice`, `priceLot`): `lot.base` is the layout's own price, `lot.suggested` is that times the town's size factor, set every month.
 - Prices and rates are in `src/constants.js`; what each answer does is in `src/choices.js`.
 - Crowding (`BOATS_OUT`, `BOAT_ACRES_*`, `CROWDED_*`): homes put boats on the lake, empty ones half as many. Fewer acres per boat costs mood, property value, buyer interest and water quality, most of all for A lots. `BLOTS=1 node tools/town-run.mjs lakes.json 15 15` compares no, half and every B lot on lakes measured with their B lots.
 - `ANSWERS=all node tools/town-run.mjs lakes.json 20` compares the answers to each question, one at a time.

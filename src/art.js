@@ -90,7 +90,7 @@ function roof(x, ang, cx, cy, w, d, col, hip) {
   x.stroke();
 }
 /** A yard tree: a few uneven clumps of leaves with ragged edges, dark on the side away from the sun. */
-function tree(x, cx, cy, r, tone) {
+export function tree(x, cx, cy, r, tone) {
   const k = rng(Math.round((cx * 97 + cy * 57 + r * 31) * 100) | 1);
   const clump = (px, py, pr, col) => {
     x.fillStyle = col;

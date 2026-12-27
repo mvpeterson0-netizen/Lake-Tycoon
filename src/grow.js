@@ -161,7 +161,7 @@ export function padMask(mask, n, off) {
 /** The survey grew: slide everything in the town to its new cells. */
 export function shiftTown({ lots = [], segs = [], links = [] }, off) {
   const move = (pts) => pts?.map(([x, y]) => [x + off, y + off]);
-  for (const l of lots) { l.poly = move(l.poly); l.cx += off; l.cy += off; if (l.chord) l.chord = move(l.chord); }
+  for (const l of lots) { l.poly = move(l.poly); l.cx += off; l.cy += off; if (l.chord) l.chord = move(l.chord); if (l.pier) { l.pier.x += off; l.pier.y += off; } }
   for (const s of segs) s.pts = move(s.pts);
   for (const l of links) {
     l.pts = move(l.pts); l.via = move(l.via);

@@ -267,7 +267,7 @@ export const CHOICES = {
   wakes: { title: 'Visitors race past the docks', rest: 26, weight: 2.5, draw: { buzz: 0.06 }, when: (s) => s.visitors >= 5, options: (c) => [
     { label: 'Pay for a lake patrol', cash: -per(c, 500, 16), mood: 2, mods: { traffic: [-0.05, 18] }, known: { trust: 1, green: 0.5 } },
     { label: 'Slow zone near shore', mood: 0.5, mods: { traffic: [-0.08, 18] }, known: { buzz: -1 } },
-    { label: 'Let them have fun', mood: -2, known: { buzz: 1.5, fish: -1 } }] },
+    { label: 'Let them have fun', mood: -2, mods: { sales: [0.1, 6] }, known: { buzz: 1.5, fish: -1 } }] },
   boatshow: { title: 'A dealer wants a boat show at the marina', rest: 30, weight: 2, draw: { buzz: 0.08 }, when: (s) => s.slips >= 10, options: (c) => [
     { label: 'Host the weekend', cash: per(c, 1200, 30), mood: -1, mods: { traffic: [0.25, 1] }, known: { buzz: 1.5 }, next: ['demo', 0.6] },
     { label: 'Old wooden boats only', cash: -per(c, 300, 8), mood: 2, mods: { sales: [0.1, 3] }, known: { green: 0.5, trust: 0.5 } },
@@ -283,7 +283,7 @@ export const CHOICES = {
   deckbandlate: { title: 'The band plays past midnight', why: 'Every weekend on the deck', follow: [2, 7], rest: 24, options: (c) => [
     { label: 'Build a sound wall', cash: -per(c, 1200, 20), mood: 1, known: { trust: 1 } },
     { label: 'Music off at ten', mood: 1, known: { buzz: -1 } },
-    { label: 'Let them play', mood: -2.5, known: { buzz: 1.5, trust: -1 } }] },
+    { label: 'Let them play', mood: -2.5, mods: { sales: [0.1, 6] }, known: { buzz: 1.5, trust: -1 } }] },
   fishfry: { title: 'Friday fish fry at the restaurant', rest: 30, weight: 2, draw: { fish: 0.08 }, when: (s) => s.eats, options: (c) => [
     { label: 'Serve fish from the lake', cash: per(c, 400, 10), mood: 1.5, known: { fish: -1.5, buzz: 0.5 } },
     { label: 'Free for residents once', cash: -per(c, 250, 10), mood: 2.5, known: { trust: 1.5 } },

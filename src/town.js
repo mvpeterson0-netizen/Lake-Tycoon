@@ -8,7 +8,7 @@ import {
   LOT_SIZES, DEMAND_MIN, DEMAND_MAX, DEMAND_MONTHS,
   ASSESS_MAX, ASSESS_MOOD_PER_PCT, ASSESS_NEED_FACTOR, ASSESS_REPEAT_FACTOR, ASSESS_REPEAT_MONTHS,
   LOAN_RATE, LOAN_MONTHS, LOAN_MIN, LOAN_VALUE_SHARE, LOAN_LOT_SHARE,
-  GRANT_HOMES_SHARE, SETTLEMENT_GRANT, EXPANSION_GRANT_SHARE, EXPANSION_GRANTS, MARINA_GRANT, RANKS,
+  GRANT_HOMES_SHARE, SETTLEMENT_GRANT, EXPANSION_GRANT_SHARE, EXPANSION_GRANTS, MARINA_GRANT, RANKS, GROW_LOAN_FROM, GROW_LOAN_BILL, GROW_LOAN_LOTS,
   DAM_START_RATING, DAM_INSPECTION_COST, DAM_UPKEEP, DAM_GRADES, DAM_ORDER_SHARE, DAM_FAILURE_SHARE, DAM_DRAINED_MONTHS, LAKE_FILL_MONTHS,
   ASKS_PER_MONTH, FOLLOW_KEEP_MONTHS, CHOICE_MIN_HOMES, CHOICE_MAX_OPEN, CHOICE_MONTHS, CHOICE_MOOD_MIN, CHOICE_MOOD_MAX, BROKEN_PROMISE_MOOD, REPAVE_ASK_SHARE,
   WATER_NATURAL, WATER_RECOVERY, WATER_RUNOFF, WATER_WAKES, BOAT_ACRES_GOOD,
@@ -193,8 +193,15 @@ export function loanTerms(amount) {
   const i = LOAN_RATE / 12, payment = (amount * i) / (1 - (1 + i) ** -LOAN_MONTHS);
   return { payment, months: LOAN_MONTHS, interest: payment * LOAN_MONTHS - amount };
 }
-export function borrow(sim, amount) {
-  if (!ready(sim, -Infinity) || !(amount >= LOAN_MIN) || amount > loanRoom(sim)) return false;
+/** What the bank lends towards a bigger lake that costs `bill`, whose new lots should sell for `value`. Never less than an ordinary loan.
+ *  Everything already owed counts against it. */
+export function growLoanRoom(sim, bill, value) {
+  const room = loanRoom(sim);
+  if (!sim.town || population(sim) < GROW_LOAN_FROM) return room;
+  return Math.max(room, Math.min(bill * GROW_LOAN_BILL, value * GROW_LOAN_LOTS) - debt(sim));
+}
+export function borrow(sim, amount, room = loanRoom(sim)) {
+  if (!ready(sim, -Infinity) || !(amount >= LOAN_MIN) || amount > room) return false;
   sim.town.loans.push({ id: sim.town.nextId++, amount, balance: amount, payment: loanTerms(amount).payment });
   earn(sim, 'loanIn', amount);
   return true;
@@ -261,11 +268,18 @@ function stepDam(sim, m) {
 
 // ---------- expansions ----------
 export const expanding = (sim) => sim.town?.expansions.find((e) => !e.full) || null;
+/** What the next expansion's grant pays the day work starts on a dam that costs this much: 0 when there is none, or too few people have lived here yet. */
+export function growGrant(sim, damCost) {
+  const g = EXPANSION_GRANTS[sim.town?.expansions.length];
+  return g && sim.town.peakPop >= g.opens ? Math.min(g.max, damCost * EXPANSION_GRANT_SHARE) : 0;
+}
 /** Start a taller dam downstream. `acres` is the size of the bigger lake. `landCost` is the newly flooded land plus the new shore lots. */
 export function startExpansion(sim, { damCost, landCost = 0, acres = 0 }) {
-  if (!ready(sim, damCost + landCost) || !(damCost > 0) || expanding(sim) || drained(sim)) return false;
-  spend(sim, 'expansion', damCost + landCost);
+  const grant = growGrant(sim, damCost);
+  if (!ready(sim, damCost + landCost - grant) || !(damCost > 0) || expanding(sim) || drained(sim)) return false;
   sim.town.expansions.push({ n: sim.town.expansions.length + 1, damCost, landCost, acres, fillLeft: LAKE_FILL_MONTHS, full: false });
+  payGrants(sim); // the expansion grant helps pay for the works
+  spend(sim, 'expansion', damCost + landCost);
   return true;
 }
 /** The new shore's lots. They come on the market once the bigger lake is full, until then they are `pending`.
@@ -322,8 +336,8 @@ function homesGoal(sim, batch) {
   return { done: share >= GRANT_HOMES_SHARE, progress: Math.min(1, share / GRANT_HOMES_SHARE) };
 }
 const yes = (v) => ({ done: !!v, progress: v ? 1 : 0 });
-/** Every grant with its three parts, for the grant cards: { id, name, opens, open, total, paid, parts: [{ goal, amount, paid, done, progress }] }.
- *  Parts are paid in order. An expansion award's total is its ceiling until that expansion's dam is priced. */
+/** Every grant with its parts (three, or one for an expansion), for the grant cards: { id, name, opens, open, total, paid, parts: [{ goal, amount, paid, done, progress }] }.
+ *  Parts are paid in order. An expansion grant's total is its ceiling until that expansion's dam is priced. */
 export function grants(sim) {
   const t = sim.town;
   if (!t) return [];
@@ -340,8 +354,6 @@ export function grants(sim) {
     defs.push({
       id: `expansion${i + 1}`, name: `Expansion ${i + 1}`, opens: g.opens, total: e ? Math.min(g.max, e.damCost * EXPANSION_GRANT_SHARE) : g.max, goals: [
         { goal: 'Work starts', ...yes(e) },
-        { goal: 'Lake filled', done: !!e?.full, progress: e ? 1 - e.fillLeft / LAKE_FILL_MONTHS : 0 },
-        { goal: `Homes on ${GRANT_HOMES_SHARE * 100}% of new A lots`, ...homesGoal(sim, i + 1) },
       ],
     });
   });
@@ -354,13 +366,13 @@ export function grants(sim) {
   });
   return defs.map(({ goals, ...d }) => {
     const paid = t.grants[d.id] || 0;
-    return { ...d, open: t.peakPop >= d.opens, paid, parts: goals.map((g, i) => ({ ...g, amount: d.total / 3, paid: i < paid })) };
+    return { ...d, open: t.peakPop >= d.opens, paid, parts: goals.map((g, i) => ({ ...g, amount: d.total / goals.length, paid: i < paid })) };
   });
 }
 function payGrants(sim) {
   for (const g of grants(sim)) {
     if (!g.open) continue;
-    for (let i = g.paid; i < 3 && g.parts[i].done; i++) {
+    for (let i = g.paid; i < g.parts.length && g.parts[i].done; i++) {
       earn(sim, 'grants', g.parts[i].amount);
       sim.town.grants[g.id] = i + 1;
       tell(sim, 'grant', { id: g.id, part: i + 1, amount: g.parts[i].amount });

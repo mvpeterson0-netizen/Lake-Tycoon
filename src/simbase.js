@@ -1,5 +1,5 @@
 // The parts of the town that both the month step (sim.js) and its rules (mood.js, town.js) read. No screen code.
-import { HOMES_PER_PLANT, BUILD_VALUE, RESIDENTS, DAYS_PER_YEAR } from './constants.js';
+import { HOMES_PER_PLANT, BUILD_VALUE, RESIDENTS, DAYS_PER_YEAR, TOWN_PRICE_PEOPLE, TOWN_PRICE_MAX, PRICE_ROUND } from './constants.js';
 
 export const DAYS_PER_MONTH = DAYS_PER_YEAR / 12;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -29,6 +29,14 @@ export const over = (sim, kind) => homesOn(sim, kind) > capacity(sim, kind);
 /** At capacity: no new home can be connected until the works is extended. */
 export const full = (sim, kind) => homesOn(sim, kind) >= capacity(sim, kind);
 export const population = (sim) => occupied(sim).reduce((a, l) => a + RESIDENTS[l.home.level - 1], 0);
+
+/** How many times the layout's price a lot is worth in a town this big (needs the town.js rules). */
+export const townPrice = (sim) => (sim?.town ? Math.min(TOWN_PRICE_MAX, 1 + population(sim) / TOWN_PRICE_PEOPLE) : 1);
+/** Set the suggested price from the layout's own price (`base`) and the size of the town. */
+export function priceLot(l, times) {
+  l.base ??= l.suggested;
+  l.suggested = times === 1 ? l.base : Math.max(PRICE_ROUND, Math.round((l.base * times) / PRICE_ROUND) * PRICE_ROUND);
+}
 
 /** What a home and its lot are worth on an uncrowded lake (see valueNow in mood.js). */
 export function homeValue(l, level = l.home?.level || 1) {
