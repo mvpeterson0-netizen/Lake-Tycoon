@@ -2,19 +2,20 @@
 // Every month in sim.history has the totals; the last 12 also have `news` (what happened, from tell() in simbase.js) and `log` (each payment).
 // `sim.town.years` keeps a few lines a year that cannot be worked out again later.
 import { occupied } from './simbase.js';
-import { meanSatisfaction, satisfaction, moodContext, propertyValue, valueNow } from './mood.js';
+import { acresPerBoat, meanSatisfaction, moodSummary, satisfaction, moodContext, propertyValue, valueNow } from './mood.js';
 import { slipsRented, slipsOpen } from './marina.js';
 
 const MILESTONES = [25, 50, 100, 150, 250, 400, 600, 800, 1000, 1500, 2000, 3000];
 const r1 = (v) => Math.round(v * 10) / 10;
 
-/** How things stood at the month's end, kept with the month. */
+/** How things stood at the month's end, kept with the month. `why`: what moved the mood; `apb`: acres of water a boat. */
 export function snapshot(sim) {
   const t = sim.town;
   if (!t) return {};
-  const m = t.marina, r = t.rest, ctx = moodContext(sim);
+  const m = t.marina, r = t.rest, ctx = moodContext(sim), apb = acresPerBoat(sim);
   return {
-    mood: occupied(sim).length ? Math.round(meanSatisfaction(sim)) : null, water: Math.round(t.water), worth: Math.round(propertyValue(sim)),
+    mood: occupied(sim).length ? Math.round(meanSatisfaction(sim)) : null, why: Object.fromEntries(moodSummary(sim).filter((p) => Math.abs(p.value) >= 0.05).map((p) => [p.key, r1(p.value)])),
+    ...(Number.isFinite(apb) && t.dam.drainLeft <= 0 ? { apb: r1(apb) } : {}), water: Math.round(t.water), worth: Math.round(propertyValue(sim)),
     owed: Math.round(t.loans.reduce((a, l) => a + l.balance, 0)),
     ...(m?.open ? { marina: { slips: Math.round(slipsRented(m)), of: slipsOpen(m), stars: r1(m.rating), profit: Math.round((sim.ledger.marinaIn || 0) - (sim.ledger.marinaOps || 0)) } } : {}),
     ...(r?.done ? { rest: { open: r.open, own: r.mode === 'own', guests: Math.round(r.books?.served || 0), full: r1(r.books?.full || 0), stars: r1(r.rating), sales: Math.round(r.books?.sales || 0), profit: Math.round((sim.ledger.restIn || 0) - (sim.ledger.restOut || 0)) } } : {}),

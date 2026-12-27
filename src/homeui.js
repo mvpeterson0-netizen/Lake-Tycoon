@@ -18,12 +18,12 @@ export const callsText = (sim) => `${callsLeft(sim)} of ${CALLS_PER_MONTH} left 
 
 /** 'The Olsons', or '' when nobody has signed for the lot yet. */
 export const whoIs = (l) => { const f = familyOf(l); return f ? `The ${plural(f.n)}` : ''; };
-/** Rows about the household: who, since when, what they like. */
+/** Rows about the household, whose name heads the card: what kind, since when, what they like. */
 export function familyRows(sim, l) {
   const f = familyOf(l);
   if (!f) return '';
-  if (!l.home) return row('Buyer', whoIs(l)) + (f.knows ? row('Likes', f.like) : '');
-  return row('Home of', `${whoIs(l)}${f.since == null ? '' : `, since ${monthLabel(f.since)}`}`) + row('Household', KINDS[f.k].name.toLowerCase()) + row('Likes', f.knows ? f.like : 'visit to find out');
+  if (!l.home) return f.knows ? row('Likes', f.like) : '';
+  return row('Household', `${KINDS[f.k].name.toLowerCase()}${f.since == null ? '' : `, since ${monthLabel(f.since)}`}`) + row('Likes', f.knows ? f.like : 'visit to find out');
 }
 /** Their mood, with the strongest reasons under it. */
 export function moodRows(sim, l) {

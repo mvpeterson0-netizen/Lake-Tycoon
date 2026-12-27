@@ -14,3 +14,5 @@ export const exact = (v) => `${v < 0 ? '-' : ''}$${fmt(Math.abs(v), Math.abs(v) 
 /** A share as a percentage with no needless zeros: 0.5%, 12%. */
 export const percent = (v, d = 2) => `${+(v * 100).toFixed(d)}%`;
 export const count = (n, w) => `${fmt(n)} ${w}${n === 1 ? '' : 's'}`;
+/** The game's one font, for text drawn on the map. */
+export const FONT = '"National Park Variable", system-ui, sans-serif';

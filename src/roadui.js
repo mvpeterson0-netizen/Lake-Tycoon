@@ -1,5 +1,5 @@
-// What the player sees and taps about road surfaces: the picker for new roads, the card of a finished road, and the Roads table of the Dam
-// panel. The rules are in roads.js. Buttons carry data-act (picker, handled in site.js) or data-town (townAct in townui.js).
+// What the player sees and taps about road surfaces: the picker for new roads, the card of a finished road, and the Roads table of the Lake
+// screen. The rules are in roads.js. Buttons carry data-act (picker, handled in site.js) or data-town (townAct in townui.js).
 import { game, money, fmt } from './plan.js';
 import { tap } from './explain.js';
 import { SURFACES, SURFACE_ORDER, ROAD_TODO_BELOW } from './constants.js';
@@ -40,7 +40,7 @@ export function upgradeTable(key, main) {
 /** The stretches a button is about: one, or the whole main road. */
 export const keysOf = (what) => (what === 'main' ? mainKeys() : [what]);
 
-/** The Roads part of the Dam panel: what there is of each surface, its state and its yearly cost. */
+/** The Roads part of the Lake screen: what there is of each surface, its state and its yearly cost. */
 export function roadsHtml() {
   const sim = game.sim, all = Object.entries(sim.town.roads);
   if (!all.length) return '';
@@ -49,12 +49,17 @@ export function roadsHtml() {
     const list = all.filter(([, r]) => r.surface === id), ft = list.reduce((a, [, r]) => a + r.ft, 0);
     return ft ? `<tr><td class="l">${tap(`surface:${id}`, SURFACES[id].short)}</td><td>${fmt(ft / 5280, 2)} mi</td><td>${Math.round(list.reduce((a, [, r]) => a + r.cond * r.ft, 0) / ft)}</td><td>${money(yearlyUpkeep(sim, list, use))}</td></tr>` : '';
   }).join('');
-  let h = `<div class="ttl"><b>Roads</b><span>tap a road to upgrade it</span></div><table class="grid"><thead><tr><th class="l">Surface</th><th>Length</th><th>Condition</th><th>Upkeep a year</th></tr></thead><tbody>${lines}</tbody></table>`;
+  let h = `<table class="grid"><thead><tr><th class="l">Roads</th><th>Length</th><th>Condition</th><th>Upkeep a year</th></tr></thead><tbody>${lines}</tbody></table>`;
   if (busy) h += `<table class="kv">${row('Pieces with too many homes for their surface', busy, 'bad')}</table>`;
-  if (worn.length) h += `<div class="actions">${btn('repave', `Fix ${worn.length} worn ${worn.length === 1 ? 'piece' : 'pieces'} ${money(cost)}`, cost)}</div>`;
   const wide = noSidewalks(sim), bill = wide.reduce((a, r) => a + r.cost, 0);
-  if (wide.length) h += `<div class="actions">${btn('walks:all', `Sidewalks at all wide lots ${money(bill)}`, bill, 'ghost')}</div>`;
-  return h + surfacePicker();
+  const fix = (worn.length ? btn('repave', `Fix ${worn.length} worn ${worn.length === 1 ? 'piece' : 'pieces'}, ${money(cost)}`, cost) : '') + (wide.length ? btn('walks:all', `Sidewalks at all wide lots, ${money(bill)}`, bill, 'ghost') : '');
+  if (fix) h += `<div class="actions">${fix}</div>`;
+  const main = mainKeys().filter((k) => sim.town.roads[k]), better = SURFACE_ORDER.filter((id) => main.some((k) => isBetter(id, sim.town.roads[k].surface)));
+  if (better.length) h += `<table class="grid"><thead><tr><th class="l">Whole main road to</th><th>A foot</th><th>Lots</th><th>Mood</th><th>Cost</th></tr></thead><tbody>${better.map((id) => {
+    const s = SURFACES[id], full = upgradeBill(sim, main, id).cost;
+    return `<tr><td class="l">${tap(`surface:${id}`, s.name)}</td><td>$${s.cost}</td><td>${change(s).replace('lots ', '')}</td><td>${s.mood > 0 ? '+' : s.mood < 0 ? '&minus;' : ''}${Math.abs(s.mood)}</td><td>${btn(`pave:main:${id}`, money(full), full, 'small ghost')}</td></tr>`;
+  }).join('')}</tbody></table>`;
+  return h + surfacePicker('New roads are built of');
 }
 export function sidewalkButton(sim, l) {
   const r = sidewalks(sim, l);

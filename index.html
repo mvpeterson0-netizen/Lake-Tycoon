@@ -3,13 +3,23 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#f3f4f2" />
+  <meta name="theme-color" content="#103647" />
   <title>Lake Tycoon</title>
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
-  <section id="scout" class="screen">
-    <header><h1>Lake Tycoon</h1><span class="sub">Iowa</span></header>
+  <section id="start" class="screen">
+    <h1>Lake<br>Tycoon</h1>
+    <div id="start-lake"></div>
+    <div id="start-menu">
+      <button id="resume" hidden></button>
+      <div><button id="new-lake">New lake</button><button id="saved" aria-expanded="false">Saved lakes</button></div>
+      <div id="saves" class="saves" hidden></div>
+    </div>
+  </section>
+
+  <section id="scout" class="screen hidden">
+    <header><button id="to-start" class="ghost" aria-label="Back to the start screen">&lsaquo; Menu</button><h1>New lake, Iowa</h1></header>
     <div id="map"></div>
     <div id="sheet">
       <div id="grade" class="grade hidden" aria-live="polite"></div>
@@ -25,7 +35,7 @@
       <button id="back" class="ghost" aria-label="Back to the Iowa map">&lsaquo; Map</button>
       <span id="site-title"></span>
       <div id="kpis" class="figs"></div>
-      <div id="status" class="figs hidden" aria-label="How the town stands"></div>
+      <div id="hud" class="hidden"></div>
     </header>
     <div id="site-body">
       <aside id="left">
@@ -43,10 +53,8 @@
           <div id="new-roads"></div>
           <div class="key"><span><i class="k-plan"></i>Planned lot</span> <span><i class="k-spare"></i>B lot, not added</span> <span><i class="k-main"></i>Main road</span> <span><i class="k-link"></i>Connecting road</span></div>
         </section>
-        <section class="pane" data-phase="sell" data-tab="To do"><div id="requests"></div></section>
-        <section class="pane" data-phase="sell" data-tab="Selected"><div id="sell-pick"></div></section>
-        <section class="pane grow" data-phase="lots sell" data-tab="Lots">
-          <div class="slide"><label for="price-all">All prices</label><input id="price-all" type="range" min="50" max="200" step="5" value="100" aria-label="Asking price for all unsold lots, percent of suggested" /><b id="price-pct">100%</b><button id="price-reset" class="ghost small" hidden>Reset</button></div>
+        <section class="pane grow" data-phase="lots" data-tab="Lots" id="lots-pane">
+          <div class="allprices"><span>All asking prices</span><button id="price-reset" class="ghost small" hidden>Reset</button><button data-price="-5" aria-label="Lower all prices">&minus;</button><b id="price-pct">100%</b><button data-price="5" aria-label="Raise all prices">+</button></div>
           <div id="lots-table"></div>
         </section>
       </aside>
@@ -55,47 +63,54 @@
         <canvas id="water"></canvas>
         <canvas id="view"></canvas>
         <canvas id="air"></canvas>
+        <div id="signs"></div>
         <div id="zoomctl">
-          <button id="zin" aria-label="Zoom in">+</button>
-          <button id="zout" aria-label="Zoom out">&minus;</button>
+          <button id="zin" class="mouse" aria-label="Zoom in">+</button>
+          <button id="zout" class="mouse" aria-label="Zoom out">&minus;</button>
           <button id="grow" aria-label="Survey more land" title="Survey more land">&#10530;</button>
           <button id="road" aria-label="Draw a road" title="Draw a road" aria-pressed="false">Road</button>
-          <button id="lines" aria-label="Water and power lines" title="Water and power lines" aria-pressed="false">Lines</button>
-          <button id="relief" aria-label="Show hills more strongly" title="Hills" aria-pressed="false">Hills</button>
         </div>
         <div id="pick" class="pick hidden"></div>
-        <div id="why" class="why hidden" role="dialog" aria-label="What this figure is made of"></div>
         <button id="rp-back" class="ghost hidden">&lsaquo; Back to the report</button>
         <div id="toast" class="toast hidden"></div>
-        <div id="gameover" class="gameover hidden"></div>
         <div id="warn" class="warn"></div>
         <div id="credit"></div>
+        <div id="clock" class="clock hidden">
+          <span class="month"><b id="clock-text"></b><i class="fill" role="progressbar" aria-label="How far into the month"><i id="month-fill"></i></i></span>
+          <button data-speed="0" aria-label="Pause"></button><button data-speed="1" aria-label="Play"></button><button data-speed="fast" aria-label="Fast"></button>
+        </div>
+        <button id="layers-btn" aria-label="Map layers" aria-expanded="false"></button>
+        <div id="layers" class="hidden">
+          <button id="lines" aria-pressed="false">Water and power lines</button>
+          <button id="relief" aria-pressed="false">Hills</button>
+          <div id="tagkey" class="key"></div>
+        </div>
+        <div id="gameover" class="gameover hidden"></div>
         <div id="loading">Loading terrain&hellip;</div>
       </div>
+      <div id="dock">
+        <section id="sheet-stop" class="hidden" aria-label="What needs you"></section>
+        <section id="sheet-lot" class="hidden" aria-label="Selected lot or road"><button class="shut" data-shut aria-label="Close"></button><div id="sell-pick"></div></section>
+        <section id="sheet-build" class="hidden" aria-label="Build"></section>
+        <div id="visit-page" class="hidden"></div>
+      </div>
+      <button id="needs" class="hidden"></button>
       <aside id="right">
         <section class="pane" data-phase="dam" data-tab="Budget"><div id="budget" class="budget"></div></section>
         <section class="pane" data-phase="lots" data-tab="Budget"><div id="lot-budget" class="budget"></div></section>
-        <nav id="rtabs" aria-label="Panels"></nav>
-        <section class="pane side" data-phase="sell" data-tab="People"><div id="town"></div></section>
-        <section class="pane side" data-phase="sell" data-tab="Utilities"><div id="utils"></div></section>
-        <section class="pane side" data-phase="sell" data-tab="Dam"><div id="dam-pane"></div></section>
-        <section class="pane side" data-phase="sell" data-tab="Money"><div id="money"></div></section>
-        <section class="pane" data-phase="sell" data-tab="Months"><div id="report"></div></section>
       </aside>
       <div id="bar">
-        <div id="clock" class="clock hidden">
-          <span class="month"><span id="clock-text"></span><i class="fill" role="progressbar" aria-label="How far into the month"><i id="month-fill"></i></i></span>
-          <span class="speeds"><button data-speed="0" aria-label="Pause">&#10074;&#10074;</button><button data-speed="1" aria-label="Normal speed">&#9654;&#xFE0E;</button><button data-speed="2" aria-label="Double speed">2x</button><button data-speed="4" aria-label="Quad speed">4x</button></span>
-        </div>
-        <div id="tagkey" class="key hidden"></div>
         <button id="to-town" class="ghost hidden">&lsaquo; Town</button>
         <button id="to-dam" class="ghost hidden">&lsaquo; Dam</button>
         <button id="to-lots" disabled>Plan the lots &rsaquo;</button>
         <button id="buy" class="hidden">Buy land, build the dam</button>
       </div>
       <nav id="tabs"></nav>
+      <main id="page" class="hidden"></main>
+      <nav id="nav" class="hidden" aria-label="Main"></nav>
+      <div id="menu" class="hidden" role="dialog" aria-label="Game menu"><button id="save">Save</button><button data-act="namelake">Rename the lake</button><button data-go="Cash">Past reports</button><button id="to-main">Main menu</button></div>
+      <div id="why" class="why hidden" role="dialog" aria-label="What this figure is made of"></div>
       <div id="report-page" class="hidden"></div>
-      <div id="visit-page" class="hidden"></div>
     </div>
   </section>
   <script type="module" src="/src/main.js"></script>

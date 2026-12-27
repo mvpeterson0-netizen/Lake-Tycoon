@@ -32,7 +32,7 @@ export function cardHtml(r, deep = false) {
 }
 
 // ---------- the card on screen ----------
-let el = null, stage = null, stack = [], openTab = () => {};
+let el = null, box = null, over = null, stack = [], openTab = () => {};
 export function closeWhy() {
   stack = [];
   if (el) { el.classList.add('hidden'); el.innerHTML = ''; }
@@ -47,12 +47,12 @@ export function refreshWhy() {
   el.classList.remove('hidden');
   el.scrollTop = top;
 }
-/** The card sits over the map, on the side of the panel that was tapped, so the table stays in view. */
+/** The card sits over the map or the open screen, on the half that leaves the tapped value in view. */
 function place(from) {
-  const a = from.getBoundingClientRect(), s = stage.getBoundingClientRect();
-  el.dataset.side = a.bottom <= s.top + 1 ? 'top' : a.right <= s.left + 1 ? 'left' : a.left >= s.right - 1 ? 'right' : a.top >= s.bottom - 1 ? 'bottom' : 'top';
+  const a = from.getBoundingClientRect(), s = over().getBoundingClientRect(), b = box.getBoundingClientRect(), up = (a.top + a.bottom) / 2 > (s.top + s.bottom) / 2, right = a.left >= s.right - 1;
+  Object.assign(el.style, { maxHeight: `${Math.max(160, s.height - 16)}px`, left: right ? 'auto' : `${s.left - b.left + 8}px`, right: right ? `${b.right - s.right + 8}px` : 'auto', top: up ? `${Math.max(8, s.top - b.top + 8)}px` : 'auto', bottom: up ? 'auto' : `${b.bottom - s.bottom + 8}px` });
 }
-const NOT_VALUES = 'button:not(.val), input, label, a, [data-town], [data-req]';
+const NOT_VALUES = 'button:not(.val), input, label, a, [data-town], [data-go]';
 /** The value a tap was meant for: the number itself, or the row or cell around it when it holds just one. */
 function meant(target) {
   const hit = target.closest('[data-why]');
@@ -61,9 +61,10 @@ function meant(target) {
   const all = target.closest('.kv tr, .grid td, .figs > div')?.querySelectorAll('[data-why]');
   return all?.length === 1 ? all[0] : null;
 }
-/** `root` holds every value and the card; `card` is the empty element for it, inside `over` (the map); `open` shows a panel by name. */
-export function initWhy({ root, card, over, open }) {
-  el = card; stage = over; openTab = open;
+/** `root` holds every value and the card; `card` is the empty element for it, inside `box`; `over` gives what it lies on: the map or
+ *  the open screen; `open` shows a screen by name. */
+export function initWhy({ root, card, box: within, over: area, open }) {
+  el = card; box = within; over = area; openTab = open;
   root.addEventListener('click', (ev) => {
     if (ev.target.closest('[data-why-close]')) { closeWhy(); return; }
     if (ev.target.closest('[data-why-back]')) { stack.pop(); el.scrollTop = 0; refreshWhy(); return; }

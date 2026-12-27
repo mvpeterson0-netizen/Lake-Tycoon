@@ -2,6 +2,7 @@
 // View `v`: { mx0, my0 } = normalised-mercator coords of the canvas top-left,
 // `dry()` returns a path (even-odd) of everything on screen that is not under the player's lake; roads are drawn only there.
 // `s` = canvas pixels per mercator unit, `w`,`h` = canvas size, `px` = pixel ratio.
+import { FONT } from './format.js';
 import { data } from './data.js';
 
 const ROAD_STYLE = [
@@ -107,7 +108,7 @@ export function drawOverlays(ctx, v, { site = false, photo = false, dry = null }
   const placeLabel = (p) => {
     const x = (p.x - v.mx0) * v.s, y = (p.y - v.my0) * v.s;
     const big = p.pop >= 20000;
-    ctx.font = `${big ? 700 : 600} ${big ? 12 : 10.5}px system-ui, sans-serif`;
+    ctx.font = `${big ? 700 : 600} ${big ? 12 : 10.5}px ${FONT}`;
     const w = ctx.measureText(p.name).width;
     const flip = x + 8 + w > v.w - 4; // keep labels on screen
     if (!fits(flip ? x - 10 - w : x + 6, y - 8, w + 4, 16)) return;
@@ -131,7 +132,7 @@ export function drawOverlays(ctx, v, { site = false, photo = false, dry = null }
   // order: big cities, then named lakes, then smaller towns
   for (const p of places) if (p.pop >= 20000) placeLabel(p);
   const minAcres = minLakeAcresFor(z);
-  ctx.font = 'italic 500 10.5px system-ui, sans-serif';
+  ctx.font = `italic 500 10.5px ${FONT}`;
   for (const l of data.lakes) {
     if (!l.name || l.acres < minAcres || !visible(l)) continue;
     const x = (l.x - v.mx0) * v.s, y = (l.y - v.my0) * v.s;

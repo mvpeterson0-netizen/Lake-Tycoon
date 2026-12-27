@@ -17,13 +17,13 @@ Open a site directly with `#site=lat,lon`, e.g. `/#site=40.84,-92.88`.
 - **Scouting map**: Leaflet over hillshaded AWS Terrain Tiles ("Terrarium" encoding), Iowa only (coarse outline). Zooming in switches to real aerial photos (Hills/Photo button). Roads, towns and existing lakes are drawn on top from bundled files in `public/data/` (about 0.8 MB gzipped).
 - **Site**: "Scout this spot" fetches the zoom-14 elevation tiles for a 4 km square and resamples them to a 10 m grid. When the lake reaches the edge, or you pan/zoom past it, more terrain is fetched around the same centre (4 km more each time, up to 12 km for now; only new tiles are downloaded).
 - **Ground**: `src/photo.js` loads USGS "Imagery Only" tiles (about 1.8 m a pixel at best) and `src/ground.js` draws them with the lake in WebGL. If the photos or WebGL are missing, the ground is drawn from the elevation data instead. Close up, the shader cleans and sharpens the same photo and adds fine leaf and grass texture. Homes, streets and price tags are drawn by `src/art.js`; `src/docks.js` places docks and boats so that all of each one is on the water.
-- **Layout**: map in the middle; key numbers on top, tables left and right, clock at the bottom. On phones the tables are tabs; tapping the open tab closes it.
+- **Layout**: the map fills the screen, with the key figures above it, the clock on it and five buttons below: Lots, People, Build, Lake, Money. Those pages cover the whole screen (Lots sits beside the map on wide screens) and the middle button turns into Map. What needs the player stands on the map as a buoy sign: diamond = costs to wait, circle = their call with a deadline, square = no rush. "Take me there" flies to each place in turn and shows the issue under the map. The clock holds while an issue or a page is open.
 - **Dam**: tapping snaps to the nearest stream (flow accumulation after pit filling), places a wall across the valley, and fills everything upstream below the water level. Water spilling around the wall is flagged.
 - **Numbers**: acres, shoreline (stair-step corrected), depth and volume come from the grid. Costs use placeholder prices in `src/constants.js`; they are not researched.
 
 ## A bigger lake
 
-- "Plan a dam downstream" (Dam panel) pauses the clock and reuses the dam and lot screens. The new dam holds the same water level, so it is taller; a lake can grow several times.
+- "Plan a dam downstream" (Lake page, or Bigger lake in Build) pauses the clock and reuses the dam and lot screens. The new dam holds the same water level, so it is taller; a lake can grow several times.
 - `src/grow.js` holds the rules: suggested spot, what goes under, the old dam, moved roads, the bill, filling. `plan.js` keeps new lots and roads as drafts (`batch` = expansion number) until the player pays, so leaving puts everything back.
 - Homes and sold lots under the new water are bought out at `BUY_OUT_FACTOR` times their value. The old dam is always taken down. Short flooded stretches of road are led round; a road over the old dam is taken up and everyone who used it gets another way out (`reconnect`), built with the works. A dam that cuts lots off or stands on them is refused.
 - New lots also fill open shore within `GROW_LOT_REACH_M` of the new water and start where the old lots end, and the lake road is joined up (`closeRing`).
@@ -64,7 +64,7 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 ## Town rules (happiness, tasks, loans, grants, dam upkeep)
 
 - `src/simbase.js` shared readers and the ledger, `src/mood.js` why households are happy or not, `src/town.js` everything else (dam, road wear, incidents, petitions, demand, assessments, loans, grants, expansions). `src/sim.js` runs the month and calls them. All state is plain data in `sim.town` and is saved with the game.
-- `src/townui.js` draws the panels (Town, Dam, Money) and the to-do lines for them.
+- `src/townui.js` writes the parts of the People, Lake and Money pages.
 - `TOWN_RULES_ON` in `src/constants.js` turns the rules on. With it off the town plays by the older rules only. Saves from before the rules are upgraded when opened.
 - `src/deals.js` takes a lot from the contract (10% down) through lot work, closing and permit to the owner's home, with finishes, home sizes and surprises; `src/dealui.js` draws it. `src/widelots.js` holds what buyers of lots over an acre expect: land past the first half acre sells for less, and for half of that without sidewalks, beach, dock and trail.
 - Loans (`town.js`): a bigger lake's loan asks for no payments for 8 years while 40% of every closing pays it down; the bank also lends on the lots a road opens, and helps a town out of cash once in 5 years.
@@ -86,7 +86,7 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 
 - `src/explain.js` is the shared part: wrap a value in `tap(key, text)` and register `explain(key, () => ({ title, lines, total, note, go }))` once. Its header comment lists the fields. `src/why.js` holds the cards for the site budget, lots, monthly table, status row, loans and a bigger lake.
 - `spend()` and `earn()` in `src/simbase.js` take what an amount was for and how it was worked out. They are kept in `sim.log`, then in each month's report for the last 12 months, and saved. Parts must add up to the amount (`test/explain.test.js`).
-- `src/flows.js` works out what repeats every month. The month step books water and power from it, and the status row under the top figures shows the same numbers. Standing conditions go there, not on the to-do list, which holds only things the player can finish.
+- `src/flows.js` works out what repeats every month. The month step books water and power from it, and the Rates tab on the Money page shows the same numbers. Standing conditions go there, not on the map signs, which holds only things the player can finish.
 
 ## Road surfaces
 - `src/roads.js` holds the rules, `src/roadui.js` the screens, `SURFACES` in `constants.js` the numbers: gravel, chip seal (also called tar and chip), asphalt, concrete, concrete with sidewalks. `game.surface` is what the next road is built of; a finished road's own surface is in `sim.town.roads[key].surface`.
@@ -106,7 +106,7 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 - `src/marina.js` holds the rules, `src/marinaplan.js` the forecast (the same rules run on a copy), `src/marinaui.js` the cards on a lakefront lot, `src/marina-art.js` the drawing, and `pierSpot` in `src/docks.js` where a pier fits over open water. State is `sim.town.marina` and `sim.town.rest`, saved with the game; older saves open without them.
 - One lakefront lot holds one pier of 10 or 20 slips; a first marina of 40 takes two lots near each other. Lots can be held off the market (`lot.held`) or bought back at `BUY_OUT_FACTOR` times their value. A lot that is built on has `lot.site` and is out of the lot business but still counts as in use when the lake grows.
 - Residents get slips before visitors. Slips add boats to the crowding rule; visitors also cost mood, most for A lots, and push what the lake is known for (`MARINA_STORY`). Eight questions in `src/choices.js` need a marina or restaurant.
-- Nothing about the result is picked. The marina (`m.rating`) and the restaurant (`r.rating`, `src/restaurant.js`) each have a rating from 1 to 5 that drifts toward a goal made of reasons: pier condition, dock staff, water, crowding and fuel for one; service, waiting, water, crowding and regulars for the other; to-do answers for both. The rating sets how many people come and what they would pay. The player picks rent, visitors, dock staff and pier care, or seats, menu, days and crew.
+- Nothing about the result is picked. The marina (`m.rating`) and the restaurant (`r.rating`, `src/restaurant.js`) each have a rating from 1 to 5 that drifts toward a goal made of reasons: pier condition, dock staff, water, crowding and fuel for one; service, waiting, water, crowding and regulars for the other; answers to questions for both. The rating sets how many people come and what they would pay. The player picks rent, visitors, dock staff and pier care, or seats, menu, days and crew.
 - Books come as named parts (`marinaMonth`, `restParts`) that add up to the ledger amounts, and the cards explain them with `tap`.
 - Where the numbers come from. Restaurant: a 2018 survey of 350+ independent owners by RestaurantOwner.com ($3,586 to open and $10,567 of yearly sales a seat, 5.5% median profit); National Restaurant Association on 2024 (food about 34% of sales in small places, wages about 36%); BLS 2024 (about $3,900 a household eating out). Marinas: median operating profit 41% and 52% for the top quarter (Frye/IMBC, 2019). Menu prices, guests from outside, dock wages, fuel and rental boat figures are guesses.
 - Every price, size, unlock and grant is in `MARINA`, `MARINA_GRANT`, `RESTAURANT` and `MARINA_STORY` in `src/constants.js`. They are placeholders.
@@ -124,10 +124,16 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 
 - `src/household.js` gives every buyer and household a name, a kind and something they like, all from the town's seed and never from its dice. It also holds what the player does for them, limited by house calls a month: sit down with them, bring a gift (a thing from the lake, no price), promise to fix their biggest complaint, ask a favor that uses up goodwill, change the plans of a house going up, and for lots plant trees or hold an open house. Goodwill (`fam.warm`) counts in the mood, fades, and can go below zero. Each lot keeps its own short story (`lot.story`).
 - `src/visitui.js` is the visit card: the map comes in close on the lot, the clock waits, and the card lists who is there and what can be done. `src/homeui.js` draws the household on the lot card.
-- `src/haggle.js` is the talk about an offer below asking: the buyer has a hidden limit, a number of counters they will hear, and a true hint about both. `src/haggleui.js` draws it on the to-do list and the lot card.
+- `src/haggle.js` is the talk about an offer below asking: the buyer has a hidden limit, a number of counters they will hear, and a true hint about both. `src/haggleui.js` draws it under the map sign and on the lot card.
 - `tell(sim, type, more)` in `src/simbase.js` records that something happened. It goes to `sim.events` for the news line and to `sim.news`, which becomes `news` in the month's report (kept for 12 months, saved). Use it for anything a report should mention, and give it a line in `src/reportui.js`.
 - `src/report.js` sorts a month or a year into plain data, `src/reportui.js` writes the page. A year keeps a few extra lines in `sim.town.years`. How often reports open is `sim.town.reports` ('month', 'year' or 'off').
 - `src/results.js` decides how events on the lake turned out. Fish are bigger when the lake is known for fishing.
+
+## Look and screens
+
+- `src/shell.js` holds the screens together: the header, the clock, the map signs, the tour of issues, the sheets under the map and the full pages. `src/todo.js` turns everything waiting into signs and issue sheets, `src/pages.js` writes People, Lake, Money and Build, `src/charts.js` the charts, `src/icons.js` the icons and signs.
+- The mark (`src/lakemark.js`) is a depth chart of the player's own lake, drawn from the elevation data. `src/lakemark.json` is a sample for a first visit.
+- Style: one white sheet, 1px rules, no cards or shadows, square corners, short rows, few captions. Orange is only for what needs the player. The font is National Park (open license), one family for everything. Charts carry an axis, dates and values.
 
 ## Lot colours and the Lots table
 

@@ -1,8 +1,9 @@
-// Small on-screen part of saving: a "Saved games" list on the map screen and a Save button in the site header.
+// The start screen (go on with a lake, a new one, the saved ones) and the Save button in the game menu.
 // All the rules live in save.js; this file only wires clicks, autosave and the two screens together.
 import { game, money } from './plan.js';
 import { siteState, resumeSite, nearestTown } from './site.js';
 import { loadData } from './data.js';
+import { sampleMark } from './lakemark.js';
 import { pack, listSaves, firstFreeSlot, readSave, writeSave, deleteSave, problem } from './save.js';
 
 const $ = (id) => document.getElementById(id);
@@ -29,16 +30,12 @@ export function saveNow() {
   if (slot == null) return 'All 3 save slots are full.';
   const why = writeSave(slot, pack(game, site, site.lake));
   if (!why) lastKey = keyOf();
-  btn.classList.toggle('bad', !!why);
   if (why) btn.textContent = 'Not saved!';
   else if (btn.textContent === 'Not saved!') btn.textContent = 'Save';
   return why;
 }
 
-const btn = el('button', 'save-btn', 'Save');
-btn.type = 'button';
-btn.hidden = true;
-$('bar').append(btn);
+const btn = $('save');
 btn.addEventListener('click', () => {
   const why = saveNow();
   btn.textContent = why ? 'Not saved' : 'Saved';
@@ -86,30 +83,40 @@ document.addEventListener('lt:bought', () => {
   slot = firstFreeSlot();
   const why = slot == null ? 'No free save slot.' : saveNow();
   if (why) showToast(`${why} This game is not saved.`);
-  btn.hidden = false;
 });
 document.addEventListener('lt:save', () => saveNow()); // before a bigger lake is planned, and once it is paid for
 // Autosave: every few seconds while the clock moves, and whenever the page is left or hidden.
-const showBtn = () => { btn.hidden = !(game.phase === 'sell' && game.sim); }; // not while a bigger lake is being planned
-setInterval(showBtn, 300);
 setInterval(() => {
-  showBtn();
-  if (!btn.hidden && keyOf() !== lastKey && !game.sim.over) saveNow();
+  if (game.phase === 'sell' && game.sim && !$('site').classList.contains('hidden') && keyOf() !== lastKey && !game.sim.over) saveNow();
 }, 5000);
 for (const ev of ['pagehide', 'visibilitychange']) {
   window.addEventListener(ev, () => { if (ev === 'pagehide' || document.hidden) saveNow(); });
 }
 $('back').addEventListener('click', () => { saveNow(); renderList(); }, true);
 
-// ---------- map screen list ----------
-const box = el('div', 'saves');
-box.hidden = true;
-$('sheet').before(box);
+// ---------- start screen ----------
+$('start-lake').innerHTML = sampleMark();
+const box = $('saves');
+let listed = false; // the saved lakes are open
+$('saved').addEventListener('click', () => { listed = !listed; renderList(); });
+$('resume').addEventListener('click', () => open(+$('resume').dataset.slot));
+/** The latest game that can go on, as the first button. */
+function renderResume(all) {
+  const last = all.filter(({ save }) => !save.broken).sort((a, b) => (b.save.savedAt || 0) - (a.save.savedAt || 0))[0], b = $('resume');
+  b.hidden = !last;
+  if (!last) return;
+  const m = last.save.meta;
+  b.dataset.slot = last.slot;
+  b.replaceChildren(el('b', null, place(m, last.slot)), el('span', null, `${m.label}, ${m.pop} people, ${money(m.cash)}${m.over ? ', over' : ''}`));
+}
 const armed = new Set(); // slots whose delete button has been pressed once
 
 function renderList() {
   const all = listSaves().filter((x) => x.save);
-  box.hidden = !all.length && !note;
+  renderResume(all);
+  $('saved').disabled = !all.length;
+  $('saved').setAttribute('aria-expanded', listed);
+  box.hidden = !(listed && all.length) && !note;
   box.replaceChildren();
   if (note) box.append(el('div', 'saves-note', note));
   for (const { slot: n, save } of all) {
@@ -143,19 +150,18 @@ async function open(n) {
   const s = readSave(n);
   const bad = problem(s);
   if (bad) { note = bad; renderList(); return; }
-  $('scout').classList.add('hidden');
+  $('start').classList.add('hidden');
   $('site').classList.remove('hidden');
   const r = await resumeSite(s);
   if (!r.ok) {
     $('site').classList.add('hidden');
-    $('scout').classList.remove('hidden');
+    $('start').classList.remove('hidden');
     note = r.why;
     renderList();
     return;
   }
   slot = n;
   lastKey = keyOf();
-  btn.hidden = false;
 }
 renderList();
 loadData().then(renderList).catch(() => {}); // town names for the list

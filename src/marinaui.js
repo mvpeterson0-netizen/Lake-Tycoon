@@ -207,6 +207,11 @@ function restCard() {
 }
 
 // ---------- to do ----------
+/** The best lakefront lot for one: unsold if there is any, else the cheapest to buy back. */
+export function shoreSpot(kind) {
+  const ok = (l) => l.active && !l.site && l.row !== 'B' && l.roadOk && (kind === 'marina' ? slipsFor(l) >= MARINA.sizes[0] : spotOf(l, 'rest')), all = game.lots.filter(ok), un = all.filter((l) => !l.sold);
+  return un[0] || all.sort((a, b) => buyBackCost(game.sim, a) - buyBackCost(game.sim, b))[0] || null;
+}
 /** To-do lines that suggest a spot once there are enough people, only when it can be paid for and should earn something. */
 export function marinaIdeas() {
   const sim = game.sim, t = sim.town, out = [];

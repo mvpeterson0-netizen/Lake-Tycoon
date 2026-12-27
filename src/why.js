@@ -188,7 +188,7 @@ explain('fees', (id) => {
   const l = game.lots[id], s = sim();
   if (!l?.home || !s) return null;
   const v = valueNow(s, l);
-  return { title: `Lot ${lotName(l)}, fees a year`, lines: ['water', 'power'].map((k) => l[k] && { what: k === 'water' ? 'Water' : 'Power', how: `${exact(v)} × ${percent(s.rates[k])}`, amt: v * s.rates[k], why: `value:${id}` }), total: { what: 'A year', amt: v * (s.rates.water * !!l.water + s.rates.power * !!l.power) }, go: ['Utilities', 'Change the rates'] };
+  return { title: `Lot ${lotName(l)}, fees a year`, lines: ['water', 'power'].map((k) => l[k] && { what: k === 'water' ? 'Water' : 'Power', how: `${exact(v)} × ${percent(s.rates[k])}`, amt: v * s.rates[k], why: `value:${id}` }), total: { what: 'A year', amt: v * (s.rates.water * !!l.water + s.rates.power * !!l.power) }, go: ['Rates', 'Change the rates'] };
 });
 explain('property', () => {
   const s = sim();
@@ -215,7 +215,7 @@ explain('month', (m, what) => {
   const lines = log.filter((e) => cats.includes(e.c)).map((e) => ({ what: e.w || row?.[0] || 'Other', how: e.h, amt: e.a * s }));
   const rest = all - lines.reduce((a, l) => a + l.amt, 0);
   if (near(rest)) lines.push({ what: lines.length ? 'Other' : 'No details kept for this month', amt: rest });
-  return listed(`${row?.[0] || 'Amount'}, ${r.label}`, lines, { ...(lines.length > 1 ? { total: { what: 'Total', amt: all } } : {}), ...(/Fees/.test(what) ? { go: ['Utilities', 'Change the rates'] } : {}) });
+  return listed(`${row?.[0] || 'Amount'}, ${r.label}`, lines, { ...(lines.length > 1 ? { total: { what: 'Total', amt: all } } : {}), ...(/Fees/.test(what) ? { go: ['Rates', 'Change the rates'] } : {}) });
 });
 
 // ---------- the top of the screen ----------
@@ -228,22 +228,22 @@ explain('cash', () => {
 });
 explain('steadyin', () => {
   const x = recurring(sim());
-  return listed('Fees and other income a month', x.income.map((l) => ({ ...l, why: l.cat.endsWith('Fees') && !/answers/.test(l.what) ? 'property' : undefined })), { note: 'As things stand today. Lot sales and grants are not counted.', go: ['Utilities', 'Change the rates'] });
+  return listed('Fees and other income a month', x.income.map((l) => ({ ...l, why: l.cat.endsWith('Fees') && !/answers/.test(l.what) ? 'property' : undefined })), { note: 'As things stand today. Lot sales and grants are not counted.', go: ['Rates', 'Change the rates'] });
 });
 explain('steadyout', () => listed('Fixed costs a month', recurring(sim()).costs, { note: 'What the town costs every month before you build anything. Lines and works cost the same however many homes use them.' }));
 explain('cover', () => {
   const s = status(sim());
   return { title: 'Income against fixed costs', lines: [{ what: 'Income a month', amt: s.income, why: 'steadyin' }, { what: 'Fixed costs a month', amt: -s.costs, why: 'steadyout' }], total: { what: s.income >= s.costs ? 'Left over' : 'Short', amt: s.income - s.costs },
-    note: s.cover == null ? '' : `Income covers ${Math.floor(s.cover * 100)}% of fixed costs. ${s.cover < 1 ? 'More homes or higher rates close the gap; until then lot sales pay for it.' : ''}`, go: ['Utilities', 'Change the rates'] };
+    note: s.cover == null ? '' : `Income covers ${Math.floor(s.cover * 100)}% of fixed costs. ${s.cover < 1 ? 'More homes or higher rates close the gap; until then lot sales pay for it.' : ''}`, go: ['Rates', 'Change the rates'] };
 });
 explain('rates', () => {
   const s = sim(), t = s.rates.water + s.rates.power, m = moodSummary(s).find((p) => p.key === 'rates')?.value || 0;
-  return { title: 'Rates a year', lines: [{ what: 'Water', text: percent(s.rates.water) }, { what: 'Power', text: percent(s.rates.power) }], total: { what: 'Share of property value', text: percent(t) }, note: `Residents call ${percent(K.FAIR_RATE_TOTAL)} fair.${m ? ` Rates now move the mood ${sign(m)}.` : ''}`, go: ['Utilities', 'Change the rates'] };
+  return { title: 'Rates a year', lines: [{ what: 'Water', text: percent(s.rates.water) }, { what: 'Power', text: percent(s.rates.power) }], total: { what: 'Share of property value', text: percent(t) }, note: `Residents call ${percent(K.FAIR_RATE_TOTAL)} fair.${m ? ` Rates now move the mood ${sign(m)}.` : ''}`, go: ['Rates', 'Change the rates'] };
 });
-explain('works', () => ({ title: 'Homes on water and power', total: null, lines: ['water', 'power'].map((k) => ({ what: k === 'water' ? 'Water works' : 'Power link', how: `${sim().plants[k]} built × ${K.HOMES_PER_PLANT} homes`, text: `${homesOn(sim(), k)} of ${capacity(sim(), k)}` })), note: 'At the limit, new owners wait to build.', go: ['Utilities', 'Add room'] }));
+explain('works', () => ({ title: 'Homes on water and power', total: null, lines: ['water', 'power'].map((k) => ({ what: k === 'water' ? 'Water works' : 'Power link', how: `${sim().plants[k]} built × ${K.HOMES_PER_PLANT} homes`, text: `${homesOn(sim(), k)} of ${capacity(sim(), k)}` })), note: 'At the limit, new owners wait to build.', go: ['Lake', 'Add room'] }));
 explain('damrating', () => {
   const d = sim().town?.dam, g = d && damGrade(d.rating);
-  return d ? { title: 'Dam', total: null, lines: [{ what: 'Rating at the last inspection', text: `${d.rating}, ${g.name.toLowerCase()}` }, { what: 'Rating change a year', how: `${K.DAM_UPKEEP[d.upkeep].name} upkeep`, text: sign(K.DAM_UPKEEP[d.upkeep].rating) || '0' }, { what: 'Chance of failure a year', text: percent(g.fail, 1) }], go: ['Dam', 'Change the upkeep'] } : null;
+  return d ? { title: 'Dam', total: null, lines: [{ what: 'Rating at the last inspection', text: `${d.rating}, ${g.name.toLowerCase()}` }, { what: 'Rating change a year', how: `${K.DAM_UPKEEP[d.upkeep].name} upkeep`, text: sign(K.DAM_UPKEEP[d.upkeep].rating) || '0' }, { what: 'Chance of failure a year', text: percent(g.fail, 1) }], go: ['Lake', 'Change the upkeep'] } : null;
 });
 explain('mood', () => {
   const s = sim(), leaving = s.town ? nearLeaving(s) : 0;

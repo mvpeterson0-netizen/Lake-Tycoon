@@ -1,3 +1,4 @@
+import '@fontsource-variable/national-park';
 import './style.css';
 import './saveui.js';
 import { createScoutMap } from './scout.js';
@@ -58,22 +59,25 @@ window.__map = map; // for tests
 
 $('scout-btn').addEventListener('click', () => {
   if (!picked) return;
-  $('scout').classList.add('hidden');
-  $('site').classList.remove('hidden');
+  screen('site');
   openSite(picked.lat, picked.lon);
 });
+const screen = (id) => { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('hidden', s.id !== id); };
+$('new-lake').addEventListener('click', () => { screen('scout'); map.invalidateSize(); });
+$('to-start').addEventListener('click', () => screen('start'));
+$('to-main').addEventListener('click', () => { $('back').click(); screen('start'); }); // saves first (saveui.js)
 $('back').addEventListener('click', () => {
-  $('site').classList.add('hidden');
-  $('scout').classList.remove('hidden');
+  screen('scout');
   $('sheet-msg').textContent = picked ? selectedMsg() : defaultMsg;
   map.invalidateSize();
 });
+
+document.fonts?.load('600 11px "National Park Variable"').then(() => window.__site?.redraw()).catch(() => {}); // names on the map use the game's font
 
 // Deep link for testing/sharing: #site=lat,lon opens that site directly.
 const m = /site=(-?[\d.]+),(-?[\d.]+)/.exec(location.hash);
 if (m) {
   picked = { lat: +m[1], lon: +m[2] };
-  $('scout').classList.add('hidden');
-  $('site').classList.remove('hidden');
+  screen('site');
   openSite(picked.lat, picked.lon);
 }

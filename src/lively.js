@@ -1,6 +1,7 @@
 // Everything that moves on the map: boats, crews at work, cars, and what the player's answers bring to the lake (shows.js).
 // Two canvases of their own, so the map itself is not redrawn for them: `water` lies under the docks and houses, `air` over them.
 // Motion runs on its own clock, which site.js moves on only while the game runs, faster at 2x and 4x. It never touches the rules.
+import { FONT } from './format.js';
 import { game, buildings, dockOf, shorePath, additions, trailLines, surfaceAt } from './plan.js';
 import { lotFrame, houseAt, houseHalf, chainRoads, rng, inPoly, STREET } from './art.js';
 import { dockParts, dockPoints, pierPoints } from './docks.js';
@@ -371,7 +372,7 @@ export function createLively(water, air) {
     for (const q of list) if (q.name && q.at || q.name && q.boats[0]) { // what is going on, written once beside it
       const [X, Y] = toScreen(...(q.at || [q.boats[0].x, q.boats[0].y]));
       if (X < -40 || Y < -20 || X > box.w + 40 || Y > box.h + 20) continue;
-      ax.font = '600 11px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'; ax.textAlign = 'center'; ax.textBaseline = 'middle';
+      ax.font = `600 11px ${FONT}`; ax.textAlign = 'center'; ax.textBaseline = 'middle';
       const w = ax.measureText(q.name).width + 12, up = Math.max(22, s * (q.at ? 2 : 1.2) + 12);
       ax.fillStyle = 'rgba(14,20,18,0.78)'; ax.fillRect(X - w / 2, Y - up - 8, w, 16); ax.fillStyle = '#fff'; ax.fillText(q.name, X, Y - up + 0.5); ax.textAlign = 'start';
     }

@@ -102,7 +102,7 @@ const MISSED = {
 function needsYou(d, sim, live) {
   let h = d.missed.map((e) => { const [t, sub] = MISSED[e.type](e); return row(t, 'Missed', { tone: 'bad', sub }); }).join('');
   if (!live) return h;
-  const list = requests(sim), todo = (text) => `<li><button class="rp-go" data-rp="todo"><span>${text}</span><b>&rsaquo;</b></button></li>`;
+  const list = requests(sim), todo = (text) => `<li><button class="rp-go" data-rp="todo"><span>${text}</span></button></li>`;
   h += sim.offers.map((o) => todo(`Offer for ${o.lots.map((i) => lotName(game.lots[i])).join(', ')}: ${money(o.total)}, asking ${money(o.asking)}`)).join('');
   return h + list.slice(0, 3).map((q) => todo(q.text)).join('') + (list.length > 3 ? todo(`and ${list.length - 3} more`) : '');
 }
@@ -120,13 +120,20 @@ const BIZ = ['marinaIn', 'marinaOps']; // already told under Restaurant and mari
 const minus = (v) => money(v).replace('-', '&minus;');
 /** This month against the one before, with the lines that moved most. A tap on a line unfolds its payments. */
 function moneyPart(r, before) {
-  const M = `month:${r.month}:`, was = (v) => (before ? `<td>${v == null ? '' : minus(v)}</td>` : '');
+  const M = `month:${r.month}:`, was = (v) => (before ? `<td>${v == null ? '' : minus(v)}</td>` : ''), by = (v, w) => (before ? `<td class="${v < w ? 'neg' : 'pos'}">${w == null || Math.abs(v - w) < 0.5 ? '' : signed(v - w, money)}</td>` : '');
   const list = movers(r, before, monthRows().filter(([, cats]) => !(r.rest || r.marina) || !BIZ.some((k) => cats.includes(k))));
-  const why = (key) => { const lines = reason(key)?.lines.filter(Boolean) || []; return `<tr class="rp-why"><td colspan="3"><ul>${lines.length ? lines.map((l) => row(l.what, l.text ?? exact(l.amt).replace('-', '&minus;'), { sub: l.how || '' })).join('') : row('No payments')}</ul></td></tr>`; };
-  const tr = (x) => { const key = M + x.key, on = opened.has(key); return `<tr><th><button data-rp="sum" data-key="${key}" aria-expanded="${on}">${x.name}</button></th>${was(x.was)}<td class="${x.now < 0 ? 'neg' : ''}">${x.now ? minus(x.now) : '0'}</td></tr>${on ? why(key) : ''}`; };
-  const total = (name, v, w, cls = '') => `<tr class="${cls}"><th>${name}</th>${was(w)}<td class="${v < 0 ? 'neg' : ''}">${minus(v)}</td></tr>`;
-  return `<li class="rp-table"><table class="rp-books"><thead><tr><th></th>${before ? `<td>${before.label.split(' ')[0]}</td>` : ''}<td>${r.label.split(' ')[0]}</td></tr></thead><tbody>${list.map(tr).join('')}` +
+  const why = (key) => { const lines = reason(key)?.lines.filter(Boolean) || []; return `<tr class="rp-why"><td colspan="4"><ul>${lines.length ? lines.map((l) => row(l.what, l.text ?? exact(l.amt).replace('-', '&minus;'), { sub: l.how || '' })).join('') : row('No payments')}</ul></td></tr>`; };
+  const tr = (x) => { const key = M + x.key, on = opened.has(key); return `<tr><th><button data-rp="sum" data-key="${key}" aria-expanded="${on}">${x.name}</button></th>${was(x.was)}<td class="${x.now < 0 ? 'neg' : ''}">${x.now ? minus(x.now) : '0'}</td>${by(x.now, x.was)}</tr>${on ? why(key) : ''}`; };
+  const total = (name, v, w, cls = '') => `<tr class="${cls}"><th>${name}</th>${was(w)}<td class="${v < 0 ? 'neg' : ''}">${minus(v)}</td>${by(v, w)}</tr>`;
+  return `<li class="rp-table"><table class="rp-books"><thead><tr><th></th>${before ? `<td>${before.label.split(' ')[0]}</td>` : ''}<td>${r.label.split(' ')[0]}</td>${before ? '<td>Change</td>' : ''}</tr></thead><tbody>${list.map(tr).join('')}` +
     `${total('All income', r.income, before?.income, 'sub')}${total('All costs', -r.spent, before && -before.spent)}${total('Net', r.net, before?.net, 'sum')}${r.owed ? total('Owed on loans', r.owed, before?.owed) : ''}</tbody></table></li>`;
+}
+let shot = { key: '', url: '' };
+/** The lot the month was about, seen from above. Taken once for each report. */
+function picture(m, lot) {
+  const key = `${m}:${lot}`;
+  if (shot.key !== key) shot = { key, url: hooks.photo?.(lot, Math.min(700, innerWidth), 118) || '' };
+  return shot.url;
 }
 function monthPage(sim, m) {
   const d = monthReport(sim, m);
@@ -134,18 +141,21 @@ function monthPage(sim, m) {
   const { r, before } = d, live = m === sim.history.at(-1).month, dp = r.pop - r.popBefore;
   const mood = r.mood != null && before?.mood != null ? r.mood - before.mood : 0;
   const figs = fig('Net', minus(r.net), '', r.net < 0 ? 'bad' : 'good') + fig('Cash', minus(r.cash), '', r.cash < 0 ? 'bad' : '') + fig('People', fmt(r.pop), dp ? signed(dp) : '', dp < 0 ? 'bad' : 'good') + fig('Mood', r.mood ?? '–', mood ? signed(mood) : '', mood < 0 ? 'bad' : 'good');
-  return `<div class="rp-figs">${figs}</div><h2>${d.detail ? headText(d.headline, r) : `${r.net >= 0 ? 'Up' : 'Down'} ${money(Math.abs(r.net))}`}</h2><div class="rp-cols">` +
+  const lot = d.headline.e?.lot, shot = lot != null && game.lots[lot]?.active ? picture(m, lot) : '';
+  return `<div class="rp-figs">${figs}</div>${shot ? `<img class="rp-shot" src="${shot}" alt="Lot ${lotName(game.lots[lot])} from above">` : ''}<h2>${d.detail ? headText(d.headline, r) : `${r.net >= 0 ? 'Up' : 'Down'} ${money(Math.abs(r.net))}`}</h2><div class="rp-cols">` +
     section('need', 'Needs you', needsYou(d, sim, live)) + section('people', 'Lots', people(d)) + section('lake', 'Lake', onLake(d, r, before)) + section('biz', 'Restaurant and marina', business(r, before)) +
     section('money', 'Money', moneyPart(r, before)) + section('star', 'Lots you follow', followed(r, before)) + (live ? section('calls', 'Worth a visit', houseCalls(sim), callsText(sim)) : '') + '</div>';
 }
 
 // ---------- the year ----------
+/** Thousands for a small label: 7.3, 143. */
+const short = (k) => (Math.abs(k) < 10 && Math.round(k * 10) % 10 ? k.toFixed(1) : String(Math.round(k)));
 /** Twelve columns, one for each month; `tone` colours by the sign. The picked or last one is written out. */
 function columns(id, title, list, say, tone) {
   const hi = Math.max(0, ...list.map((x) => x.v)), lo = Math.min(0, ...list.map((x) => x.v)), span = hi - lo || 1, i = bar?.id === id ? bar.i : list.length - 1;
-  return `<figure class="rp-chart"><figcaption>${title}<b>${list[i].label}: ${say(list[i].v)}</b></figcaption><div class="rp-bars">${list.map((x, n) =>
-    `<button data-rp="bar" data-id="${id}" data-i="${n}" class="${n === i ? 'on' : ''}" aria-label="${x.label}: ${say(x.v)}"><i class="${tone ? (x.v < 0 ? 'neg' : 'pos') : ''}" style="top:${((hi - Math.max(x.v, 0)) / span) * 100}%;height:${(Math.abs(x.v) / span) * 100}%"></i></button>`).join('')}<hr style="top:${(hi / span) * 100}%"></div>` +
-    `<div class="rp-ticks">${list.map((x) => `<span>${x.label[0]}</span>`).join('')}</div></figure>`;
+  return `<figure class="rp-chart"><figcaption>${title}<b>${list[i].label}: ${say(list[i].v)}</b></figcaption><div class="rp-bars${lo < 0 ? ' below' : ''}">${list.map((x, n) =>
+    `<button data-rp="bar" data-id="${id}" data-i="${n}" class="${n === i ? 'on' : ''}" aria-label="${x.label}: ${say(x.v)}"><i class="${tone ? (x.v < 0 ? 'neg' : 'pos') : ''}" style="top:${((hi - Math.max(x.v, 0)) / span) * 100}%;height:${(Math.abs(x.v) / span) * 100}%"><em class="${x.v < 0 ? 'under' : ''}">${tone ? minus(short(x.v / 1000)) : fmt(x.v)}</em></i></button>`).join('')}<hr style="top:${(hi / span) * 100}%"></div>` +
+    `<div class="rp-ticks">${list.map((x) => `<span>${x.label.slice(0, 3)}</span>`).join('')}</div></figure>`;
 }
 function yearPage(sim, y) {
   const d = yearReport(sim, y);
@@ -163,7 +173,7 @@ function yearPage(sim, y) {
   const you = !k ? '' : row('Gifts you brought', k.gifts ? `${k.gifts}, ${k.liked} just right` : 'none') + (k.friends ? row('Friends they sent you', k.friends, { tone: 'good' }) : '') + row('Events on the lake', k.events || 'none') + row('Things you missed', k.missed || 'none', { tone: k.missed ? 'bad' : 'good' });
   const biz = [['Restaurant made', ['restIn'], ['restOut']], ['Marina made', ['marinaIn'], ['marinaOps']]].map(([n, i, o]) => { const v = val(s, i, 1) - val(s, o, 1); return val(s, i, 1) || val(s, o, 1) ? row(n, minus(v), { tone: v < 0 ? 'bad' : 'good' }) : ''; }).join('');
   return `<h2>${dp > 0 ? `${nice(dp)} more than a year ago` : dp < 0 ? `${nice(-dp)} fewer than a year ago` : 'A year on the lake'}</h2><div class="rp-figs">${figs}</div><div class="rp-cols">` +
-    `<section class="rp-sec rp-charts">${columns('pop', 'People', d.months.map((r) => ({ label: r.label, v: r.pop })), fmt)}${columns('net', 'Net each month', d.months.map((r) => ({ label: r.label, v: r.net })), minus, true)}</section>` +
+    `<section class="rp-sec rp-charts">${columns('pop', 'People', d.months.map((r) => ({ label: r.label, v: r.pop })), fmt)}${columns('net', 'Net each month, in thousands', d.months.map((r) => ({ label: r.label, v: r.net })), minus, true)}</section>` +
     section('best', 'Best of the year', honours) + section('people', 'Homes and people', town) + section('you', 'You and your residents', you) + section('biz', 'Restaurant and marina', biz) + section('money', 'Money', table) + '</div>';
 }
 
@@ -202,6 +212,7 @@ export function closeReport(resume = true) {
   $('rp-back').classList.add('hidden');
   if (resume && game.phase === 'sell' && !game.sim?.over) game.speed = speedWas;
   hooks.changed();
+  if (resume) hooks.closed?.();
 }
 /** Called after month ends: the year's report in December, else the month's, as often as the player asked for. True when one opened. */
 export function reportDue(made) {
@@ -213,11 +224,6 @@ export function reportDue(made) {
   return !!(year || mode === 'month');
 }
 export function refreshReport() { if (reportOpen()) draw(); }
-/** Past reports, for the Months tab. */
-export function pastReports() {
-  const sim = game.sim, H = sim.history.slice(-3), y = yearsDone(sim);
-  return H.length && sim.town ? `<div class="actions">${H.map((r) => `<button class="ghost small" data-rp-open="month:${r.month}">${r.label} report</button>`).join('')}${y ? `<button class="ghost small" data-rp-open="year:${y - 1}">Year ${y} report</button>` : ''}</div>` : '';
-}
 /** `show(lot)`: select a lot on the map. `todo()`: open the to-do list. `changed()`: the speed or the town changed. */
 export function initReport(h) {
   hooks = h;
@@ -234,7 +240,7 @@ export function initReport(h) {
     if (!b || b.tagName === 'SELECT') return;
     const what = b.dataset.rp;
     if (what === 'close') closeReport();
-    else if (what === 'todo') { closeReport(false); hooks.todo(); }
+    else if (what === 'todo') { closeReport(); hooks.todo(); }
     else if (what === 'prev' || what === 'next') openReport(page.kind, page.n + (what === 'next' ? 1 : -1));
     else if (what === 'twin') openReport(b.dataset.kind, +b.dataset.n);
     else if (what === 'bar') { bar = { id: b.dataset.id, i: +b.dataset.i }; draw(); }

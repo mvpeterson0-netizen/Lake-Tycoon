@@ -14,30 +14,32 @@ import { shoreLoops } from './lots.js';
 import {
   addB, dropB, setAllB, layB, bLotsHtml, dockOf, spotOf, slipsFor, missingFor, setSurface, linkHandles, dragHandle, removeVia, restoreSuggested,
   game, money, startEstimate, borrowAndBuild, applyPrices, syncServices, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat,
-  budgetDam, budgetLots, kpis, statusRow, pickCard, presetChips, frontageLabel, resetGame,
+  budgetDam, budgetLots, kpis, pickCard, presetChips, frontageLabel, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
   startGrowth, cancelGrowth, shiftGrowth, fitTown, budgetGrow, buyGrowth, growBudget, finishGrowth, fillShare,
-  additions, mendDamRoads,
-  layTo, layAll, plantBuy, rateSet, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
+  additions, mendDamRoads, buildSpots,
+  layTo, layAll, plantBuy, rateSet, reportToast, clockText,
 } from './plan.js';
-import { lotsTable, legendHtml, sortBy, showOnly } from './lotstable.js';
+import { lotsTable, sortBy, showOnly } from './lotstable.js';
 import { parsePrice } from './economy.js';
 import { advance } from './sim.js';
 import { tool, startTool, stopTool, toolTap, addDrawn, removeDrawn, toolCard, drawTool, settle } from './roadtool.js';
 import { drawNames } from './namesmap.js';
 import { askName, offerNames, closeNaming } from './nameui.js';
-import { escapeHtml } from './names.js';
 import { shoreAct } from './marinaui.js';
 import { initWhy, refreshWhy, closeWhy } from './explain.js';
 import { at } from './why.js';
 import { DAYS_PER_MONTH } from './simbase.js';
 import { surfacePicker } from './roadui.js';
-import { townPane, damPane, moneyPane, townAct, newsText, askKey } from './townui.js';
+import { townAct, newsText, askKey } from './townui.js';
+import { lastWord } from './haggleui.js';
+import { afterReport, closeAll, drawClock, drawHud, goTo, initShell, lastCalls, openLot, openStops, placeSigns, render as drawFrame, resetShell, setSpeed, showRules } from './shell.js';
 import { initReport, reportDue, refreshReport, closeReport, reportOpen, hideReport, showReport } from './reportui.js';
 import { openVisit, closeVisit, refreshVisit, initVisit } from './visitui.js';
 import { apply as applySave, unrle } from './save.js';
 import { DAYS_PER_YEAR, REAL_SECONDS_PER_YEAR } from './constants.js';
 import { createLively } from './lively.js';
+import { FONT } from './format.js';
 import { firstDamShare, newDamShare, waterShare } from './works.js';
 
 const $ = (id) => document.getElementById(id);
@@ -284,24 +286,26 @@ function draw() {
   if (game.filling) for (const d of walls(game.filling.dam)) drawDam(ctx, toScreen, d, view.s, false, newDamShare(game.sim));
   for (const d of walls(dam)) drawDam(ctx, toScreen, d, view.s, false, game.phase === 'sell' ? firstDamShare(game.sim) : 1);
   // pipes and wires show on request, and on phones while the utilities tab is open
-  drawPlat(ctx, toScreen, view.s, px, showLines || (tabOf.sell === 'Utilities' && $('tabs').offsetHeight > 0));
+  drawPlat(ctx, toScreen, view.s, px, showLines);
   drawNames(ctx, toScreen, view.s);
   drawTool(ctx, toScreen, view.s);
   if (game.phase === 'dam') for (const d of walls(dam)) if (!d.built) drawDam(ctx, toScreen, d, view.s, true); // on top, so its ends can always be grabbed
   // scale bar
+  const low = game.phase === 'sell' ? h - 42 : h; // above the clock
   const feet = [100, 200, 500, 1000, 2640, 5280, 10560, 26400].find((f) => ((f * M_PER_FT) / dem.cell) * view.s > 50) || 26400;
   const len = ((feet * M_PER_FT) / dem.cell) * view.s;
-  ctx.font = '600 10px system-ui, sans-serif';
+  ctx.font = `600 11px ${FONT}`;
   ctx.textBaseline = 'alphabetic';
   ctx.lineCap = 'butt';
   for (const [c, lw] of [['rgba(0,0,0,0.6)', 3.5], ['#fff', 1.5]]) {
     ctx.strokeStyle = c; ctx.lineWidth = lw;
-    ctx.beginPath(); ctx.moveTo(9, h - 13); ctx.lineTo(9, h - 8); ctx.lineTo(9 + len, h - 8); ctx.lineTo(9 + len, h - 13); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(9, low - 13); ctx.lineTo(9, low - 8); ctx.lineTo(9 + len, low - 8); ctx.lineTo(9 + len, low - 13); ctx.stroke();
   }
   const label = feet >= 5280 ? `${feet / 5280} mi` : feet === 2640 ? '1/2 mi' : `${feet} ft`;
-  ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 2.5; ctx.strokeText(label, 14, h - 12);
-  ctx.fillStyle = '#fff'; ctx.fillText(label, 14, h - 12);
+  ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 2.5; ctx.strokeText(label, 14, low - 12);
+  ctx.fillStyle = '#fff'; ctx.fillText(label, 14, low - 12);
   lively.draw(toScreen, view.s);
+  placeSigns(toScreen, box);
   window.__site = { dem, view, redraw: draw, toScreen, ground, ends: () => dam }; // test hook
 }
 
@@ -459,6 +463,7 @@ function setBusy(msg) {
   busy = !!msg;
   $('loading').style.display = msg ? 'grid' : 'none';
   if (msg) $('loading').textContent = msg;
+  else if (game.phase === 'sell') drawFrame(); // the signs and the line under the map wait for the map
 }
 
 /** Place a wall across the valley long enough for the current dam height ("auto" until the player drags an end). */
@@ -620,6 +625,7 @@ const local = (ev) => {
 
 canvas.addEventListener('pointerdown', (ev) => {
   if (!dem || busy) return;
+  flight = 0;
   canvas.setPointerCapture(ev.pointerId);
   const [sx, sy] = local(ev);
   pointers.set(ev.pointerId, { sx, sy, x0: sx, y0: sy });
@@ -711,7 +717,7 @@ function endPointer(ev) {
     const [cx, cy] = toCell(p.sx, p.sy);
     if (tool.on) { toolTap(cx, cy, Math.max(1.5, 24 / view.s)); refreshPanel(); return; }
     game.sel = pick(cx, cy, Math.min(2.2, Math.max(0.6, 12 / view.s))); // about 12 px touch tolerance
-    if (game.sel && game.phase === 'sell') openTab('Selected');
+    if (game.phase === 'sell') { if (game.sel) openLot(); else closeAll(false); }
     refreshPanel();
   } else if (g.kind === 'pan' && !g.moved) {
     const [cx, cy] = toCell(p.sx, p.sy);
@@ -762,34 +768,28 @@ $('zout').addEventListener('click', () => {
 $('grow').addEventListener('click', () => grow());
 
 at.lake = () => lake;
-initWhy({ root: $('site'), card: $('why'), over: $('stage'), open: (tab) => openTab(tab) });
+initWhy({ root: $('site'), card: $('why'), box: $('site-body'), over: () => (game.phase === 'sell' && !$('page').classList.contains('hidden') ? $('page') : stage), open: goTo });
 
 // ---------- phases: dam -> lots -> sell ----------
-const tabOf = {}; // open tab per phase on phones; null = closed, so the map fills the screen
-const FIRST_TAB = { dam: 'Dam', lots: 'Lot size', sell: 'To do' };
-let sideTab = 'People'; // wide screens show one of these panels at a time, above the monthly table
-const sides = () => panes.filter((p) => p.classList.contains('side') && p.dataset.phase === game.phase && (game.sim?.town || p.dataset.tab === 'Utilities'));
+const tabOf = {}; // open tab per planning phase on phones; null = closed, so the map fills the screen
+const FIRST_TAB = { dam: 'Dam', lots: 'Lot size' };
 const panes = [...document.querySelectorAll('.pane')];
 function showTabs() {
-  const side = sides();
-  const here = panes.filter((p) => p.dataset.phase.split(' ').includes(game.phase) && (!p.classList.contains('side') || side.includes(p)));
-  if (side.length && !side.some((p) => p.dataset.tab === sideTab)) sideTab = side[0].dataset.tab;
+  const here = panes.filter((p) => p.dataset.phase === game.phase);
   if (tabOf[game.phase] === undefined) tabOf[game.phase] = FIRST_TAB[game.phase];
   const open = tabOf[game.phase];
   for (const p of panes) {
     p.classList.toggle('here', here.includes(p));
     p.classList.toggle('on', here.includes(p) && p.dataset.tab === open);
-    p.classList.toggle('picked', p.dataset.tab === sideTab);
   }
-  const todo = game.phase === 'sell' ? $('requests').querySelectorAll('.req, .offer, .choice.open').length : 0;
-  $('rtabs').innerHTML = side.map((p) => `<button data-tab="${p.dataset.tab}" class="${p.dataset.tab === sideTab ? 'on' : ''}">${p.dataset.tab}</button>`).join('');
-  $('tabs').innerHTML = here.map((p) => `<button data-tab="${p.dataset.tab}" class="${p.dataset.tab === open ? 'on' : ''}">${p.dataset.tab}${p.dataset.tab === 'To do' && todo ? `<em>${todo}</em>` : ''}</button>`).join('');
+  $('tabs').innerHTML = here.map((p) => `<button data-tab="${p.dataset.tab}" class="${p.dataset.tab === open ? 'on' : ''}">${p.dataset.tab}</button>`).join('');
 }
-$('rtabs').addEventListener('click', (ev) => { const b = ev.target.closest('[data-tab]'); if (b) { sideTab = b.dataset.tab; showTabs(); } });
-function openTab(name) { tabOf[game.phase] = name; if (sides().some((p) => p.dataset.tab === name)) sideTab = name; showTabs(); draw(); }
 $('tabs').addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-tab]');
-  if (b) openTab(tabOf[game.phase] === b.dataset.tab ? null : b.dataset.tab);
+  if (!b) return;
+  tabOf[game.phase] = tabOf[game.phase] === b.dataset.tab ? null : b.dataset.tab;
+  showTabs();
+  draw();
 });
 /** The date, and a bar that fills as the month goes by. */
 function showClock() {
@@ -798,18 +798,18 @@ function showClock() {
   $('month-fill').style.width = `${((game.sim.day % DAYS_PER_MONTH) / DAYS_PER_MONTH) * 100}%`;
 }
 function updateHud() {
-  $('kpis').innerHTML = kpis(lake);
-  $('status').classList.toggle('hidden', game.phase !== 'sell');
+  const sell = game.phase === 'sell';
+  $('kpis').innerHTML = sell ? '' : kpis(lake);
   refreshWhy();
-  if (game.phase === 'sell') {
-    $('status').innerHTML = statusRow();
-    showClock();
-    for (const b of $('clock').querySelectorAll('[data-speed]')) b.classList.toggle('on', +b.dataset.speed === game.speed);
-    $('clock').classList.toggle('hint-play', game.speed === 0 && !game.sim.report && game.sim.day === 0);
-  }
+  if (!sell || !dem) return;
+  drawHud();
+  showClock();
+  drawClock();
+  $('clock').classList.toggle('hint-play', game.speed === 0 && !game.sim.report && game.sim.day === 0);
 }
 function showPhase() {
   const p = game.phase;
+  resetShell();
   closeVisit(false);
   closeReport(false);
   closeWhy();
@@ -823,11 +823,13 @@ function showPhase() {
   $('dam-note').textContent = game.growing ? 'Tap the valley below today\'s dam. Drag the ends to reshape it.' : 'Tap to move the dam. Drag its ends to reshape it.';
   $('to-lots').classList.toggle('hidden', p !== 'dam');
   for (const id of ['to-dam', 'buy']) $(id).classList.toggle('hidden', p !== 'lots');
-  for (const id of ['clock', 'tagkey']) $(id).classList.toggle('hidden', p !== 'sell');
   $('grow').hidden = p !== 'dam';
   $('lines').hidden = p !== 'sell';
-  $('road').hidden = p === 'dam';
+  $('road').hidden = p !== 'lots';
+  $(p === 'sell' ? 'page' : 'left').append($('lots-pane'));
+  $('lots-pane').hidden = false;
   showTabs();
+  drawFrame();
   updateHud();
 }
 function fitLake() {
@@ -858,16 +860,14 @@ function panelSoon() {
 /** Before buying, the card floats on the map next to what was tapped; afterwards it has its own tab or side panel. */
 function showPick() {
   $('road').setAttribute('aria-pressed', tool.on);
-  const card = tool.on ? '' : pickCard(), sell = game.phase === 'sell', onMap = tool.on ? toolCard() : sell ? '' : card; // the road tool keeps its card on the map
+  const card = tool.on ? '' : pickCard(), sell = game.phase === 'sell', onMap = tool.on ? toolCard() : sell ? '' : card; // the road tool keeps its card on the map; in a running town the lot's card has its own place (shell.js)
   $('pick').innerHTML = onMap;
   $('pick').classList.toggle('hidden', !onMap);
   $('pick').classList.toggle('drag', !!game.dragging);
   $('pick').classList.toggle('low', !!game.dragging?.low); // sits at the bottom when the thumb is in the top half
-  if (sell && document.activeElement?.id !== 'lot-price') $('sell-pick').innerHTML = card || `<p class="note">Tap a lot or a road.</p><div class="blots"><span>${escapeHtml(game.names.lake || 'Unnamed lake')}</span><button data-act="namelake" class="ghost small">${game.names.lake ? 'Rename' : 'Name it'}</button></div>`;
 }
 function syncPriceControls() {
   const pct = Math.round(game.priceFactor * 100);
-  if (document.activeElement !== $('price-all')) $('price-all').value = pct;
   $('price-pct').textContent = `${pct}%`;
   $('price-reset').hidden = pct === 100;
 }
@@ -887,22 +887,11 @@ function refreshPanel() {
     showPick();
   } else if (game.phase === 'sell') {
     $('lots-table').innerHTML = lotsTable();
-    $('tagkey').innerHTML = legendHtml();
     showPick();
-    $('requests').innerHTML = requestsHtml();
-    if (!sliding) {
-      $('utils').innerHTML = utilsHtml();
-    }
-    if (game.sim.town) {
-      $('town').innerHTML = townPane();
-      $('dam-pane').innerHTML = damPane();
-      $('money').innerHTML = moneyPane();
-      asked = askKey(game.sim);
-    }
-    $('report').innerHTML = reportHtml();
+    if (game.sim.town) asked = askKey(game.sim);
+    if (!sliding) drawFrame();
     refreshReport();
     refreshVisit();
-    showTabs();
     showOver();
   }
   draw();
@@ -943,7 +932,7 @@ $('b-lots').addEventListener('click', (ev) => {
   setAllB(b.dataset.b === '1');
   refreshPanel();
 });
-for (const id of ['new-roads', 'dam-pane']) $(id).addEventListener('click', (ev) => { // what new roads are made of
+for (const id of ['new-roads', 'page']) $(id).addEventListener('click', (ev) => { // what new roads are made of
   const b = ev.target.closest('[data-act^="surface-"]');
   if (b) { setSurface(b.dataset.act.slice(8)); refreshPanel(); }
 });
@@ -1001,7 +990,7 @@ $('road').addEventListener('click', () => {
 function typePrice(text) { const v = parsePrice(text); if (v != null) setLotPrice(game.sel.id, v); }
 function pickAction(ev) {
   const t = ev.target.closest('[data-tool]')?.dataset.tool;
-  if (t) { if (t === 'add') { addDrawn(); if (game.phase === 'sell') openTab('Selected'); } else stopTool(); refreshPanel(); return; }
+  if (t) { if (t === 'add') { addDrawn(); if (game.phase === 'sell' && game.sel) openLot(); } else stopTool(); refreshPanel(); return; }
   const step = ev.target.closest('[data-step]');
   if (step) {
     if (game.sel?.type !== 'lot') return;
@@ -1043,7 +1032,12 @@ for (const id of ['pick', 'sell-pick']) {
     refreshPanel();
   });
 }
-$('price-all').addEventListener('input', (ev) => { setPriceFactor(ev.target.valueAsNumber / 100); refreshPanel(); });
+$('lots-pane').addEventListener('click', (ev) => {
+  const by = +ev.target.closest('[data-price]')?.dataset.price;
+  if (!by) return;
+  setPriceFactor(Math.min(2, Math.max(0.5, Math.round(game.priceFactor * 20 + by / 5) / 20)));
+  refreshPanel();
+});
 $('price-reset').addEventListener('click', () => { setPriceFactor(1); refreshPanel(); });
 $('lots-table').addEventListener('click', (ev) => {
   const by = ev.target.closest('[data-sort]'), only = ev.target.closest('[data-only]');
@@ -1056,7 +1050,7 @@ $('lots-table').addEventListener('click', (ev) => {
   const tr = ev.target.closest('[data-row]');
   if (!tr) return;
   game.sel = { type: 'lot', id: +tr.dataset.row };
-  centerOn(game.lots[game.sel.id]);
+  if (game.phase === 'sell') { openLot(); fly([game.lots[game.sel.id].cx, game.lots[game.sel.id].cy], 11); } else centerOn(game.lots[game.sel.id]);
   refreshPanel();
 });
 $('lines').addEventListener('click', () => { showLines = !showLines; $('lines').setAttribute('aria-pressed', showLines); draw(); });
@@ -1067,18 +1061,47 @@ $('pick').addEventListener('pointerdown', (ev) => ev.stopPropagation());
 let sliding = false;
 let asked = ''; // what was asking for the player when the panels were last drawn
 const centerOn = (l) => { view.x = l.cx; view.y = l.cy; view.s = Math.max(view.s, 6); clampView(); };
-/** Stop at a lot: the map comes in close, with the lot in the part the visit card leaves free. */
+/** A picture of one lot as it is now, cut out of the map, with the lot's edge drawn on it. */
+function lotPhoto(id, w, h) {
+  const l = game.lots[id], was = view, sel = game.sel, c = document.createElement('canvas'), px = box.px, k = 11;
+  if (!l || !dem || box.w < 50) return '';
+  view = { x: l.cx, y: l.cy, s: k };
+  game.sel = { type: 'lot', id };
+  draw(); // the picture has to be taken before the browser shows this view, so it is put back at once
+  c.width = Math.round(w * 2); c.height = Math.round(h * 2);
+  const g = c.getContext('2d'), cw = Math.min(w, box.w) * px, ch = Math.min(h, box.h) * px;
+  for (const from of [$('ground'), $('water'), canvas, $('air')]) if (from.width) { const r = from.width / (box.w * px); g.drawImage(from, (box.w * px - cw) / 2 * r, (box.h * px - ch) / 2 * r, cw * r, ch * r, 0, 0, c.width, c.height); }
+  view = was; game.sel = sel;
+  draw();
+  return c.toDataURL('image/jpeg', 0.85);
+}
+/** The map glides to a place and comes in to `scale`. `then` runs once it is there. */
+let flight = 0;
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+function fly([x, y], scale) {
+  const from = { ...view }, to = { x, y, s: Math.min(maxScale(), Math.max(minScale(), scale)) }, id = ++flight || (flight = 1), t0 = performance.now(), MS = 850;
+  const near = Math.hypot(to.x - from.x, to.y - from.y) * view.s < 4 && Math.abs(to.s - from.s) < 0.3;
+  if (window.__hold || still.matches || near) { view = to; clampView(); draw(); return; }
+  const go = (t) => {
+    if (flight !== id) return;
+    const k = Math.min(1, (t - t0) / MS), e = k < 0.5 ? 4 * k ** 3 : 1 - (2 - 2 * k) ** 3 / 2, s = from.s * (to.s / from.s) ** e;
+    const m = Math.abs(to.s - from.s) < 0.01 ? e : (1 / from.s - 1 / s) / (1 / from.s - 1 / to.s); // the place slides in evenly while the scale changes
+    view = { x: from.x + (to.x - from.x) * m, y: from.y + (to.y - from.y) * m, s };
+    draw();
+    if (k < 1) requestAnimationFrame(go);
+  };
+  requestAnimationFrame(go);
+}
+/** Stop at a lot: the map comes in close, above the card about it. */
 function goSee(id) {
   const l = game.lots[id];
   if (!l) return;
+  closeAll();
   game.sel = { type: 'lot', id };
   const again = hideReport();
   openVisit(id, again);
-  view.s = maxScale(); view.x = l.cx; view.y = l.cy;
-  const map = canvas.getBoundingClientRect(), card = $('visit-page').getBoundingClientRect();
-  if (card.top < map.bottom && card.left < map.left + map.width / 2) view.y += (map.bottom - card.top) / 2 / view.s; // the card covers the lower part
-  clampView();
   refreshPanel();
+  fly([l.cx, l.cy], 13);
 }
 $('site-body').addEventListener('click', (ev) => {
   const tb = ev.target.closest('[data-town]');
@@ -1086,46 +1109,48 @@ $('site-body').addEventListener('click', (ev) => {
     if (tb.disabled || game.phase !== 'sell' || game.sim.over) return;
     const then = townAct(tb.dataset.town);
     if (then.grow) { planGrowth(); return; }
-    if (then.tab) openTab(then.tab);
     if (then.visit != null) { goSee(then.visit); return; }
-    if (tb.dataset.town.startsWith('place:')) { const p = additions().find((a) => a.id === tb.dataset.town.slice(6))?.p; if (p) centerOn({ cx: p.x, cy: p.y }); } // show the player where it went
-    if (then.lot != null) { game.sel = { type: 'lot', id: then.lot }; centerOn(game.lots[then.lot]); }
+    if (tb.dataset.town.startsWith('place:')) { closeAll(); const p = additions().find((a) => a.id === tb.dataset.town.slice(6))?.p; if (p) fly([p.x, p.y], 9); } // show the player where it went
     syncServices();
     refreshPanel();
+    if (then.rules) showRules();
+    const word = lastWord();
+    if (word) toast(word);
     return;
   }
-  const rq = ev.target.closest('[data-req]');
-  if (rq) {
-    if (rq.dataset.kind === 'grow') { planGrowth(); return; }
-    const id = rq.dataset.lot;
-    if (id !== '') { game.sel = { type: 'lot', id: +id }; centerOn(game.lots[+id]); openTab('Selected'); }
-    else if (rq.dataset.road) {
-      const [type, rid] = rq.dataset.road.split('-'), it = (type === 'seg' ? game.segs : game.links)[+rid], mid = it.pts[it.pts.length >> 1];
-      game.sel = { type, id: +rid }; centerOn({ cx: mid[0], cy: mid[1] }); openTab('Selected');
-    } else if (['plant', 'capacity'].includes(rq.dataset.kind)) openTab('Utilities');
+  const make = ev.target.closest('[data-build]')?.dataset.build;
+  if (make) {
+    const spots = buildSpots();
+    closeAll();
+    if (make === 'road') { refreshPanel(); $('road').click(); return; }
+    if (make.startsWith('open:')) { const l = game.lots[+make.slice(5)]; game.sel = { type: 'lot', id: l.id }; fly([l.cx, l.cy], 11); }
+    else if (make === 'back') { const it = (spots.back.type === 'seg' ? game.segs : game.links)[spots.back.id]; game.sel = { type: spots.back.type, id: it.id }; fly(it.pts[it.pts.length >> 1], 9); }
+    else { const id = spots[make === 'marina' ? 'marina' : 'rest'], l = game.lots[id]; game.sel = { type: 'lot', id }; if (!l.sold) shoreAct(make === 'marina' ? 'marina' : 'rest', id); fly([l.cx, l.cy], 11); }
+    openLot();
     refreshPanel();
     return;
   }
   const b = ev.target.closest('[data-act]');
   if (!b || b.disabled || game.phase !== 'sell' || b.closest('#sell-pick, #pick')) return;
+  if (b.dataset.act === 'namelake') { closeAll(); refreshPanel(); askName('lake', named); return; }
   const [kind, what] = b.dataset.act.split('-');
   if (kind === 'plant') plantBuy(what);
   else if (kind === 'layall') layAll(what);
   refreshPanel();
 });
-$('utils').addEventListener('input', (ev) => {
+$('page').addEventListener('input', (ev) => {
   const t = ev.target;
-  if (t.dataset.rate) { rateSet(t.dataset.rate, +t.value); $('utils').querySelector(`[data-ratecell="${t.dataset.rate}"]`).textContent = `${(+t.value * 100).toFixed(2)}%`; }
+  if (t.dataset.rate) { rateSet(t.dataset.rate, +t.value); $('page').querySelector(`[data-ratecell="${t.dataset.rate}"]`).textContent = `${(+t.value * 100).toFixed(2)}%`; }
 });
-$('utils').addEventListener('pointerdown', (ev) => { if (ev.target.type === 'range') sliding = true; });
+$('page').addEventListener('pointerdown', (ev) => { if (ev.target.type === 'range') sliding = true; });
 addEventListener('pointerup', () => { if (sliding) { sliding = false; refreshPanel(); } });
 $('clock').addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-speed]');
   if (!b) return;
   closeVisit(false);
-  if (+b.dataset.speed) closeReport(false); // playing on puts away a report left open behind the map
-  game.speed = +b.dataset.speed;
-  updateHud();
+  if (b.dataset.speed !== '0') closeReport(false); // playing on puts away a report left open behind the map
+  setSpeed(b.dataset.speed);
+  refreshPanel();
 });
 let toastTimer = 0;
 function toast(html) {
@@ -1171,7 +1196,9 @@ function runClock(dt) {
     applyPrices(); // lot prices move with the size of the town
     showFill();
     const news = game.sim.events.filter((e) => e.day > from).map(newsText).filter(Boolean).slice(0, 3);
-    if (!reportDue(made)) toast([reportToast(made[made.length - 1]), ...news].join('<br>'));
+    const reported = reportDue(made);
+    if (!reported) toast([reportToast(made[made.length - 1]), ...news].join('<br>'));
+    lastCalls(!reported);
     refreshPanel();
   } else {
     showClock();
@@ -1179,11 +1206,14 @@ function runClock(dt) {
   }
 }
 initReport({
-  show: (id) => { game.sel = { type: 'lot', id }; centerOn(game.lots[id]); openTab('Selected'); refreshPanel(); },
-  todo: () => openTab('To do'),
+  show: (id) => { game.sel = { type: 'lot', id }; openLot(); fly([game.lots[id].cx, game.lots[id].cy], 11); refreshPanel(); },
+  todo: () => openStops(),
   changed: () => { if (game.phase === 'sell') updateHud(); },
+  closed: afterReport,
+  photo: lotPhoto,
 });
 initVisit({ back: showReport, changed: () => { if (game.phase === 'sell') refreshPanel(); } });
+initShell({ draw: () => dem && draw(), refresh: () => refreshPanel(), fly, lake: () => lake, dam: () => dam, dem: () => dem, busy: () => busy || tool.on });
 requestAnimationFrame(frame);
 window.__lively = lively; window.__tick = tick; // test hooks
 window.__report = { due: reportDue, open: reportOpen };

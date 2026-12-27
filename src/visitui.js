@@ -8,6 +8,7 @@ import { jobMonths, monthIndex } from './simbase.js';
 import { CALLS_PER_MONTH, FAVORS, GIFTS, OPEN_HOUSE, PLANS, SHADE_TREES, VISIT_WARM, VOW } from './constants.js';
 import * as H from './household.js';
 import { thing, cap } from './homeui.js';
+import { icon } from './icons.js';
 
 let page = null, hooks = { changed: () => {} }; // { id, back (to the report), said (what just happened), gifts (the list is open), speed }
 const $ = (id) => document.getElementById(id);
@@ -71,7 +72,7 @@ function empty(sim, l) {
 function draw() {
   const sim = game.sim, l = game.lots[page.id], f = H.familyOf(l), d = l.home?.occupied ? atHome(sim, l) : l.build ? goingUp(sim, l) : l.buyer ? buyerOnly(sim, l) : empty(sim, l), el = $('visit-page');
   const names = f ? `${H.firstNames(f).join(' and ')} ${f.n}` : d.who || 'The owners', list = el.querySelector('ul')?.scrollTop || 0;
-  el.innerHTML = `<div class="vs-card" role="dialog" aria-label="Lot ${lotName(l)}" tabindex="-1"><header><b class="vs-lot">${lotName(l)}</b><div><b>${names}</b><small>${d.sub}</small></div><button class="ghost" data-visit="close" aria-label="Close">&times;</button></header>` +
+  el.innerHTML = `<div class="vs-card" role="dialog" aria-label="Lot ${lotName(l)}" tabindex="-1"><header><b class="vs-lot">${lotName(l)}</b><div><b>${names}</b><small>${d.sub}</small></div><button class="ghost" data-visit="close" aria-label="Close">${icon('x', 17)}</button></header>` +
     `<p class="says">${page.said ? page.said : d.plain ? d.says : `&ldquo;${d.says}&rdquo;`}</p><div class="vs-facts">${d.facts}</div>` +
     `${d.list ? `<ul>${d.list}</ul>` : ''}<footer><span>${H.callsLeft(sim)} of ${CALLS_PER_MONTH} house calls left</span>${page.back ? '<button data-visit="close">Back to the report</button>' : ''}</footer></div>`;
   if (el.querySelector('ul')) el.querySelector('ul').scrollTop = list;

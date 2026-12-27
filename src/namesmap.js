@@ -1,4 +1,5 @@
 // The lake's name on its water and the main road's name along the road.
+import { FONT } from './format.js';
 import { game } from './plan.js';
 import { waterDistance } from './network.js';
 
@@ -27,7 +28,7 @@ export function drawNames(ctx, toScreen, s) {
     }
   }
   if (road && s >= 3.5) {
-    ctx.font = '600 9px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    ctx.font = `600 9px ${FONT}`;
     const tw = ctx.measureText(road).width, put = [];
     for (const g of game.segs) {
       if (!g.active || g.pts.length < 2) continue;

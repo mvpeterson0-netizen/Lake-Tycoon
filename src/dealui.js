@@ -3,8 +3,7 @@
 import { money, canPay } from './plan.js';
 import { tap } from './explain.js';
 import { FINISHES, PERMITS, SNAGS } from './constants.js';
-import { lotName } from './economy.js';
-import { lotWork, needsWork, patience, permitOf, usualFinish, snagView, waitingLots } from './deals.js';
+import { lotWork, needsWork, patience, permitOf, usualFinish, snagView } from './deals.js';
 import { wishes } from './widelots.js';
 
 const row = (k, v, cls = '') => `<tr class="${cls}"><th>${k}</th><td>${v}</td></tr>`;
@@ -39,8 +38,8 @@ export function dealRows(sim, l) {
 export function snagHtml(sim, l) {
   if (!l.snag) return '';
   const v = snagView(sim, l);
-  return `<div class="choice open">${label(v.title, `${lotName(l)}, ${v.months} mo`)}${v.options.map((o, i) =>
-    `<button class="opt" data-town="snag:${l.id}:${i}" ${o.can ? '' : 'disabled'}><b>${o.label}${o.cost ? ` ${money(o.cost)}` : ''}</b><small>${o.can ? o.text : 'not enough cash'}</small></button>`).join('')}<p class="note">No answer means: ${v.options.at(-1).label.toLowerCase()}.</p></div>`;
+  return `<div class="choice">${label(v.title, `${months(v.months)} to answer`)}<table class="answers"><tbody>${v.options.map((o, i) =>
+    `<tr><td class="l"><b>${o.label}</b><small>${o.can ? o.text : 'not enough cash'}</small></td><td><button class="small" data-town="snag:${l.id}:${i}" ${o.can ? '' : 'disabled'}>${o.cost ? money(o.cost) : 'Pick'}</button></td></tr>`).join('')}</tbody></table><p class="note">No answer means: ${v.options.at(-1).label.toLowerCase()}.</p></div>`;
 }
 /** The three finishes to start with, each with its cost. */
 export function finishHtml(sim, l) {
@@ -66,13 +65,5 @@ export function wishRows(sim, l) {
 export function usualHtml(sim) {
   return label('Usual lot finish') + chips('finish', Object.entries(FINISHES).map(([id, f]) => [id, f.name, `${f.months} mo${f.taste ? `, mood ${f.taste > 0 ? '+' : '&minus;'}${Math.abs(f.taste)}` : ''}`]), usualFinish(sim)) +
     label('Usual home size') + chips('permit:all', Object.entries(PERMITS).map(([id, p]) => [id, p.name, p.pace > 1 ? 'builds sooner' : p.pace < 1 ? 'builds later' : '']), sim.town.permit || 'any');
-}
-/** To-do lines for lots: a surprise to answer, sold lots to get ready. Null for anything else. */
-export function lotLine(sim, q) {
-  if (q.kind === 'snag') return snagHtml(sim, sim.lots[q.lot]);
-  if (q.kind !== 'lotwork') return null;
-  const w = waitingLots(sim), first = Math.min(...w.map((l) => patience(sim, l))), one = Math.min(...w.map((l) => lotWork(sim, l).total));
-  const names = w.length < 4 ? `Lot ${w.map(lotName).join(', ')}` : `${w.length} sold lots`;
-  return `<div class="offer ${first <= 2 ? 'urgent' : ''}"><span data-town="show:${q.lot}">${names} to get ready<small>${first <= 2 ? `a buyer leaves in ${months(first)}` : `${usualFinish(sim)} finish`}</small></span>${btn('workall', `Start ${sim.cash < q.cost && w.length > 1 ? 'what fits' : money(q.cost)}`, sim.cash < one)}</div>`;
 }
 export const snagTitle = (e) => SNAGS[e.snag]?.title;

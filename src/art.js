@@ -1,6 +1,7 @@
 // How the town looks from the air: roofs, yards, docks, streets and the price written on each lot.
 // All of it is drawn by code in cell coordinates (10 m). Houses are painted once per shape and direction, then stamped.
 
+import { FONT } from './format.js';
 import { dockParts } from './docks.js';
 import { inPoly, distSeg } from './geom.js';
 import { framing, damWorks, STAGES } from './worksart.js';
@@ -356,7 +357,7 @@ const around = (x, y, w, h, ang) => {
  */
 export function drawTags(ctx, toScreen, items, s) {
   const fs = clamp(s * 1.15, 7.5, 11.5), th = (fs * 1.02) / s;
-  ctx.font = `600 ${fs}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+  ctx.font = `600 ${fs}px ${FONT}`;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
   const roofs = [], things = [], placed = [];
   for (const { l, f, dock } of items) {
@@ -370,7 +371,7 @@ export function drawTags(ctx, toScreen, items, s) {
   const wait = items.slice().sort((a, b) => b.rank - a.rank).map((it) => ({ ...it, fs, th }));
   for (let i = 0; i < wait.length; i++) { // grows: a price without room is tried once more, smaller
     const { l, f, text, color, rank, fs, th } = wait[i];
-    ctx.font = `600 ${fs}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    ctx.font = `600 ${fs}px ${FONT}`;
     const tw = (ctx.measureText(text).width + 2) / s, spots = [];
     if (!l.home && !l.build) for (const o of [0, 0.7, -0.7, 1.4, -1.4]) spots.push([l.cx + f.dx * o, l.cy + f.dy * o, Math.abs(o) * 0.2]); // slides toward the water or the road when a neighbour's is in the way
     else {

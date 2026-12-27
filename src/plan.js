@@ -8,13 +8,14 @@ import { drawDirt } from './worksart.js';
 import { added, placeAdded } from './amenities.js';
 import { drawAdded, drawTrail, beside } from './amenityart.js';
 import { roadShare, siteShare, addedShare } from './works.js';
-import { marinaBoats, slipsRented } from './marina.js';
-import { lotButtons, buildingCard, planningCard, marinaIdeas, ghosts } from './marinaui.js';
+import { marinaBoats, marinaCost, slipsRented } from './marina.js';
+import { restCost } from './restaurant.js';
+import { lotButtons, buildingCard, planningCard, marinaIdeas, shoreSpot, ghosts } from './marinaui.js';
 import { SHOWS } from './shows.js';
 import { data, riversFor } from './data.js';
 import { closeGaps, rehang, drawCost } from './roadtool.js';
 import { newNames, escapeHtml } from './names.js';
-import { PRICE_STEPS, PRICE_ROUND, PRICE_FACTOR_MIN, PRICE_FACTOR_MAX, PRICE_FACTOR_STEP,
+import { MARINA, RESTAURANT, PRICE_STEPS, PRICE_ROUND, PRICE_FACTOR_MIN, PRICE_FACTOR_MAX, PRICE_FACTOR_STEP,
   STARTER_GRANT,
   LOT_PRESETS, LOT_MIN_FT, LOT_MAX_FT, lotDepthFt, PREMIUM_PENINSULA, PREMIUM_VIEW, M_PER_FT, LEAVE_OUT_COST_RATIO, RAVINE_PRICE_FACTOR, STEEP_GRADE, CREEK_MIN_CATCHMENT_CELLS, ROAD_WIDTH_M,
 } from './constants.js';
@@ -40,15 +41,14 @@ import {
 import { repriceLots } from './widelots.js';
 import { stepsHtml, dealRows, snagHtml, finishHtml, permitHtml, wishRows} from './dealui.js';
 import { surfacePicker, roadRows, upgradeTable, sidewalkButton } from './roadui.js';
-import { familyRows, moodRows, lotCareButtons, careRows, storyHtml } from './homeui.js';
-import { offersHtml, lotOffer } from './haggleui.js';
+import { whoIs, familyRows, moodRows, lotCareButtons, careRows, storyHtml } from './homeui.js';
+import { lotOffer } from './haggleui.js';
 import { costTimes, jobShare, jobMonths } from './simbase.js';
 import { LOT_STATES, PLANNED, lotState, waitsFor } from './lotstate.js';
 import { syncRoads, borrow, loanRoom, roadLoanRoom, growLoanRoom, growGrant, startExpansion, addLots, takeLots, expanding, drained, grants, nearLeaving } from './town.js';
-import { pastReports } from './reportui.js';
-import { lakeUse, extraBoats, acresPerBoat, damGrade } from './mood.js';
+import { lakeUse, extraBoats } from './mood.js';
 import { status } from './flows.js';
-import { townLine, LEDGER_LINES, LEDGER_COSTS } from './townui.js';
+import { LEDGER_LINES, LEDGER_COSTS } from './townui.js';
 import {
   WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, FIRST_ROAD_SPARE, HOMES_PER_PLANT, FAIR_RATE_TOTAL, MAX_RATE, BANKRUPT_MONTHS, RESIDENTS, TOWN_RULES_ON, GROW_TODO_CASH, SURFACES, SURFACE_ORDER, START_SURFACE, B_LAND_COST_PER_ACRE, BUY_OUT_FACTOR, GROW_TODO_SOLD, GROW_LOT_REACH_M, EXPANSION_GRANT_SHARE, GROW_LOAN_PER_LOT, GROW_LOAN_SPARE_MAX, GROW_LOAN_REST, LOAN_FROM_SALES, LAKE_FILL_MONTHS, LOAN_LOT_SHARE, LOAN_MIN, FIRST_ROAD_WINDING,
 } from './constants.js';
@@ -1106,15 +1106,6 @@ export function kpis(lake) {
   return cell('Grant', tap('grant', money(game.grant))) + cell('Lake', ok ? `${fmt(lake.acres, lake.acres < 100 ? 1 : 0)} ac` : '–') + cell('Shore', ok ? `${fmt(lake.shorelineMiles, 1)} mi` : '–') +
     cell('Deepest', ok ? `${fmt(lake.maxDepthM / M_PER_FT)} ft` : '–') + cell('Dam', ok ? `${fmt(lake.damLengthM / M_PER_FT)} ft` : '–') + cell('Left', ok ? tap('left', money(left)) : money(left), left < 0 ? 'bad' : 'good');
 }
-/** The second strip, once the town runs: how things stand every month. Nothing here is a task, so it never fills the to-do list. */
-export function statusRow() {
-  const sim = game.sim, s = status(sim), rate = sim.rates.water + sim.rates.power, d = sim.town?.dam, w = s.works;
-  const cell = (k, v, bad = false) => `<div class="${bad ? 'bad' : ''}"><small>${k}</small><b>${v}</b></div>`;
-  return cell('Income/mo', s.income ? tap('steadyin', money(s.income)) : '0') + cell('Fixed costs', s.costs ? tap('steadyout', money(s.costs)) : '0') +
-    cell('Covered', s.cover == null ? '–' : tap('cover', `${Math.floor(s.cover * 100)}%`), s.cover != null && s.cover < 1) + cell('Rates', tap('rates', `${+(rate * 100).toFixed(2)}%`), rate > FAIR_RATE_TOTAL * 1.4) +
-    cell(w?.kind === 'power' ? 'Power used' : 'Water used', w ? tap('works', `${w.used}/${w.room}`) : '–', !!w?.tight) + (d ? cell('Dam', tap('damrating', damGrade(d.rating).name), damGrade(d.rating).mood < 0) : '');
-}
-
 const spillRow = (lake) => (lake.spillCost > 0 ? row(`River spillway, drains ${fmt(lake.riverSqMi)} sq mi`, tap('spill', minus(lake.spillCost))) : '');
 
 export function budgetDam(lake) {
@@ -1233,7 +1224,7 @@ export function pickCard() {
 function lotCard(l, sel) {
   const sell = game.phase === 'sell', sim = game.sim;
   const size = `${fmt(l.acres, 2)} ac${l.row === 'B' ? ', across the road' : l.chord ? '' : `, ${fmt(l.frontFt ?? game.frontageFt)} ft of waterfront`}`;
-  let h = `<div class="card"><div class="ttl"><b>Lot ${lotName(l)}</b><span>${size}</span>${sell && sim.town && l.active && !l.site ? `<button class="small" data-town="see:${l.id}">Visit</button>` : ''}</div>`;
+  let h = `<div class="card">${sell ? `<header class="lothead"><b>${lotName(l)}</b><div><b>${whoIs(l) || lookOf(l).name}</b><span>${size}</span></div>${sim.town && l.active && !l.site ? `<button class="small" data-town="see:${l.id}">Visit</button>` : ''}</header>` : `<div class="ttl"><b>Lot ${lotName(l)}</b><span>${size}</span></div>`}`;
   if (l.site) return `<div class="card">${buildingCard(l)}</div>`;
   const planned = sell && planningCard(l);
   if (planned) return planned;
@@ -1244,7 +1235,7 @@ function lotCard(l, sel) {
     const c = landCost(l), ok = !sell || canPay(c);
     return `${h}${table(flaws + row('Land', money(c)) + row('Suggested price', money(l.suggested)) + useAfter([l]))}${actions(`<button data-act="addB" ${ok ? '' : 'disabled'}>Add lot</button>`)}</div>`;
   }
-  if (sell) t += row('Status', `<b class="st" style="--st:${lookOf(l).line}">${lookOf(l).name}</b>`);
+  if (sell && whoIs(l)) t += row('Status', `<b class="st" style="--st:${lookOf(l).line}">${lookOf(l).name}</b>`);
   if (sell && sim.town) t += familyRows(sim, l);
   if (l.kind) t += row('Type', KIND_NAME[l.kind]);
   t += flaws;
@@ -1360,47 +1351,55 @@ export function roadOpportunity() {
   return best && best.cost <= sim.cash - 20000 ? best : null;
 }
 /** The finished road with room for the most B lots, when few lots are left to sell and the land is affordable. */
-function bOpportunity() {
-  if (activeLots().filter((l) => !l.sold && l.roadOk).length >= 8) return null;
+function bOpportunity(any = false) {
+  if (!any && activeLots().filter((l) => !l.sold && l.roadOk).length >= 8) return null;
   let best = null;
   for (const [type, list] of [['seg', game.segs], ['link', game.links]]) for (const it of list) {
     if (!it.built) continue;
     const s = spareB({ type, id: it.id });
-    if (s.lots.length && s.cost <= game.cash - 20000 && (!best || s.lots.length > best.lots)) best = { type, id: it.id, lots: s.lots.length, cost: s.cost };
+    if (s.lots.length && (any || s.cost <= game.cash - 20000) && (!best || s.lots.length > best.lots)) best = { type, id: it.id, lots: s.lots.length, cost: s.cost };
   }
   return best;
 }
-export function requestsHtml() {
+/** Where the things on the build list can go: the best road for B lots, and lots with room for a marina or a restaurant. */
+export function buildSpots() {
+  const t = game.sim.town, at = (kind) => { const l = game.lots.find((x) => x.site === kind); return l ? lotName(l) : ''; };
+  return { back: bOpportunity(true), rest: shoreSpot('rest')?.id ?? null, marina: shoreSpot('marina')?.id ?? null, restAt: t.rest ? at('rest') || 'the lake' : '', marinaAt: t.marina ? at('marina') || 'the lake' : '', restCost: restCost(RESTAURANT.sizes[0]), marinaCost: marinaCost(game.sim, MARINA.sizes[0]) };
+}
+/** Everything that asks for the player now, or is worth knowing about: what the rules ask (sim.js, town.js) and what only this view of the
+ *  roads and lots can tell. Most urgent first. todo.js turns it into signs on the map and the round of stops. */
+export function openRequests() {
   const sim = game.sim;
   const rq = requests(sim);
   const lotsReady = activeLots().some((l) => l.roadOk);
-  for (const k of ['water', 'power']) if (lotsReady && !sim.plants[k]) rq.push({ kind: 'plant', text: `Build the ${k === 'water' ? 'water works' : 'power link'}, ${money(PLANT_COST[k])}` });
+  for (const k of ['water', 'power']) if (lotsReady && !sim.plants[k]) rq.push({ kind: 'plant', plant: k, cost: PLANT_COST[k], text: `No ${k === 'water' ? 'water works' : 'power link'} yet` });
   const hold = roadHold(), opp = hold ? null : roadOpportunity();
-  if (hold && Number.isFinite(hold)) { const { lot, cost } = firstLot(); rq.unshift({ kind: 'road', lot: lot.id, text: `First road, to lot ${lotName(lot)}: ${SURFACES[game.surface].name.toLowerCase()} ${money(cost)}. Nothing sells before it.` }); }
-  if (opp) rq.push({ kind: 'road', lot: opp.lot, text: `Road to lot ${lotName(game.lots[opp.lot])} opens ${plural(opp.opens, 'lot')}, ${money(opp.cost)}` });
-  if (growIdea()) rq.push({ kind: 'grow', text: 'Most lots are sold: plan a bigger lake' });
+  if (hold && Number.isFinite(hold)) { const { lot, cost } = firstLot(); rq.unshift({ kind: 'firstroad', lot: lot.id, cost, text: `First road, to lot ${lotName(lot)}`, sub: `Nothing sells before it. ${SURFACES[game.surface].name}, ${money(cost)}.` }); }
+  if (opp) rq.push({ kind: 'road', lot: opp.lot, text: `Road to lot ${lotName(game.lots[opp.lot])}`, sub: `Opens ${plural(opp.opens, 'lot')} for ${money(opp.cost)}.` });
+  if (growIdea()) rq.push({ kind: 'grow', text: 'Room for a bigger lake', sub: 'Most lots are sold.' });
   if (!hold) rq.push(...marinaIdeas());
   const more = bOpportunity();
-  if (more) rq.push({ kind: 'blots', road: `${more.type}-${more.id}`, text: `Add ${plural(more.lots, 'B lot')} on a finished road, ${money(more.cost)}` });
-  if (!rq.length) return offersHtml() || note('Nothing to do right now.');
-  const rows = rq.slice(0, 8).map((q, i) => (sim.town && townLine(sim, q)) || `<button class="req ${q.kind}" data-req="${i}" data-lot="${q.lot ?? ''}" data-road="${q.road ?? ''}" data-kind="${q.kind}">${q.text}</button>`).join('');
-  return `${offersHtml()}${rows}${rq.length > 8 ? note(`and ${rq.length - 8} more`) : ''}`;
+  if (more) rq.push({ kind: 'blots', road: `${more.type}-${more.id}`, text: `Room for ${plural(more.lots, 'B lot')}`, sub: `Across a finished road, ${money(more.cost)} for the land.` });
+  return rq;
 }
-export function utilsHtml() {
-  const sim = game.sim;
-  let h = '<table class="grid utils"><thead><tr><th class="l"></th><th>Homes</th><th>Room for</th><th>Rate a year</th></tr></thead><tbody>';
-  const NAME = { water: 'Water', power: 'Power' };
-  for (const k of ['water', 'power']) h += `<tr><td class="l">${NAME[k]}</td><td>${homesOn(sim, k)}</td><td>${capacity(sim, k)}</td><td data-ratecell="${k}">${pct(sim.rates[k])}</td></tr>`;
-  h += '</tbody></table>';
-  for (const k of ['water', 'power']) h += `<div class="slide"><label for="rate-${k}">${NAME[k]} rate</label><input id="rate-${k}" type="range" data-rate="${k}" min="0" max="${MAX_RATE}" step="0.0005" value="${sim.rates[k]}" /></div>`;
-  const t = sim.rates.water + sim.rates.power;
-  h += table(row('Both rates', pct(t), t > FAIR_RATE_TOTAL * 1.05 ? 'bad' : '') + row('Residents call fair', pct(FAIR_RATE_TOTAL)) + (sim.town?.promise ? row('You promised no more than', `${pct(sim.town.promise.rate)}, ${plural(sim.town.promise.left, 'month')}`, t > sim.town.promise.rate + 1e-9 ? 'bad' : '') : '') + row('A $250k home pays', tap('homepays', `${money((250000 * t) / 12)} a month`)));
+/** Water works and power link: homes on them, and what can be built. */
+export function worksHtml() {
+  const sim = game.sim, NAME = { water: 'Water works', power: 'Power link' };
+  let h = '<table class="grid"><thead><tr><th class="l">Utilities</th><th>Homes</th><th>Room for</th><th></th></tr></thead><tbody>';
   for (const k of ['water', 'power']) {
-    const la = linesAll(k), works = k === 'water' ? 'water works' : 'power link';
-    let b = `<button data-act="plant-${k}" class="ghost" ${canPay(PLANT_COST[k]) ? '' : 'disabled'}>${sim.plants[k] ? `${NAME[k]}: +${HOMES_PER_PLANT} homes` : `Build ${works}`} ${money(PLANT_COST[k])}</button>`;
-    if (sim.plants[k] && la.items.length) b += `<button data-act="layall-${k}" class="ghost" ${game.cash >= la.cost ? '' : 'disabled'}>Lay ${k} on all roads ${money(la.cost)}</button>`;
-    h += actions(b);
+    const n = homesOn(sim, k), room = capacity(sim, k), la = linesAll(k);
+    const lay = sim.plants[k] && la.items.length ? `<button data-act="layall-${k}" class="small ghost" ${game.cash >= la.cost ? '' : 'disabled'}>Lay lines ${money(la.cost)}</button> ` : '';
+    h += `<tr><td class="l">${NAME[k]}</td><td class="${n >= room && room ? 'neg' : ''}">${n}</td><td>${tap('works', room)}</td><td>${lay}<button data-act="plant-${k}" class="small ghost" ${canPay(PLANT_COST[k]) ? '' : 'disabled'}>${sim.plants[k] ? `+${HOMES_PER_PLANT}` : 'Build'} ${money(PLANT_COST[k])}</button></td></tr>`;
   }
+  return `${h}</tbody></table>`;
+}
+/** The water and power rates, with what they mean for a home. */
+export function utilsHtml() {
+  const sim = game.sim, NAME = { water: 'Water', power: 'Power' }, st = status(sim);
+  let h = '';
+  for (const k of ['water', 'power']) h += `<div class="rate"><label for="rate-${k}">${NAME[k]}</label><b data-ratecell="${k}">${pct(sim.rates[k])}</b><input id="rate-${k}" type="range" data-rate="${k}" min="0" max="${MAX_RATE}" step="0.0005" value="${sim.rates[k]}" /></div>`;
+  const t = sim.rates.water + sim.rates.power;
+  h += table(row('Both rates', pct(t), t > FAIR_RATE_TOTAL * 1.05 ? 'bad' : '') + row('Residents call fair', pct(FAIR_RATE_TOTAL)) + (sim.town?.promise ? row('You promised no more than', `${pct(sim.town.promise.rate)}, ${plural(sim.town.promise.left, 'month')}`, t > sim.town.promise.rate + 1e-9 ? 'bad' : '') : '') + row('A $250k home pays', tap('homepays', `${money((250000 * t) / 12)} a month`)) + (st.cover == null ? '' : row('Fees cover', `${tap('cover', `${Math.floor(st.cover * 100)}%`)} of the monthly bills`, st.cover < 1 ? 'bad' : 'good')));
   return h;
 }
 /** The money lines of the monthly table: [name, ledger names, sign, always shown]. */
@@ -1408,22 +1407,6 @@ export const monthRows = () => [
   ['Lot sales', ['lotSales', 'closings'], 1, true], ['Water fees', ['waterFees'], 1, true], ['Power fees', ['powerFees'], 1, true], ...LEDGER_LINES,
   ['Running costs', ['waterOps', 'powerOps'], -1, true], ['Land', ['land'], -1], ['Roads', ['roads'], -1, true], ['Utilities built', ['lines', 'plants'], -1, true], ...LEDGER_COSTS,
 ];
-/** Income and spending, the last three months side by side. Every figure opens its own card. */
-export function reportHtml() {
-  const H = game.sim.history.slice(-3);
-  if (!H.length) return note('The first month is not over yet. A report comes at the end of every month.');
-  const line = (name, key, f, cls = '') => `<tr class="${cls}"><td class="l">${name}</td>${H.map((r) => { const v = f(r); return `<td class="${v < 0 ? 'neg' : ''}">${Math.round(v) ? tap(`month:${r.month}:${key}`, money(v)) : '–'}</td>`; }).join('')}</tr>`;
-  const number = (name, key, f) => `<tr><td class="l">${name}</td>${H.map((r) => `<td>${f(r) ? (r.log ? tap(`month:${r.month}:${key}`, fmt(f(r))) : fmt(f(r))) : '–'}</td>`).join('')}</tr>`;
-  let h = `${pastReports()}<table class="grid"><thead><tr><th class="l"></th>${H.map((r) => `<th>${r.label}</th>`).join('')}</tr></thead><tbody>`;
-  for (const [name, cats, sign, always] of monthRows()) {
-    if (always || H.some((r) => cats.some((k) => r.ledger[k]))) h += line(name, cats.join('+'), (r) => cats.reduce((a, k) => a + (r.ledger[k] || 0), 0) * sign);
-  }
-  h += line('Net', 'net', (r) => r.net, 'total');
-  h += number('Lots sold', 'sold', (r) => r.sold) + number('Homes finished', 'built', (r) => r.built) + number('Moved in', 'movedIn', (r) => r.movedIn) + number('Left', 'movedOut', (r) => r.movedOut) + number('People', 'pop', (r) => r.pop);
-  h += '</tbody></table>';
-  if (game.sim.cash < 0) h += note(`Cash below zero. ${BANKRUPT_MONTHS} month-ends in a row ends the game.`, 'bad');
-  return h;
-}
 export const reportToast = (r) => `${r.label}: ${r.net >= 0 ? '+' : ''}${money(r.net)}, ${fmt(r.sold)} sold, ${fmt(r.movedIn)} in${r.movedOut ? `, ${fmt(r.movedOut)} left` : ''}`;
 
 // ---------- a bigger lake: planning a new dam downstream on top of the town (the rules are in grow.js) ----------
