@@ -254,7 +254,7 @@ test('whole-shore lots match their shape', () => {
     const d = Math.hypot(x - c, y - c), th = Math.atan2(y - c, x - c);
     const east = Math.exp(-((th / 0.08) ** 2)), west = Math.exp(-(((Math.abs(th) - Math.PI) / 0.08) ** 2));
     water[y * n + x] = d < r + 8 * east - 8 * west ? 1 : 0;
-    elev[y * n + x] = 100 + Math.max(0, d - r) * 0.05;
+    elev[y * n + x] = water[y * n + x] ? 95 : 100 + Math.max(0, d - r) * 0.05; // deep enough for a dock, so shallow water does not lower the price
     if (Math.abs(th) < 0.1 && d > r - 10) block[y * n + x] = 1;
     if (Math.abs(Math.abs(th) - Math.PI) < 0.1 && d > r - 24) block[y * n + x] = 1;
   }
@@ -309,4 +309,23 @@ test('a shallow lake sells its lots for less than a deep one', () => {
     return lots.reduce((a, l) => a + l.price, 0) / lots.length;
   };
   assert.ok(at(0.5) < at(5) * 0.8);
+});
+
+test('no bare shore: a wavy lake has a lot on every stretch where one fits', () => {
+  const n = 240, water = new Uint8Array(n * n), elev = new Float32Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const d = Math.hypot(x - 120, y - 120), r = 60 + 5 * Math.sin(9 * Math.atan2(y - 120, x - 120));
+    water[y * n + x] = d < r ? 1 : 0;
+    elev[y * n + x] = d < r ? 95 : 100 + (d - r) * 0.05;
+  }
+  for (const ft of [75, 80, 100]) {
+    const { lots, segs, joins } = layoutLots({ n, cell: 10, elev, water, level: 100, loops: shoreLoops(water, n), frontageFt: ft, blocked: (i) => water[i] === 1 });
+    const { m } = lots[0], had = new Set(lots.flatMap((l) => Array.from({ length: (l.k2 ?? l.k) - l.k + 1 }, (_, i) => (l.k + i) % m)));
+    assert.ok(had.size >= 0.97 * m, `${had.size} of ${m} lot widths at ${ft} ft`);
+    assert.ok(joins.length <= 1, 'the road behind them is one piece');
+    for (const l of lots) { assert.ok(l.price >= 500 && l.acres > 0); assert.ok(segs[l.seg].lots.includes(l.id)); }
+    for (let i = 0; i < lots.length; i++) for (let j = i + 1; j < lots.length; j++) {
+      if (!lots[i].chord && !lots[j].chord) assert.ok(!quadsOverlap(shrink(lots[i].poly, 0.9), shrink(lots[j].poly, 0.9)), `lots ${i},${j} overlap at ${ft} ft`);
+    }
+  }
 });

@@ -7,6 +7,7 @@
 // bump SAVE_FORMAT only when a save truly cannot be read any more.
 import { createSim, setRngState, rngState, dateLabel, population } from './sim.js';
 import { upgradeSim } from './town.js';
+import { newNames } from './names.js';
 import { TOWN_RULES_ON } from './constants.js';
 
 export const SAVE_FORMAT = 1;
@@ -39,13 +40,14 @@ export function pack(game, site, lake, now = Date.now()) {
   return {
     format: SAVE_FORMAT,
     savedAt: now,
-    meta: { label: dateLabel(sim), pop: population(sim), cash: Math.round(sim.cash), lat: site.lat, lon: site.lon, over: sim.over || null },
+    meta: { label: dateLabel(sim), pop: population(sim), cash: Math.round(sim.cash), lat: site.lat, lon: site.lon, name: game.names?.lake || '', over: sim.over || null },
     site: { lat: site.lat, lon: site.lon, size: site.size, ft: site.ft, dam: clone(site.dam) },
     lake: { water: rle(lake.water), level: lake.level, n: lake.water.length },
     plat: {
       frontageFt: game.frontageFt, priceFactor: game.priceFactor, depthFt: game.depthFt, noPublicRoad: game.noPublicRoad,
       unreachableLots: game.unreachableLots, leftOut: clone(game.leftOut),
       lots: clone(game.lots), segs: clone(game.segs), links: clone(game.links), runs: clone(game.runs),
+      names: clone(game.names),
       filling: game.filling ? { ...clone({ ...game.filling, start: null, final: null }), start: rle(game.filling.start), final: rle(game.filling.final) } : null,
     },
     sim: {
@@ -74,6 +76,7 @@ export function apply(game, s, { applyPrices, syncServices, damCost = 0, acres =
     frontageFt: p.frontageFt, priceFactor: p.priceFactor, depthFt: p.depthFt, noPublicRoad: p.noPublicRoad,
     unreachableLots: p.unreachableLots, leftOut: p.leftOut, lots: p.lots, segs: p.segs, links: p.links, runs: p.runs,
     growing: null, filling: p.filling ? { ...p.filling, start: unrle(p.filling.start, s.lake.n), final: unrle(p.filling.final, s.lake.n) } : null, // none in saves from before lakes could grow
+    names: { ...newNames(), ...p.names }, // none in saves from before lakes had names
     phase: 'sell', sel: null, speed: 0, // always resumes paused
   });
   const sim = createSim({ cash: s.sim.cash, lots: game.lots, seed: 1 });

@@ -11,7 +11,7 @@ let lastKey = '';
 const keyOf = () => `${game.sim.day}|${Math.round(game.sim.cash)}`;
 let note = '';
 
-const place = (m, n) => (m.lat != null && nearestTown(m.lat, m.lon)) || `Game ${n}`;
+const place = (m, n) => m.name || (m.lat != null && nearestTown(m.lat, m.lon)) || `Game ${n}`;
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);

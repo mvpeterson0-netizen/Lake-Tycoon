@@ -58,9 +58,15 @@ export const RING_GAP_MAX_UNITS = 16;  // longest gap (in lot widths) the lake r
 export const CHORD_MAX_M = 500;        // longest direct crossing
 export const BRIDGE_MAX_M = 80;        // most open water a direct crossing may bridge (a narrow inlet, not an arm of the lake)
 export const BRIDGE_EXTRA_PER_FT = 250; // on top of the base road price, per foot over water
+export const CLOSE_GAP_MAX_M = 200;    // a gap in the lake road up to this wide is closed by itself (over a narrow inlet if need be) ...
+export const CLOSE_GAP_MAX_COST = 150000; // ... if it costs no more than this ...
+export const CLOSE_GAP_DETOUR = 4;     // ... and the way round over other roads is at least this many times as long
+export const DRAW_BRIDGE_MAX_M = 300;  // longest bridge on a road the player draws
 export const RAVINE_MAX_UNITS = 8;     // a gap up to this many lot widths can be sold whole as a ravine lot
 export const RAVINE_PRICE_FACTOR = 0.7; // ravine lots sell for this share of the ordinary price per acre
 export const RAVINE_MIN_SIZE = 1.3;    // and must be at least this many times an ordinary lot
+
+export const ODD_LOT_MIN_SIZE = 0.4;   // shore left between other lots becomes a lot of its own from this share of an ordinary lot up
 
 // Awkward lots sell for less than their acreage alone would suggest (all placeholders). Each is measured from the lot itself;
 // the shares multiply, and never go below LOT_USE_MIN. The road is not in the price: its cost per lot follows from the layout.
@@ -103,6 +109,7 @@ export const PRICE_FACTOR_MIN = 0.5; // all-lots control: share of the suggested
 export const PRICE_FACTOR_MAX = 2;
 export const PRICE_FACTOR_STEP = 0.05;
 export const PRICE_ROUND = 500; // asking prices are whole multiples of this
+export const PRICE_STEPS = [1000, 5000, 20000]; // the buttons on a lot's card, down and up
 export const OFFER_SINGLE_FACTOR = 0.9, OFFER_BULK_FACTOR = 0.85, OFFER_MONTHS = 2; // buyer offers: share of the asking price paid at once, and months before the offer lapses
 
 // ---- Happiness, regular tasks, loans, assessments, grants and dam upkeep (milestone 4). ALL PLACEHOLDERS, from the game plan

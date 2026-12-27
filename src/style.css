@@ -200,3 +200,11 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 /* planning a bigger lake: the dam's height follows from where it stands */
 #site.growing #height { display:none; }
 .req.grow { border-left-color:#3d7ea8; }
+
+/* price buttons, naming, the road tool */
+.kv td.steps { padding:4px 6px; } .steps button { width:calc((100% - 15px) / 6); min-height:36px; padding:0; margin-left:3px; } .steps button:first-child { margin-left:0; } .steps button:nth-child(4) { margin-left:3px; }
+.naming { position:absolute; left:8px; top:8px; width:min(330px, calc(100% - 62px)); background:var(--paper); border:1px solid #0005; border-radius:3px; z-index:5; }
+.naming .ttl span { color:var(--soft); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.name-row { display:flex; gap:6px; padding:6px 8px; } .name-row input { flex:1; min-width:0; height:34px; font:inherit; font-size:16px; padding:0 6px; border:1px solid #8fa197; border-radius:2px; background:#fff; color:var(--ink); }
+.name-ideas { display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:0 8px; } .name-ideas button { overflow:hidden; text-overflow:ellipsis; padding:4px 6px; }
+.name-foot { display:flex; justify-content:space-between; padding:6px 8px; }

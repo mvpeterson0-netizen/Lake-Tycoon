@@ -20,6 +20,10 @@ import {
   layTo, layAll, plantBuy, rateSet, offerAct, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
 } from './plan.js';
 import { advance } from './sim.js';
+import { tool, startTool, stopTool, toolTap, addDrawn, removeDrawn, toolCard, drawTool, settle } from './roadtool.js';
+import { drawNames } from './namesmap.js';
+import { askName, offerNames, closeNaming } from './nameui.js';
+import { escapeHtml } from './names.js';
 import { townPane, damPane, moneyPane, townAct, newsText, askKey } from './townui.js';
 import { apply as applySave, unrle } from './save.js';
 import { DAYS_PER_YEAR, REAL_SECONDS_PER_YEAR } from './constants.js';
@@ -239,6 +243,8 @@ function draw() {
   if (dam) drawDam(ctx, toScreen, dam, view.s, false);
   // pipes and wires show on request, and on phones while the utilities tab is open
   drawPlat(ctx, toScreen, view.s, px, showLines || (tabOf.sell === 'Utilities' && $('tabs').offsetHeight > 0));
+  drawNames(ctx, toScreen, view.s);
+  drawTool(ctx, toScreen, view.s);
   if (dam && game.phase === 'dam') drawDam(ctx, toScreen, dam, view.s, true); // on top, so its ends can always be grabbed
   // scale bar
   const feet = [100, 200, 500, 1000, 2640, 5280, 10560, 26400].find((f) => ((f * M_PER_FT) / dem.cell) * view.s > 50) || 26400;
@@ -529,7 +535,7 @@ canvas.addEventListener('pointerdown', (ev) => {
     return;
   }
   gesture = { kind: 'pan', moved: false };
-  if (game.phase === 'lots' && game.sel?.type === 'link') {
+  if (game.sel?.type === 'link') {
     const link = game.links[game.sel.id];
     let bestH = null, bd = 26;
     for (const h of linkHandles(link)) {
@@ -596,7 +602,7 @@ function endPointer(ev) {
     return;
   }
   gesture = null;
-  if (g.kind === 'lhandle') { game.dragging = null; if (g.moved) layB(); } // B lots make way for the road's new line
+  if (g.kind === 'lhandle') { game.dragging = null; if (g.moved) settle(); } // B lots make way for the road's new line
   if (ev.type === 'pointercancel') { if (g.kind === 'lhandle') refreshPanel(); return; }
   if (g.kind === 'lhandle') {
     if (!g.moved && g.h.kind === 'via') removeVia(g.link, g.h.i); // a tap on a bend point removes it
@@ -606,6 +612,7 @@ function endPointer(ev) {
   }
   if (g.kind === 'pan' && !g.moved && game.phase !== 'dam') {
     const [cx, cy] = toCell(p.sx, p.sy);
+    if (tool.on) { toolTap(cx, cy, Math.max(1.5, 24 / view.s)); refreshPanel(); return; }
     game.sel = pick(cx, cy, Math.min(2.2, Math.max(0.6, 12 / view.s))); // about 12 px touch tolerance
     if (game.sel && game.phase === 'sell') openTab('Selected');
     refreshPanel();
@@ -688,6 +695,8 @@ function updateHud() {
 }
 function showPhase() {
   const p = game.phase;
+  stopTool();
+  if (p !== 'sell') closeNaming();
   $('pick').classList.add('hidden');
   $('site').dataset.phase = p;
   $('site').classList.toggle('growing', !!game.growing);
@@ -699,6 +708,7 @@ function showPhase() {
   for (const id of ['clock', 'tagkey']) $(id).classList.toggle('hidden', p !== 'sell');
   $('grow').hidden = p !== 'dam';
   $('lines').hidden = p !== 'sell';
+  $('road').hidden = p === 'dam';
   showTabs();
   updateHud();
 }
@@ -729,12 +739,13 @@ function panelSoon() {
 }
 /** Before buying, the card floats on the map next to what was tapped; afterwards it has its own tab or side panel. */
 function showPick() {
-  const card = pickCard(), sell = game.phase === 'sell';
-  $('pick').innerHTML = sell ? '' : card;
-  $('pick').classList.toggle('hidden', !card || sell);
+  $('road').setAttribute('aria-pressed', tool.on);
+  const card = tool.on ? '' : pickCard(), sell = game.phase === 'sell', onMap = tool.on ? toolCard() : sell ? '' : card; // the road tool keeps its card on the map
+  $('pick').innerHTML = onMap;
+  $('pick').classList.toggle('hidden', !onMap);
   $('pick').classList.toggle('drag', !!game.dragging);
   $('pick').classList.toggle('low', !!game.dragging?.low); // sits at the bottom when the thumb is in the top half
-  if (sell && document.activeElement?.id !== 'lot-price') $('sell-pick').innerHTML = card || '<p class="note">Tap a lot or a road.</p>';
+  if (sell && document.activeElement?.id !== 'lot-price') $('sell-pick').innerHTML = card || `<p class="note">Tap a lot or a road.</p><div class="blots"><span>${escapeHtml(game.names.lake || 'Unnamed lake')}</span><button data-act="namelake" class="ghost small">${game.names.lake ? 'Rename' : 'Name it'}</button></div>`;
 }
 function syncPriceControls() {
   const pct = Math.round(game.priceFactor * 100);
@@ -844,9 +855,35 @@ $('buy').addEventListener('click', () => {
   showPhase();
   refreshPanel();
   document.dispatchEvent(new CustomEvent('lt:bought'));
+  offerNames(named);
+});
+/** The lake or its road got a name, or the player will do it later. */
+function named() {
+  $('site-title').textContent = game.names.lake || nearestTown(dem.lat, dem.lon);
+  refreshPanel();
+  document.dispatchEvent(new CustomEvent('lt:save'));
+}
+$('road').addEventListener('click', () => {
+  if (!dem || busy) return;
+  if (tool.on) stopTool();
+  else if (game.filling) { $('warn').textContent = 'Wait until the lake is full.'; setTimeout(() => { $('warn').textContent = ''; }, 3000); return; }
+  else { startTool(wallMask); closeNaming(); }
+  refreshPanel();
 });
 function pickAction(ev) {
+  const t = ev.target.closest('[data-tool]')?.dataset.tool;
+  if (t) { if (t === 'add') { addDrawn(); if (game.phase === 'sell') openTab('Selected'); } else stopTool(); refreshPanel(); return; }
+  const step = ev.target.closest('[data-step]');
+  if (step) {
+    if (game.sel?.type !== 'lot') return;
+    const field = $('lot-price');
+    if (document.activeElement === field) { setLotPrice(game.sel.id, field.value); field.blur(); } // a typed price counts first
+    setLotPrice(game.sel.id, game.lots[game.sel.id].price + Number(step.dataset.step));
+    refreshPanel();
+    return;
+  }
   const b = ev.target.closest('[data-act]');
+  if (b?.dataset.act === 'namelake') { askName('lake', named); return; }
   if (!b || b.disabled || !game.sel) return;
   const sel = game.sel;
   const act = b.dataset.act;
@@ -858,12 +895,16 @@ function pickAction(ev) {
   if (act.startsWith('plant-')) plantBuy(act.slice(6));
   if (act === 'addB') addB(sel);
   if (act === 'dropB') dropB(sel);
+  if (act === 'undraw') removeDrawn(game.links[sel.id]);
+  if (act === 'nameroad') askName('road', named);
   if (act === 'priceReset') setLotPrice(sel.id, null);
   refreshPanel();
 }
 $('pick').addEventListener('click', pickAction);
 $('sell-pick').addEventListener('click', pickAction);
 for (const id of ['pick', 'sell-pick']) {
+  $(id).addEventListener('mousedown', (ev) => { if (ev.target.closest('[data-step]')) ev.preventDefault(); }); // keep the typed price until the button reads it
+  $(id).addEventListener('focusin', (ev) => { if (ev.target.id === 'lot-price') ev.target.select(); });
   $(id).addEventListener('change', (ev) => { // a price typed on a lot's card
     if (ev.target.id !== 'lot-price' || !game.sel || game.sel.type !== 'lot') return;
     setLotPrice(game.sel.id, ev.target.value);
@@ -997,6 +1038,7 @@ export async function openSite(lat, lon) {
     prepRoads(d);
     await waitForPhoto(d);
     dem = d;
+    dem.town = nearestTown(lat, lon).replace(/^Near /, '');
     $('site-title').textContent = nearestTown(lat, lon);
   } catch (e) {
     $('loading').textContent = 'Could not load elevation data. Check your connection, go back and try again.';
@@ -1045,6 +1087,7 @@ export async function resumeSite(s) {
     prepRoads(d);
     await waitForPhoto(d);
     dem = d;
+    dem.town = nearestTown(lat, lon).replace(/^Near /, '');
     $('site-title').textContent = nearestTown(lat, lon);
   } catch (e) {
     return fail('Could not load elevation data. Check your connection and try again.');
@@ -1071,7 +1114,8 @@ export async function resumeSite(s) {
   showFill();
   showPhase();
   fitLake();
-  refreshPanel();
+  named();
   setBusy(null);
+  offerNames(named);
   return { ok: true };
 }

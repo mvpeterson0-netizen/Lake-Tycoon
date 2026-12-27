@@ -17,7 +17,7 @@ const frames = new WeakMap(); // kept beside the lots, not on them, so saved gam
 /** Facing, waterfront middle, size and house position of a lot, worked out once from its outline. */
 export function lotFrame(l) {
   if (frames.has(l)) return frames.get(l);
-  const P = l.poly, half = l.chord || P.length > 4 ? Math.max(1, Math.floor(P.length / 2) - 1) : 1;
+  const P = l.poly, half = l.k2 != null ? l.k2 - l.k + 1 : l.chord || P.length > 4 ? Math.max(1, Math.floor(P.length / 2) - 1) : 1;
   const a = P[0], b = P[half];
   const front = l.chord || P.length > 4 ? P[Math.floor(half / 2)] : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   let dx = front[0] - l.cx, dy = front[1] - l.cy;
@@ -347,9 +347,12 @@ export function drawTags(ctx, toScreen, items, s) {
     roofs.push(around(hx - f.dx * d * fit * 0.75, hy - f.dy * d * fit * 0.75, w * fit * 0.5, d * fit * 0.6, f.ang));
     if (dock) things.push(around(dock.x + dock.dx * dock.len * 0.5, dock.y + dock.dy * dock.len * 0.5, 0.9, dock.len, Math.atan2(-dock.dx, dock.dy)));
   }
-  for (const { l, f, text, color, rank } of items.slice().sort((a, b) => b.rank - a.rank)) {
+  const wait = items.slice().sort((a, b) => b.rank - a.rank).map((it) => ({ ...it, fs, th }));
+  for (let i = 0; i < wait.length; i++) { // grows: a price without room is tried once more, smaller
+    const { l, f, text, color, rank, fs, th } = wait[i];
+    ctx.font = `600 ${fs}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
     const tw = (ctx.measureText(text).width + 2) / s, spots = [];
-    if (!l.home) spots.push([l.cx, l.cy, 0]);
+    if (!l.home) for (const o of [0, 0.7, -0.7, 1.4, -1.4]) spots.push([l.cx + f.dx * o, l.cy + f.dy * o, Math.abs(o) * 0.2]); // slides toward the water or the road when a neighbour's is in the way
     else {
       const fit = houseFit(l, f), [w, d] = SIZE[l.home.level - 1], [hx, hy] = houseAt(l, f), up = Math.abs(f.dx) * tw * 0.5 + Math.abs(f.dy) * th * 0.5, across = Math.abs(f.dy) * tw * 0.5 + Math.abs(f.dx) * th * 0.5;
       const go = (out, side, cost) => spots.push([hx + f.dx * out - f.dy * side, hy + f.dy * out + f.dx * side, cost]);
@@ -367,7 +370,10 @@ export function drawTags(ctx, toScreen, items, s) {
       for (const r of things) c += (hit(r, b) / area) * 3;
       if (!best || c < best.c) best = { x, y, b, c };
     }
-    if (!best || (best.c > 4 && rank !== Infinity)) continue; // no clear spot at this zoom
+    if (!best || (best.c > 4 && rank !== Infinity)) { // no clear spot at this zoom
+      if (!l.home && fs > 7.5 && !wait[i].again) wait.push({ ...wait[i], fs: Math.max(7.5, fs * 0.8), th: th * Math.max(7.5 / fs, 0.8), again: true });
+      continue;
+    }
     placed.push(best.b);
     const [sx, sy] = toScreen(best.x, best.y);
     ctx.strokeStyle = 'rgba(8,12,10,0.62)'; ctx.lineWidth = fs * 0.22; ctx.strokeText(text, sx, sy);
