@@ -16,6 +16,14 @@ test('a month is 30 days and makes one report', () => {
   assert.equal(advance(sim, 1).length, 1);
   assert.equal(advance(sim, 60).length, 2);
 });
+test('no month runs twice when the clock moves in small steps', () => {
+  for (const step of [1 / 90, 1 / 45, 2 / 45, 0.3]) {
+    const sim = createSim({ cash: 1e6, lots: [] });
+    let made = 0;
+    while (sim.day < 1799) made += advance(sim, step).length;
+    assert.equal(made, Math.floor(sim.day / 30));
+  }
+});
 test('lots sell over time, not at once, and cash rises with each sale', () => {
   const sim = town(30, 100000);
   const c0 = sim.cash;

@@ -23,7 +23,7 @@ function choiceCard(sim, id) {
   const left = plural(c.months, 'month');
   if (!open) return `<button class="req choice" data-town="ask:${id}"><b>${c.title}</b> <small>${left}</small></button>`;
   return `<div class="choice open">${head(c.title, left)}${c.why ? `<p class="note">${c.why}.</p>` : ''}${c.options.map((o, i) =>
-    `<button class="opt" data-town="answer:${id}:${i}" ${o.can ? '' : 'disabled'}><b>${o.label}</b><small>${o.can ? o.effects.join(', ') || 'no change' : `not enough cash, needs ${money(-o.cash)}`}</small></button>`).join('')}` +
+    `<button class="opt" data-town="answer:${id}:${i}" ${o.can ? '' : 'disabled'}><b>${o.label}</b><small>${o.can ? o.effects.join(', ') : `not enough cash, needs ${money(-o.cash)}`}</small></button>`).join('')}` +
     `<p class="note">No answer means: ${c.options.at(-1).label.toLowerCase()}.</p></div>`;
 }
 const line = (cls, text, sub, button, lot) => `<div class="offer ${cls}"><span${lot != null ? ` data-town="show:${lot}"` : ''}>${text}${sub ? `<small>${sub}</small>` : ''}</span>${button}</div>`;
