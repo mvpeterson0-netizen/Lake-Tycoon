@@ -314,7 +314,7 @@ export function buyBack(sim, id) {
   const l = sim.lots[id], cost = l && buyBackCost(sim, l);
   if (!l?.active || !l.sold || !ready(sim, cost)) return false;
   spend(sim, 'buildings', cost);
-  Object.assign(l, { sold: false, soldFor: null, home: null, listedMonths: 0, held: true });
+  Object.assign(l, { sold: false, soldFor: null, home: null, listedMonths: 0, held: true, custom: null, price: l.suggested });
   forget(sim, [id]);
   return true;
 }

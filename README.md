@@ -69,3 +69,10 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 - Crowding (`BOATS_OUT`, `BOAT_ACRES_*`, `CROWDED_*`): homes put boats on the lake, empty ones half as many. Fewer acres per boat costs mood, property value, buyer interest and water quality, most of all for A lots. `BLOTS=1 node tools/town-run.mjs lakes.json 15 15` compares no, half and every B lot on lakes measured with their B lots.
 - `ANSWERS=all node tools/town-run.mjs lakes.json 20` compares the answers to each question, one at a time.
 - `node tools/town-run.mjs lakes.json [games] [years]` plays measured lakes for many years under different choices.
+
+## Marina and restaurant
+
+- `src/marina.js` holds the rules, `src/marinaplan.js` the forecast (the same rules run on a copy), `src/marinaui.js` the cards on a lakefront lot, `src/marina-art.js` the drawing, and `pierSpot` in `src/docks.js` where a pier fits over open water. State is `sim.town.marina` and `sim.town.rest`, saved with the game; older saves open without them.
+- One lakefront lot holds one pier of 10 or 20 slips; a first marina of 40 takes two lots near each other. Lots can be held off the market (`lot.held`) or bought back at `BUY_OUT_FACTOR` times their value. A lot that is built on has `lot.site` and is out of the lot business but still counts as in use when the lake grows.
+- Residents get slips before visitors. Slips add boats to the crowding rule; visitors also cost mood, most for A lots, and push what the lake is known for (`MARINA_STORY`). Eight questions in `src/choices.js` need a marina or restaurant.
+- Every price, size, unlock and grant is in `MARINA`, `MARINA_GRANT`, `RESTAURANT` and `MARINA_STORY` in `src/constants.js`. They are placeholders.

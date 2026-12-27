@@ -124,8 +124,10 @@ test('boats leave when the lake is drained', () => {
 });
 test('buying a lot back costs more than it is worth and keeps it off the market', () => {
   const sim = town(), cost = T.buyBackCost(sim, sim.lots[0]), cash = sim.cash, people = population(sim);
+  sim.lots[0].price = 19000; // what it sold for years ago
   assert.ok(T.buyBack(sim, 0));
   assert.equal(sim.cash, cash - cost);
+  assert.equal(sim.lots[0].price, sim.lots[0].suggested);
   assert.ok(population(sim) < people && sim.lots[0].held && !sim.lots[0].sold);
   run(sim, 24);
   assert.equal(sim.lots[0].sold, false, 'held lots are not sold');
