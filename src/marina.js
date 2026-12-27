@@ -3,7 +3,7 @@
 //   sim.town.marina = { piers: [{ lot, slips, build }], visitors, rent, a, b, v, cost, open }   null until one is started
 //     build: months of work left on that pier. a, b, v: slips rented by A homes, B homes and visitors. rent: 1 is the fair rate.
 //   sim.town.rest   = { lot, mode: 'own' | 'lease', build, done, open, repute, loss, empty, last }
-//   lot.held: kept off the market by the player.  lot.use: 'marina' | 'rest', the lot is built on and out of the lot business.
+//   lot.held: kept off the market by the player.  lot.site: 'marina' | 'rest', the lot is built on and out of the lot business.
 import { MARINA, RESTAURANT, MARINA_STORY, MARINA_GRANT } from './constants.js';
 import { clamp, occupied, population, spend, earn } from './simbase.js';
 import { sway } from './story.js';
@@ -45,9 +45,9 @@ export function holdLot(sim, id, on) {
   return true;
 }
 const free = (sim, id) => { const l = sim.lots[id]; return !!l && l.active && !l.sold && !isB(l) && l.roadOk; };
-function take(sim, id, use) {
+function take(sim, id, site) {
   const l = sim.lots[id];
-  Object.assign(l, { use, active: false, held: false });
+  Object.assign(l, { site, active: false, held: false });
   sim.offers = sim.offers.filter((o) => !o.lots.includes(id));
 }
 const can = (sim, cost) => !!sim.town && !sim.over && sim.cash >= cost;

@@ -296,7 +296,7 @@ export function addLots(sim, lots) {
 }
 /** Lots the bigger lake takes: the household moves away and nothing can be built there again. The money is part of the expansion's bill. */
 export function takeLots(sim, ids) {
-  for (const id of ids) Object.assign(sim.lots[id], { gone: true, active: false, sold: false, home: null, use: null });
+  for (const id of ids) Object.assign(sim.lots[id], { gone: true, active: false, sold: false, home: null, site: null });
   loseBuildings(sim, ids);
   forget(sim, ids);
 }

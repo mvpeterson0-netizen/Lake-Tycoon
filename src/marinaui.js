@@ -93,8 +93,8 @@ function restPlan(l) {
 }
 
 // ---------- once it is there ----------
-/** The rest of the card for a lot that is built on (plan.js has written the title). */
-export function buildingCard(l) { return l.use === 'marina' ? marinaCard(l) : restCard(); }
+/** The inside of the card for a lot that is built on. */
+export function buildingCard(l) { return l.site === 'marina' ? marinaCard(l) : restCard(); }
 function marinaCard(l) {
   const sim = game.sim, m = sim.town.marina, pier = m.piers.find((p) => p.lot === l.id), wait = pier.build > 0, open = slipsOpen(m);
   let h = head('Marina', m.open ? `${fmt(slipsRented(m))} of ${open} slips rented` : 'being built'), t = '';
@@ -152,7 +152,7 @@ export function shoreAct(act, id) {
   else if (what === 'buyback') { if (asked === id) buyBack(sim, id); else ui.asked = id; }
   else if (what === 'slips') ui.slips = +a;
   else if (what === 'own') ui.own = a === '1';
-  else if (what === 'visitors') { if (l.use) setVisitors(sim, a === '1'); else ui.visitors = a === '1'; }
+  else if (what === 'visitors') { if (l.site) setVisitors(sim, a === '1'); else ui.visitors = a === '1'; }
   else if (what === 'rent') setSlipRent(sim, +a);
   else if (what === 'longer') lengthenPier(sim, id, +a);
   else if (what === 'lease') leaseRestaurant(sim);

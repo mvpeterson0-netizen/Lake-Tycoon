@@ -162,10 +162,10 @@ export function computeActive() {
     const a = accessLink(l.id, newAccess());
     l.active = !a.bad && [...a.links].every((i) => game.links[i].planned) && [...a.segs].every((i) => game.segs[i].planned);
   }
-  for (const l of game.lots) l.active = roadIn(l) && (l.row !== 'B' || !!l.on) && !l.gone && !l.pending && !l.use;
+  for (const l of game.lots) l.active = roadIn(l) && (l.row !== 'B' || !!l.on) && !l.gone && !l.pending && !l.site;
 }
 /** Lots the town uses: for homes, or built on by the player (marina.js). */
-const inUse = (l) => l.active || (!!l.use && !l.gone && roadIn(l));
+const inUse = (l) => l.active || (!!l.site && !l.gone && roadIn(l));
 
 function rasterPolys(n, polys, lineWidth) {
   const c = document.createElement('canvas');
@@ -765,9 +765,9 @@ function waterNow() {
 /** Where a pier ('marina') or a restaurant's deck ('rest') could go on this lot, or null. Piers never touch each other. */
 export function spotOf(l, kind) {
   if (l.row === 'B') return null;
-  const others = game.lots.filter((o) => o.use && o.pier && !o.gone && o !== l && Math.hypot(o.cx - l.cx, o.cy - l.cy) < 25), key = `${l.id}${kind}${others.map((o) => o.id)}`;
+  const others = game.lots.filter((o) => o.site && o.pier && !o.gone && o !== l && Math.hypot(o.cx - l.cx, o.cy - l.cy) < 25), key = `${l.id}${kind}${others.map((o) => o.id)}`;
   const { spots, wet } = waterNow(), f = frameOf(l);
-  if (!spots.has(key)) spots.set(key, pierSpot(f.shore, [f.dx, f.dy], wet, others.flatMap((o) => pierPoints(o.pier, o.use === 'rest')), kind === 'rest'));
+  if (!spots.has(key)) spots.set(key, pierSpot(f.shore, [f.dx, f.dy], wet, others.flatMap((o) => pierPoints(o.pier, o.site === 'rest')), kind === 'rest'));
   return spots.get(key);
 }
 /** Most slips a pier from this lot can hold. */
@@ -1110,7 +1110,7 @@ function lotCard(l, sel) {
   const sell = game.phase === 'sell', sim = game.sim;
   const size = `${fmt(l.acres, 2)} ac${l.row === 'B' ? ', across the road' : l.chord ? '' : `, ${fmt(l.frontFt ?? game.frontageFt)} ft of waterfront`}`;
   let h = `<div class="card"><div class="ttl"><b>Lot ${lotName(l)}</b><span>${size}</span></div>`;
-  if (l.use) return `${h}${buildingCard(l)}</div>`;
+  if (l.site) return `<div class="card">${buildingCard(l)}</div>`;
   const planned = sell && planningCard(l);
   if (planned) return planned;
   const flaws = (l.flaws || []).map((f) => row(FLAW_NAME[f.why], `${Math.round((1 - f.share) * 100)}% less`)).join('');
@@ -1361,7 +1361,7 @@ export function fitTown(dem, lake, wallCells) {
   const values = new Map(had.map((l) => [l.id, l.home ? valueNow(game.sim, l) : 0]));
   const under = Grow.lotsUnder(game.lots.filter((l) => inUse(l) || isSpare(l)), newWet, g.oldWater, n);
   const bought = under.filter((l) => l.active && l.sold);
-  g.lost = { homes: bought.filter((l) => l.home).length, people: bought.reduce((a, l) => a + (l.home?.occupied ? RESIDENTS[l.home.level - 1] : 0), 0), sold: bought.filter((l) => !l.home).length, unsold: under.filter((l) => l.active && !l.sold).length, built: under.filter(inUse).map((l) => l.use).filter(Boolean) };
+  g.lost = { homes: bought.filter((l) => l.home).length, people: bought.reduce((a, l) => a + (l.home?.occupied ? RESIDENTS[l.home.level - 1] : 0), 0), sold: bought.filter((l) => !l.home).length, unsold: under.filter((l) => l.active && !l.sold).length, built: under.filter(inUse).map((l) => l.site).filter(Boolean) };
   const buyOuts = bought.reduce((a, l) => a + Grow.buyOut(l, values.get(l.id)), 0);
   for (const l of under) { (inUse(l) ? g.taken : g.hidden).push(l.id); l.gone = true; }
 
