@@ -123,11 +123,11 @@ export function marinaReasons(sim, m = sim.town.marina, crowd = crowdNow(sim)) {
 }
 /** Slips wanted at today's rent and rating: { b, a, v }. */
 export function slipDemand(sim, crowd) {
-  const { marina: m, acres, water } = sim.town, occ = occupied(sim), k = clamp((m.rent / slipWorth(m)) ** -M.rentSensitivity, 0, 1.4) * clamp((m.rating - M.wreck) / (M.sound - M.wreck), 0, 1), nb = occ.filter(isB).length, s = sim.town.story;
+  const { marina: m, acres, water } = sim.town, occ = occupied(sim), wants = (sensitivity) => clamp((m.rent / slipWorth(m)) ** -sensitivity, 0, 1.4) * clamp((m.rating - M.wreck) / (M.sound - M.wreck), 0, 1), k = wants(M.rentSensitivity), nb = occ.filter(isB).length, s = sim.town.story;
   const name = 1 + ((s?.fish || 0) * M.visitorsLike.fish + (s?.buzz || 0) * M.visitorsLike.buzz) / 10;
   return {
     b: nb * Math.min(0.9, M.wantB * k), a: (occ.length - nb) * M.wantA * k,
-    v: m.visitors ? acres * M.visitorsPerAcre * k * (m.rating / M.startRating) * Math.max(0.2, name) * (1 - M.crowdPutsOff * crowd) * clamp(water / 70, 0.2, 1.2) : 0,
+    v: m.visitors ? acres * M.visitorsPerAcre * wants(M.visitorSensitivity) * (m.rating / M.startRating) * Math.max(0.2, name) * (1 - M.crowdPutsOff * crowd) * clamp(water / 70, 0.2, 1.2) : 0,
   };
 }
 /** Renters come and go a little every month. Residents are served first, then visitors. */

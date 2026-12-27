@@ -236,6 +236,7 @@ export const MARINA = {
   months: 6,                               // to build
   base: 120000, pierBase: 20000, perSlip: 6000, // building, ramp and parking; a later pier; each slip
   sizes: [10, 20, 40], perPier: 20, maxSlips: 200, // one lakefront lot holds one pier
+  visitorSensitivity: 5, // the same for visitors, who can go to another lake
   rent: 125, rents: [0.67, 1, 1.4, 1.9], rentSensitivity: 2, // $ a month for 1; the player's choices; how fast demand falls as rent passes what people would pay
   worthBase: 0.25, worthStar: 0.25,        // what people would pay, as a share of `rent`: 1 at 3 stars, 1.5 at 5
   wreck: 1, sound: 2.2,                    // nobody rents at this rating however cheap; from this one on nobody is put off
