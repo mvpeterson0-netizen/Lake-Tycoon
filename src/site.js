@@ -952,10 +952,11 @@ function frame(t) {
   const dt = Math.min(0.25, (t - lastT) / 1000);
   lastT = t;
   if (game.phase !== 'sell' || !game.sim || !game.speed || game.sim.over || sliding) return;
+  const from = game.sim.day;
   const made = advance(game.sim, dt * game.speed * (DAYS_PER_YEAR / REAL_SECONDS_PER_YEAR));
   if (made.length) {
     showFill();
-    const news = game.sim.events.filter((e) => e.day === game.sim.day).map(newsText).filter(Boolean).slice(0, 3);
+    const news = game.sim.events.filter((e) => e.day > from).map(newsText).filter(Boolean).slice(0, 3);
     toast([reportToast(made[made.length - 1]), ...news].join('<br>'));
     refreshPanel();
   } else {

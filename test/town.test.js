@@ -55,7 +55,7 @@ test('mood is the sum of named reasons, and households differ in taste', () => {
 });
 test('high rates drive households out one by one, not all in the same month', () => {
   const sim = calm(town({ cash: 2e6 }));
-  run(sim, 60);
+  for (let i = 0; i < 60; i++) { run(sim, 1); sim.town.choices = []; } // rates alone: ignoring five years of questions sours the town as well
   setRate(sim, 'water', 0.0105); setRate(sim, 'power', 0.0125);
   const months = [];
   for (let i = 0; i < 12; i++) { run(sim, 1); if (sim.report.movedOut) months.push(i); }

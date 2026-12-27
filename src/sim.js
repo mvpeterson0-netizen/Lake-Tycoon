@@ -203,6 +203,7 @@ export function advance(sim, days) {
     const toBoundary = DAYS_PER_MONTH - (sim.day % DAYS_PER_MONTH);
     const step = Math.min(left, toBoundary);
     sim.day += step; left -= step;
+    if (left < 1e-9) left = 0; // a rounding crumb must not run the same month end twice
     if (sim.day % DAYS_PER_MONTH < 1e-9 || DAYS_PER_MONTH - (sim.day % DAYS_PER_MONTH) < 1e-9) {
       sim.day = Math.round(sim.day / DAYS_PER_MONTH) * DAYS_PER_MONTH;
       made.push(monthStep(sim));
