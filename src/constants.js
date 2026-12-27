@@ -175,6 +175,7 @@ export const FIRST_ROAD_WINDING = 2;       // before lots are laid out the first
 export const GROW_LOAN_FROM = 50;          // people living here before the bank offers it
 export const GROW_LOAN_BILL = 0.8;         // most of the expansion's bill it covers
 export const GROW_LOAN_LOTS = 0.6;         // and most of what the new lots should sell for
+export const GROW_LOAN_CUSHION_MONTHS = 4;  // the loan also covers its own payments while the lake fills and this long after
 // Lot prices rise with the town: suggested price x (1 + people / TOWN_PRICE_PEOPLE), up to TOWN_PRICE_MAX times. They fall again if people leave.
 export const TOWN_PRICE_PEOPLE = 400, TOWN_PRICE_MAX = 2.5;
 // Grants, paid in equal parts (see grants() in town.js for the goals)

@@ -23,11 +23,11 @@ import {
   dateLabel, monthIndex, saleRate as saleChance, acceptOffer, declineOffer,
 } from './sim.js';
 import { townPrice, priceLot } from './simbase.js';
-import { syncRoads, borrow, loanRoom, growLoanRoom, growGrant, startExpansion, addLots, takeLots, expanding, drained, grants } from './town.js';
+import { syncRoads, borrow, loanRoom, loanTerms, growLoanRoom, growGrant, startExpansion, addLots, takeLots, expanding, drained, grants } from './town.js';
 import { lakeUse, extraBoats } from './mood.js';
 import { townLine, LEDGER_LINES, LEDGER_COSTS } from './townui.js';
 import {
-  WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, HOMES_PER_PLANT, FAIR_RATE_TOTAL, MAX_RATE, BANKRUPT_MONTHS, RESIDENTS, TOWN_RULES_ON, GROW_TODO_CASH, ROAD_COST_PER_FT, GROW_TODO_SOLD, GROW_LOT_REACH_M, EXPANSION_GRANT_SHARE, LAKE_FILL_MONTHS, LOAN_LOT_SHARE, LOAN_MIN, FIRST_ROAD_WINDING,
+  WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, FIRST_ROAD_SPARE, HOMES_PER_PLANT, FAIR_RATE_TOTAL, MAX_RATE, BANKRUPT_MONTHS, RESIDENTS, TOWN_RULES_ON, GROW_TODO_CASH, ROAD_COST_PER_FT, GROW_TODO_SOLD, GROW_LOT_REACH_M, EXPANSION_GRANT_SHARE, GROW_LOAN_CUSHION_MONTHS, LAKE_FILL_MONTHS, LOAN_LOT_SHARE, LOAN_MIN, FIRST_ROAD_WINDING,
 } from './constants.js';
 
 const EARTH_C = 40075016.686;
@@ -1473,7 +1473,10 @@ export function growTotal() {
   const grant = g.bill ? growGrant(game.sim, g.bill.dam) : 0, short = Math.max(0, total - grant - game.cash);
   const value = p ? activeLots().reduce((a, l) => a + l.suggested, 0) : Infinity; // not known until the lots are laid out
   const room = Math.floor(growLoanRoom(game.sim, total, value) / 1000) * 1000;
-  const loan = short ? Math.max(LOAN_MIN, Math.ceil(short / 1000) * 1000) : 0;
+  let loan = short ? Math.max(LOAN_MIN, Math.ceil(short / 1000) * 1000) : 0;
+  // a loan also brings what it takes to get going: the first new road, and its own payments until the new lots sell. Less if the bank stops short of that.
+  const more = p ? first() + FIRST_ROAD_SPARE : 0;
+  if (loan && loan <= room) loan = Math.min(room, Math.ceil((loan + more + loanTerms(loan + more).payment * (LAKE_FILL_MONTHS + GROW_LOAN_CUSHION_MONTHS)) / 1000) * 1000);
   return { land, total, grant, left: game.cash + grant - total, loan: loan <= room ? loan : 0, ok: !!g.bill && !g.cut && !g.onDam && (!short || loan <= room), room };
 }
 const first = () => { const { cost } = firstLot(); return Number.isFinite(cost) ? cost : 0; };
@@ -1511,9 +1514,9 @@ export function budgetGrow(lake) {
   }
   if (t.grant) h += row('Bigger lake grant', `+${money(t.grant)}`, 'good');
   h += row('Cash left', money(t.left), `total ${t.left < 0 ? 'bad' : 'good'}`);
-  if (t.loan) h += row('Loan for the rest', money(t.loan));
+  if (t.loan) h += row('Loan, with some to get going', money(t.loan)) + row('Cash after the loan', money(t.left + t.loan)) + row('Loan payment a month', money(loanTerms(t.loan).payment));
   if (t.room >= LOAN_MIN) h += row('Bank lends up to', money(t.room));
-  if (lots && first()) h += row('Keep for the first new road', money(first()), t.left < first() ? 'bad' : '');
+  if (lots && first()) h += row('Keep for the first new road', money(first()), t.left + t.loan < first() ? 'bad' : '');
   const gr = grants(game.sim).find((x) => x.id === `expansion${g.n}`);
   if (gr && !gr.open) h += row(`Grant once ${gr.opens} people live here`, `+${money(Math.min(gr.total, b.dam * EXPANSION_GRANT_SHARE))}`);
   h += row('Months to fill', LAKE_FILL_MONTHS);
