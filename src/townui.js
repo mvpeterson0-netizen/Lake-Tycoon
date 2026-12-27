@@ -142,7 +142,7 @@ export const LEDGER_LINES = [
 export const LEDGER_COSTS = [
   ['Dam upkeep', ['damUpkeep', 'inspections'], -1], ['Dam repairs', ['damOrders', 'damRepair'], -1], ['Crews', ['crews'], -1], ['Repaving', ['repave'], -1],
   ['Beach, ramp, trail', ['services', 'serviceUpkeep'], -1], ['Your answers', ['choiceOut'], -1], ['Loan payments', ['loanPay', 'loanPayoff'], -1], ['Expansion', ['expansion'], -1],
-  ['Marina, restaurant costs', ['marinaOps', 'restOut'], -1], ['Marina, restaurant works', ['buildings'], -1],
+  ['Marina, restaurant costs', ['marinaOps', 'restOut'], -1], ['New buildings', ['buildings'], -1],
 ];
 
 // ---------- news ----------
