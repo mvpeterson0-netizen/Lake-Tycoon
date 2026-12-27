@@ -260,3 +260,6 @@ table.finish td { vertical-align:middle; } table.finish button { min-height:28px
 .sides small, .wish small { color:var(--soft); font-size:11px; } .sides .neg { color:var(--bad); }
 .wish { display:flex; align-items:center; gap:6px; padding:3px 8px; border-bottom:1px solid var(--rule); } .wish span { flex:1; } .wish small { display:block; }
 .rule { display:flex; align-items:center; width:100%; justify-content:space-between; background:var(--paper); color:var(--ink); border:0; border-bottom:1px solid var(--rule); border-radius:0; font-weight:400; padding:4px 8px; } .rule b { font-weight:650; } .rule.on { background:var(--head); }
+/* road surfaces */
+.chips.surf .chip { font-size:11px; min-height:44px; white-space:nowrap; } .chips.surf .chip small { font-size:10px; line-height:1.2; }
+.card .grid .small, #dam-pane .grid .small { min-height:26px; }

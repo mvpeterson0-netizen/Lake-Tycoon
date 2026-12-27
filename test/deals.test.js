@@ -61,7 +61,7 @@ test('every surprise has a free last answer, and no answer means that one', () =
   assert.equal(l.snag, null);
   assert.equal(l.work, K.FINISHES.standard.months + 2 - 1);
 });
-test('extra land is worth less, and least without a nicer road and things to do', () => {
+test('extra land is worth less, and least without sidewalks and things to do', () => {
   const sim = make(4, { acres: 2.5, suggested: 150000, price: 150000 }), l = sim.lots[0], plain = make(4).lots[0];
   W.repriceLots(sim);
   assert.equal(l.suggested, 105000); // 60k for the first half acre, half of 90k for the rest
@@ -69,10 +69,10 @@ test('extra land is worth less, and least without a nicer road and things to do'
   l.price = l.suggested;
   const slow = saleRate(sim, l);
   for (const k of ['beach', 'dock', 'trail']) T.buildService(sim, k);
-  const road = W.niceRoad(sim, l);
-  assert.equal(road.cost, 400 * K.NICE_ROAD_PER_FT);
-  assert.ok(W.buildNiceRoad(sim, road.key) && !W.niceRoad(sim, l));
-  assert.equal(l.suggested, 150000);
+  const road = W.sidewalks(sim, l);
+  assert.equal(road.cost, Math.round(400 * (K.SURFACES.walks.cost - K.SURFACES.asphalt.cost) * K.UPGRADE_FACTOR));
+  assert.ok(W.improveRoads(sim, [road.key], 'walks') && !W.sidewalks(sim, l));
+  assert.equal(l.suggested, 150000 * K.SURFACES.walks.price);
   l.price = l.suggested;
   assert.ok(saleRate(sim, l) > slow * 1.5);
 });

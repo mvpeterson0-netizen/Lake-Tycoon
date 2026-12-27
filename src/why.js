@@ -15,6 +15,8 @@ import { recurring, status } from './flows.js';
 import { landPrice } from './lots.js';
 import { lotWork } from './deals.js';
 import { wishes } from './widelots.js';
+import { roadKey, roadUse, surfacePrice, surfaceOf, busyTimes, wearRate } from './roads.js';
+import { yearsGood } from './roadui.js';
 import { MOOD_NAMES, failCost, ui } from './townui.js';
 
 /** The lake on screen, set by site.js. */
@@ -80,25 +82,25 @@ explain('land', (r) => {
   return lots.length ? { title: `Land for ${r} lots`, total: null, lines: [{ what: count(lots.length, 'lot'), how: `${fmt(acres, 1)} ac × ${exact(r === 'B' ? K.B_LAND_COST_PER_ACRE : K.RING_LAND_COST_PER_ACRE)}`, amt: lots.reduce((a, l) => a + landCost(l), 0) }] } : null;
 });
 /** Road work by kind, over any mix of lot road pieces and connecting roads. */
-function roadLines(items) {
+function roadLines(items, surface = game.surface) {
   const add = (f) => items.reduce((a, it) => a + (f(it) || 0), 0), ft = add((it) => it.newLengthFt ?? it.lengthFt);
-  const steep = add((it) => it.extras?.steep), creek = add((it) => it.extras?.creek), bridge = add((it) => it.extras?.bridge), more = costTimes(sim()) - 1;
+  const steep = add((it) => it.extras?.steep), creek = add((it) => it.extras?.creek), bridge = add((it) => it.extras?.bridge), more = costTimes(sim()) - 1, each = K.SURFACES[surface].cost;
   return [
-    { what: 'Road', how: `${fmt(ft)} ft × ${exact(K.ROAD_COST_PER_FT)}`, amt: ft * K.ROAD_COST_PER_FT },
+    { what: `${K.SURFACES[surface].name} road`, how: `${fmt(ft)} ft × ${exact(each)}`, amt: ft * each },
     steep > 0 && { what: 'Steep ground', how: `${fmt(steep / K.STEEP_EXTRA_PER_FT)} ft × ${exact(K.STEEP_EXTRA_PER_FT)} more`, amt: steep },
     creek > 0 && { what: 'Creek crossings', how: `${fmt(creek / K.CREEK_CROSSING_COST)} × ${exact(K.CREEK_CROSSING_COST)}`, amt: creek },
     bridge > 0 && { what: 'Bridges', how: `${fmt(bridge / K.BRIDGE_EXTRA_PER_FT)} ft × ${exact(K.BRIDGE_EXTRA_PER_FT)} more`, amt: bridge },
-    more > 0.004 && { what: 'Bigger town, higher wages', how: `+${percent(more, 0)}`, amt: (ft * K.ROAD_COST_PER_FT + steep + creek + bridge) * more },
+    more > 0.004 && { what: 'Bigger town, higher wages', how: `+${percent(more, 0)}`, amt: (ft * each + steep + creek + bridge) * more },
   ];
 }
 explain('lotroads', () => listed('Lot roads', roadLines(activeSegs()), { note: 'Paid piece by piece, when you build them.' }));
 explain('linkroads', () => listed('Connecting roads', roadLines(activeLinks()), { note: 'Paid piece by piece, when you build them.' }));
 explain('newroads', () => listed('New roads', roadLines([...activeSegs(), ...activeLinks()])));
 explain('firstroad', () => {
-  const { lot } = firstLot();
+  const cheap = K.SURFACE_ORDER[0], { lot } = firstLot(cheap);
   if (!lot) return null;
   const items = missingFor({ type: 'lot', id: lot.id }).items.map((i) => (i.kind === 'link' ? game.links : game.segs)[i.id]);
-  return listed(`First road, to lot ${lotName(lot)}`, roadLines(items), { note: 'The cheapest road that opens a lot. Nothing sells before one is built.' });
+  return listed(`First road, to lot ${lotName(lot)}`, roadLines(items, cheap), { note: 'The cheapest road that opens a lot, in gravel. Nothing sells before one is built.' });
 });
 explain('road', (type, id) => {
   const it = (type === 'link' ? game.links : game.segs)[id];
@@ -121,6 +123,21 @@ explain('opencost', () => {
   ], total: { what: 'Average lot', amt: o.perLot }, note: 'The dam is not in this figure.' };
 });
 
+explain('surface', (id) => {
+  const s = K.SURFACES[id];
+  return s && { title: s.name, total: null, lines: [
+    { what: 'New, on easy ground', text: `${exact(s.cost)} a ft` }, { what: 'Lot prices along it', text: s.price === 1 ? 'no change' : `${s.price > 1 ? '+' : '&minus;'}${percent(Math.abs(s.price - 1), 0)}` },
+    { what: 'Mood of homes along it', text: sign(s.mood).replace('.0', '') }, { what: 'Made for', text: `${s.homes} homes` },
+    { what: `${s.job}, when worn`, how: `about every ${fmt(yearsGood(s), 0)} years`, text: `${exact(s.fix)} a ft` }],
+  note: `${s.dust ? 'Dust gets worse with traffic, up to 3 times. ' : ''}More homes than it is made for wear it out faster.${id === 'gravel' ? '' : ` Upgrading later costs the difference and ${percent(K.UPGRADE_FACTOR - 1, 0)} more.`}` };
+});
+explain('roadupkeep', (key) => {
+  const r = sim()?.town?.roads[key], n = r && roadUse(sim())[key];
+  if (!r) return null;
+  const s = surfaceOf(r), rate = wearRate(r, n), busy = busyTimes(r, n), years = (100 - K.ROAD_TODO_BELOW) / rate;
+  return { title: 'Road upkeep a year, about', total: null, lines: [{ what: s.job, how: `${fmt(r.ft)} ft × ${exact(s.fix)} ÷ ${fmt(years, 1)} years`, amt: (r.ft * s.fix) / years }], note: `It needs work at ${K.ROAD_TODO_BELOW} of 100 and loses ${fmt(rate, 1)} a year${busy > 1 ? `, ${fmt(busy, 1)} times as fast because of traffic` : ''}. Paid when you order the work, not every year.` };
+});
+
 // ---------- one lot ----------
 const KIND = { peninsula: ['On a point', K.PREMIUM_PENINSULA], view: ['Hilltop view', K.PREMIUM_VIEW], ravine: ['Ravine', K.RAVINE_PRICE_FACTOR] };
 const FLAW = { corner: 'Tight corner', steep: 'Steep', shallow: 'Shallow water' };
@@ -136,8 +153,10 @@ explain('suggested', (id) => {
   if (KIND[l.kind]) times(...KIND[l.kind]);
   for (const f of l.flaws || []) times(FLAW[f.why], f.share);
   if (near(base - run)) lines.push({ what: Math.abs(base - run) <= K.PRICE_ROUND ? `Rounded to ${exact(K.PRICE_ROUND)}` : 'Limit on an awkward lot', amt: base - run });
-  const grown = base * townPrice(sim()), miss = wishes(sim(), l).filter((w) => !w.met);
-  if (near(grown - base)) lines.push({ what: 'Size of the town', how: `${fmt(population(sim()))} people: +${percent(townPrice(sim()) - 1, 0)}`, amt: grown - base });
+  const face = surfacePrice(sim(), l, game.surface), under = K.SURFACES[sim()?.town?.roads[roadKey(l)]?.surface || game.surface];
+  if (face !== 1) lines.push({ what: `${under.name} road in front`, how: `${face > 1 ? '+' : '&minus;'}${percent(Math.abs(face - 1), 0)}`, amt: base * (face - 1) });
+  const grown = base * face * townPrice(sim()), miss = wishes(sim(), l).filter((w) => !w.met);
+  if (near(grown - base * face)) lines.push({ what: 'Size of the town', how: `${fmt(population(sim()))} people: +${percent(townPrice(sim()) - 1, 0)}`, amt: grown - base * face });
   if (near(l.suggested - grown)) lines.push({ what: miss.length ? 'Buyers of wide lots miss' : 'Rounded', how: miss.map((w) => w.what.toLowerCase()).join(', '), amt: l.suggested - grown });
   if (!l.sold && l.price !== l.suggested) lines.push({ what: 'Your own price', how: l.custom != null ? 'set on this lot' : `all lots at ${percent(game.priceFactor, 0)}`, amt: l.price - l.suggested });
   const end = l.sold ? l.suggested : l.price;

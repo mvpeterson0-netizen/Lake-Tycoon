@@ -16,9 +16,11 @@ const SUN = [-0.66, -0.75]; // from the north-west, as in ground.js
 
 // ---------- where things sit on a lot ----------
 const frames = new WeakMap(); // kept beside the lots, not on them, so saved games stay small
-/** Facing, waterfront middle, size and house position of a lot, worked out once from its outline. */
+/** Facing, waterfront middle, size and house position of a lot, worked out once from its outline, and again whenever the lot moves
+ *  (a bigger survey slides every lot to new cells: a frame kept from before would put the house where the lot used to be, off the screen). */
 export function lotFrame(l) {
-  if (frames.has(l)) return frames.get(l);
+  const kept = frames.get(l);
+  if (kept && kept.poly === l.poly && kept.cx === l.cx && kept.cy === l.cy) return kept.f;
   const P = l.poly, half = l.k2 != null ? l.k2 - l.k + 1 : l.chord || P.length > 4 ? Math.max(1, Math.floor(P.length / 2) - 1) : 1;
   const a = P[0], b = P[half];
   const front = l.chord || P.length > 4 ? P[Math.floor(half / 2)] : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -48,7 +50,7 @@ export function lotFrame(l) {
   while (ahead < 8 && inPoly(best.x + dx * ahead, best.y + dy * ahead, P)) ahead += 0.1;
   best.back = back; best.ahead = ahead;
   const f = { dx, dy, ang: Math.atan2(-dx, dy), house: best, shore };
-  frames.set(l, f);
+  frames.set(l, { f, poly: l.poly, cx: l.cx, cy: l.cy });
   return f;
 }
 export { inPoly, distSeg };
@@ -288,12 +290,26 @@ export function linePath(ctx, toScreen, pts) {
   pts.forEach((p, i) => { const [x, y] = toScreen(p[0], p[1]); (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); });
 }
 /** Finished streets: worn grey asphalt with a pale verge, no markings, as residential streets look from the air. */
-export function drawStreets(ctx, toScreen, chains, rw, s) {
-  const p = grainPattern(ctx), [ox, oy] = toScreen(0, 0);
+/** The colour of each road surface, from the air. */
+export const STREET = { gravel: '#bba987', chip: '#918979', asphalt: '#73726f', concrete: '#c6c3ba', walks: '#c6c3ba' };
+/** `groups`: [{ id, chains }], one for each surface (constants.js SURFACES). */
+export function drawStreets(ctx, toScreen, groups, rw, s) {
+  const p = grainPattern(ctx), [ox, oy] = toScreen(0, 0), every = groups.flatMap((g) => g.chains);
   p.setTransform(new DOMMatrix([s / 12, 0, 0, s / 12, ox, oy]));
-  for (const [w, c] of [[rw * 1.6, 'rgba(150,142,116,0.28)'], [rw * 1.3, 'rgba(150,142,116,0.4)'], [rw * 1.06, 'rgba(146,144,138,0.6)'], [rw * 0.94, '#96948e'], [rw, p]]) {
-    ctx.strokeStyle = c; ctx.lineWidth = w;
-    for (const pts of chains) { linePath(ctx, toScreen, pts); ctx.stroke(); }
+  const line = (chains, w, c) => { ctx.strokeStyle = c; ctx.lineWidth = w; for (const pts of chains) { linePath(ctx, toScreen, pts); ctx.stroke(); } };
+  line(every, rw * 1.6, 'rgba(150,142,116,0.28)'); line(every, rw * 1.3, 'rgba(150,142,116,0.4)');
+  for (const { id, chains } of groups) if (id === 'walks') { line(chains, rw * 1.9, '#d8d5cc'); line(chains, rw * 1.6, '#66753f'); } // a walk on both sides, grass between
+  for (const { id, chains } of groups) {
+    if (id !== 'walks') line(chains, rw * 1.06, id === 'gravel' ? 'rgba(170,152,116,0.6)' : 'rgba(146,144,138,0.6)');
+    line(chains, rw * 0.94, STREET[id]);
+    line(chains, rw, p);
+    if (id === 'gravel' || id === 'chip') line(chains, rw * 0.9, p); // loose stone
+    if (id === 'gravel' && rw > 4) { line(chains, rw * 0.62, 'rgba(120,100,70,0.22)'); line(chains, rw * 0.3, STREET.gravel); } // wheel tracks
+    if (rw < 6) continue;
+    ctx.save(); ctx.lineCap = 'butt';
+    if (id === 'asphalt') { ctx.setLineDash([s * 0.3, s * 0.6]); line(chains, Math.max(0.8, rw * 0.045), 'rgba(236,200,84,0.85)'); } // centre line
+    if (id === 'concrete' || id === 'walks') { ctx.setLineDash([Math.max(0.7, s * 0.03), s * 0.45]); line(chains, rw * 0.9, 'rgba(92,90,82,0.2)'); } // joints
+    ctx.restore();
   }
 }
 let grainTile = null;
