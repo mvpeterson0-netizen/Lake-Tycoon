@@ -24,7 +24,8 @@
     <header>
       <button id="back" class="ghost" aria-label="Back to the Iowa map">&lsaquo; Map</button>
       <span id="site-title"></span>
-      <div id="kpis"></div>
+      <div id="kpis" class="figs"></div>
+      <div id="status" class="figs hidden" aria-label="How the town stands"></div>
     </header>
     <div id="site-body">
       <aside id="left">
@@ -59,6 +60,7 @@
           <button id="relief" aria-label="Show hills more strongly" title="Hills" aria-pressed="false">Hills</button>
         </div>
         <div id="pick" class="pick hidden"></div>
+        <div id="why" class="why hidden" role="dialog" aria-label="What this figure is made of"></div>
         <div id="toast" class="toast hidden"></div>
         <div id="gameover" class="gameover hidden"></div>
         <div id="warn" class="warn"></div>
@@ -77,7 +79,7 @@
       </aside>
       <div id="bar">
         <div id="clock" class="clock hidden">
-          <span id="clock-text"></span>
+          <span class="month"><span id="clock-text"></span><i class="fill" role="progressbar" aria-label="How far into the month"><i id="month-fill"></i></i></span>
           <span class="speeds"><button data-speed="0" aria-label="Pause">&#10074;&#10074;</button><button data-speed="1" aria-label="Normal speed">&#9654;&#xFE0E;</button><button data-speed="2" aria-label="Double speed">2x</button><button data-speed="4" aria-label="Quad speed">4x</button></span>
         </div>
         <div id="tagkey" class="key hidden"></div>

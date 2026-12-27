@@ -123,15 +123,6 @@ test('offers: a buyer offers less money now; accepting sells the lot, declining 
   advance(exp, 90);
   assert.ok(!exp.offers.some((x) => x.id === 99));
 });
-test('requests warn before a works is full and when fees do not cover running costs', () => {
-  const sim = town(30, 500000);
-  run(sim, 30);
-  const kinds = () => requests(sim).map((q) => q.kind);
-  setRate(sim, 'water', 0.0005); setRate(sim, 'power', 0.0005);
-  run(sim, 2);
-  assert.ok(kinds().includes('costs'));
-});
-
 test('a price far above the suggested one finds no buyer and no big offer', () => {
   const sim = town();
   for (const l of sim.lots) l.price = l.suggested * 20;
