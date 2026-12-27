@@ -18,7 +18,7 @@ const PLAN_COLS = [LOT, ACRES, TYPE,
   { id: 'suggested', name: 'Suggested', by: (l) => l.suggested, show: (l) => short(l.suggested) }];
 const detail = (l, st) => (st === 'sold' ? `needs ${waitsFor(game.sim, l) || 'a builder'}` : st === 'home' ? l.home.work ? 'adding on' : `${RESIDENTS[l.home.level - 1]} people` : st === 'sale' && l.listedMonths ? `${l.listedMonths} mo` : '');
 const TOWN_COLS = [LOT,
-  { id: 'status', name: 'Status', text: true, by: (l) => STATE_ORDER.indexOf(lotState(game.sim, l)), show: (l) => { const st = lotState(game.sim, l), d = detail(l, st); return `<b class="st" style="--st:${LOT_STATES[st].line}">${LOT_STATES[st].name}</b>${d ? `<small class="${st}">${d}</small>` : ''}`; } },
+  { id: 'status', name: 'Status', text: true, by: (l) => STATE_ORDER.indexOf(lotState(game.sim, l)), show: (l) => { const st = lotState(game.sim, l), d = detail(l, st); return `<b class="st" style="--st:${LOT_STATES[st].line}">${LOT_STATES[st].name}</b>${d ? `<small>${d}</small>` : ''}`; } },
   { id: 'price', name: 'Price', by: (l) => (l.sold ? l.soldFor : l.price), show: (l) => short(l.sold ? l.soldFor : l.price) },
   { id: 'value', name: 'Value', by: (l) => (l.home ? valueNow(game.sim, l) : null), show: (l) => (l.home ? short(valueNow(game.sim, l)) : '') },
   ACRES, TYPE];

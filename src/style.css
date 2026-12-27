@@ -128,8 +128,8 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 .lots th span { display:inline-block; width:11px; font-size:8px; text-align:right; } .lots th:not([aria-sort=none]) button { color:var(--ink); }
 .states { display:flex; overflow-x:auto; scrollbar-width:none; gap:4px; padding:4px 8px 6px; }
 .states button { flex:none; min-height:28px; padding:0 7px; font-size:11px; background:var(--paper); color:var(--ink); border-color:#b9c0b8; } .states button[aria-pressed=true] { background:#d9e8df; border-color:var(--go); }
-@media (max-width:500px), (min-width:900px) { .lots th button { padding:0 3px; } .lots td { padding:3px 4px !important; } .lots .status small { margin-left:4px; } .lots .status small:not(.sold) { display:none; } .states { gap:3px; } .states button { padding:0 5px; } }
-@media (min-width:900px) { .states { flex-wrap:wrap; } #left .lots td, #left .lots th button { padding-left:3px !important; padding-right:3px !important; } #left .lots td:first-child { padding-left:8px !important; } #left .lots .status small { display:none; } .st { padding:0 4px; } }
+@media (max-width:500px), (min-width:900px) { .lots th button { padding:0 3px; } .lots td { padding:3px 4px !important; } .lots .status small { display:none; } .states { gap:3px; } .states button { padding:0 5px; } }
+@media (min-width:900px) { .states { flex-wrap:wrap; } #left .lots td, #left .lots th button { padding-left:3px !important; padding-right:3px !important; } #left .lots td:first-child { padding-left:8px !important; } .st { padding:0 4px; } }
 .states i { display:inline-block; width:9px; height:9px; border:1px solid #0006; margin-right:4px; }
 .slide { display:flex; align-items:center; gap:8px; padding:2px 8px; }
 .slide label { white-space:nowrap; } .slide b { min-width:36px; text-align:right; font-variant-numeric:tabular-nums; }
