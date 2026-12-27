@@ -4,6 +4,8 @@ import * as K from './constants.js';
 import * as T from './town.js';
 import { complaints, moodSummary, acresPerBoat, damGrade, crowdMood, lakeUse, waterMood, mod, extraBoats, COMPLAINTS } from './mood.js';
 import { occupied, townPrice } from './simbase.js';
+import { marinaBoats, marinaUnlocked, restUnlocked } from './marina.js';
+import { marinaGrantHead } from './marinaui.js';
 import { lotName } from './economy.js';
 
 /** What the player has open or picked in these panels; not part of the game. */
@@ -48,11 +50,12 @@ export function townLine(sim, q) {
 }
 
 // ---------- town ----------
-const REASON = { ...COMPLAINTS, rates: 'Rates', taste: 'Easy or hard to please', assess: 'Special charge', dam: 'Dam rating', drained: 'Lake drained', services: 'Beach, ramp, trail, dock', road: 'Road wear', petition: 'Petitions', crowded: 'Boats', lakeWater: 'Water quality', choices: 'Your to-do answers', incident: 'Repairs waiting' };
+const REASON = { ...COMPLAINTS, rates: 'Rates', taste: 'Easy or hard to please', assess: 'Special charge', dam: 'Dam rating', drained: 'Lake drained', services: 'Beach, ramp, trail, dock', road: 'Road wear', petition: 'Petitions', crowded: 'Boats', lakeWater: 'Water quality', choices: 'Your to-do answers', marina: 'Marina', restaurant: 'Restaurant', incident: 'Repairs waiting' };
 export function townPane() {
   const sim = game.sim, t = sim.town, occ = occupied(sim).length;
-  const r = T.rank(sim), near = T.nearLeaving(sim);
+  const r = T.rank(sim), near = T.nearLeaving(sim), later = (name, at, open) => (open ? '' : row(`${name} from`, `${fmt(at)} people`));
   let h = table(row('Community size', r.name.toLowerCase()) + (r.next ? row('Next size', `${r.next.name.toLowerCase()}, ${r.next.pop} people`) : '') +
+    later('Restaurant', K.RESTAURANT.opens, restUnlocked(sim)) + later('Marina', K.MARINA.opens, marinaUnlocked(sim)) +
     row('Town size adds to lot prices', `+${Math.round((townPrice(sim) - 1) * 100)}%`) + (near ? row('Close to leaving', plural(near, 'home'), 'bad') : ''));
   if (occ) {
     const sum = moodSummary(sim).filter((p) => Math.abs(p.value) >= 0.05);
@@ -76,7 +79,7 @@ export function damPane() {
   h += head('Upkeep a year') + chips('upkeep', Object.entries(K.DAM_UPKEEP).map(([id, u]) => ({ id, name: `${u.name} ${money(d.cost * u.share)}`, sub: u.rating ? `rating ${signed(u.rating)}` : 'holds rating' })), d.upkeep);
   if (d.order) h += `<div class="actions">${btn('order', `Repair the dam ${money(d.order.cost)}`, { off: sim.cash < d.order.cost })}</div>`;
   if (t.acres) {
-    const a = acresPerBoat(sim), mw = waterMood(t.water), mb = crowdMood(a), full = lakeUse(t.acres, sim.lots.filter((l) => l.active), extraBoats(sim)), extra = Math.round(extraBoats(sim) * 100);
+    const a = acresPerBoat(sim), mw = waterMood(t.water), mb = crowdMood(a), full = lakeUse(t.acres, sim.lots.filter((l) => l.active), extraBoats(sim), marinaBoats(sim)), extra = Math.round(extraBoats(sim) * 100);
     h += head('Lake', 'mood') + table(row(`Water quality ${Math.round(t.water)}`, signed(mw), mw <= -3 ? 'bad' : '') +
       (d.drainLeft > 0 ? '' : row(Number.isFinite(a) ? `Boats, ${fmt(a, 1)} acres each` : 'No boats yet', signed(mb), mb < 0 ? 'bad' : '') +
         (extra ? row('Boats from your answers', `${signed(extra)}%`) : '') +
@@ -124,10 +127,9 @@ export function moneyPane() {
     h += `<div class="actions">${btn('assess', `Charge ${money(p.raised)}`)}</div>`;
   }
 
-  // The marina grant waits until a marina can be built on the map.
   const all = T.grants(sim), next = t.expansions.length;
-  const show = all.filter((x) => x.id === 'settlement' || (x.id.startsWith('expansion') && x.paid < x.parts.length && +x.id.slice(9) <= next + 1));
-  for (const g of show) h += head(g.id === 'settlement' ? 'Community grant' : t.expansions[+g.id.slice(9) - 1] ? 'Bigger lake grant' : 'Next bigger lake grant', g.open ? money(g.total) : `up to ${money(g.total)}, at ${g.opens} people`) + '<table class="grid"><tbody>' + g.parts.map((x) =>
+  const show = all.filter((x) => x.id === 'settlement' || (x.id.startsWith('expansion') && x.paid < x.parts.length && +x.id.slice(9) <= next + 1) || (x.id === 'marina' && marinaUnlocked(sim) && x.paid < x.parts.length));
+  for (const g of show) h += head(g.id === 'settlement' ? 'Community grant' : g.id === 'marina' ? 'Marina grant' : t.expansions[+g.id.slice(9) - 1] ? 'Bigger lake grant' : 'Next bigger lake grant', g.id === 'marina' ? marinaGrantHead() : g.open ? money(g.total) : `up to ${money(g.total)}, at ${g.opens} people`) + '<table class="grid"><tbody>' + g.parts.map((x) =>
     `<tr><td class="l wrap">${x.goal}</td><td>${money(x.amount)}</td><td class="${x.paid ? 's' : ''}">${x.paid ? 'Paid' : `${Math.floor(x.progress * 100)}%`}</td></tr>`).join('') + '</tbody></table>';
   return h;
 }
@@ -135,11 +137,12 @@ export function moneyPane() {
 // ---------- the monthly table's extra lines ----------
 /** [name, keys, sign]: shown only when one of the months on screen has an amount. */
 export const LEDGER_LINES = [
-  ['Grants', ['grants'], 1], ['Special charges', ['assessments'], 1], ['Borrowed', ['loanIn'], 1], ['From your answers', ['choiceIn'], 1],
+  ['Grants', ['grants'], 1], ['Special charges', ['assessments'], 1], ['Borrowed', ['loanIn'], 1], ['From your answers', ['choiceIn'], 1], ['Marina, restaurant', ['marinaIn', 'restIn'], 1],
 ];
 export const LEDGER_COSTS = [
   ['Dam upkeep', ['damUpkeep', 'inspections'], -1], ['Dam repairs', ['damOrders', 'damRepair'], -1], ['Crews', ['crews'], -1], ['Repaving', ['repave'], -1],
   ['Beach, ramp, trail', ['services', 'serviceUpkeep'], -1], ['Your answers', ['choiceOut'], -1], ['Loan payments', ['loanPay', 'loanPayoff'], -1], ['Expansion', ['expansion'], -1],
+  ['Marina, restaurant costs', ['marinaOps', 'restOut'], -1], ['New buildings', ['buildings'], -1],
 ];
 
 // ---------- news ----------
@@ -150,6 +153,11 @@ export function newsText(e) {
     case 'inspected': return `Dam inspected: ${e.rating}, ${e.grade.toLowerCase()}`;
     case 'damFailed': return `The dam failed. Repairs: ${money(e.cost)}`;
     case 'lakeFull': return 'The bigger lake is full: its lots are for sale once they have a road';
+    case 'marinaOpen': return 'The marina is open';
+    case 'pierOpen': return 'More slips are ready at the marina';
+    case 'restOpen': return 'The restaurant is open';
+    case 'restClosed': return 'The restaurant closed, the lot stands empty';
+    case 'restBack': return 'New people took over the restaurant';
     case 'refilled': return 'The lake is full again';
     case 'petition': return `Petition: ${COMPLAINTS[e.cause].toLowerCase()}`;
     case 'petitionMet': return 'Petition settled, mood up';

@@ -5,6 +5,7 @@ import {
   INCIDENT_MOOD, INCIDENT_GRACE_DAYS, BOATS_OUT, BOAT_ACRES_GOOD, BOAT_ACRES_BAD, CROWDED_MOOD, CROWDED_VALUE, WATER_MOOD, PETITION_MIN_HIT,
 } from './constants.js';
 import { storyValue, storyTraffic, storyMood } from './story.js';
+import { marinaBoats, marinaMood, marinaValue } from './marina.js';
 import { clamp, over, homes, occupied, homeValue } from './simbase.js';
 
 export const BASE_MOOD = 75;
@@ -14,7 +15,7 @@ export const COMPLAINTS = {
   water: 'No water', power: 'No power', overWater: 'Water works overloaded', overPower: 'Power link overloaded',
   rates: 'Rates are too high', road: 'The road is worn out', dam: 'The dam is in poor shape', incident: 'Waiting for a repair crew',
   assess: 'The special assessment', drained: 'The lake is empty',
-  crowded: 'Too many boats', lakeWater: 'The water is murky',
+  crowded: 'Too many boats', visitors: 'Too many visitors', lakeWater: 'The water is murky',
 };
 
 export const damGrade = (rating) => DAM_GRADES.find((g) => rating >= g.from) || DAM_GRADES[DAM_GRADES.length - 1];
@@ -34,7 +35,7 @@ export const boatsFrom = (lots) => lots.reduce((a, l) => a + (l.row === 'B' ? BO
 /** Lake acres per boat at a busy time, with the homes built so far or with `lots` all built; Infinity
  *  with no boats or no known lake size. Homes that stand empty count for half, so a crowded lake eases only partly when people leave. */
 export function acresPerBoat(sim, lots = homes(sim)) {
-  const boats = boatsFrom(lots) * Math.max(0.1, 1 + extraBoats(sim));
+  const boats = (boatsFrom(lots) + marinaBoats(sim)) * Math.max(0.1, 1 + extraBoats(sim));
   return boats && sim.town?.acres ? sim.town.acres / boats : Infinity;
 }
 /** How crowded the lake is, 0 (room for everyone) to 1. */
@@ -44,9 +45,9 @@ export const crowdMood = (acres, row = 'A') => CROWDED_MOOD[row] * crowding(acre
 export const crowdNow = (sim) => (!sim.town || sim.town.dam.drainLeft > 0 ? 0 : crowding(acresPerBoat(sim)));
 /** How busy a lake of this size gets once every one of `lots` has a home, for the planning screens
  *  (`traffic`: the share of extra boats that answers to choices have brought):
- *  { acres (per boat), crowd 0..1, word, mood (of lakefront homes), roomB (B lots that still fit before crowding starts) }. */
-export function lakeUse(lakeAcres, lots, traffic = 0) {
-  const boats = boatsFrom(lots.map((l) => ({ row: l.row }))) * Math.max(0.1, 1 + traffic), acres = boats && lakeAcres ? lakeAcres / boats : Infinity, crowd = crowding(acres);
+ *  `moored`: boats a marina adds. Returns { acres (per boat), crowd 0..1, word, mood (of lakefront homes), roomB (B lots that still fit before crowding starts) }. */
+export function lakeUse(lakeAcres, lots, traffic = 0, moored = 0) {
+  const boats = (boatsFrom(lots.map((l) => ({ row: l.row }))) + moored) * Math.max(0.1, 1 + traffic), acres = boats && lakeAcres ? lakeAcres / boats : Infinity, crowd = crowding(acres);
   return {
     acres, crowd, word: crowd === 0 ? 'fine' : crowd < BUSY_BELOW ? 'busy' : 'crowded', mood: CROWDED_MOOD.A * crowd,
     roomB: Math.max(0, Math.floor((lakeAcres / BOAT_ACRES_GOOD - boats) / BOATS_OUT.B + 1e-9)),
@@ -55,7 +56,7 @@ export function lakeUse(lakeAcres, lots, traffic = 0) {
 /** What a crowded lake leaves of a lot's property value and of buyers' interest in it, 0..1. */
 export const crowdValue = (l, crowd) => 1 - CROWDED_VALUE[rowOf(l)] * crowd;
 /** What a home and its lot are worth today: what fees, assessments and loans are worked out from. */
-export const valueNow = (sim, l, crowd = crowdNow(sim)) => homeValue(l) * crowdValue(l, crowd) * (1 + storyValue(sim));
+export const valueNow = (sim, l, crowd = crowdNow(sim)) => homeValue(l) * crowdValue(l, crowd) * (1 + storyValue(sim)) * marinaValue(sim, l);
 export function propertyValue(sim) {
   const crowd = crowdNow(sim);
   return occupied(sim).reduce((a, l) => a + valueNow(sim, l, crowd), 0);
@@ -72,6 +73,7 @@ export function moodContext(sim) {
   if (!t) return c;
   c.services = Object.keys(SERVICES).reduce((a, k) => a + (t.services[k] ? SERVICES[k].mood : 0), 0);
   c.crowd = crowdNow(sim);
+  c.marina = marinaMood(sim);
   for (const i of t.incidents) {
     if (sim.day - i.day < INCIDENT_GRACE_DAYS) continue;
     for (const id of i.lots) c.late.set(id, (c.late.get(id) || 0) + INCIDENT_MOOD);
@@ -99,6 +101,7 @@ export function moodParts(sim, l, ctx = moodContext(sim)) {
   const road = t.roads[roadKey(l)];
   if (road) add('road', roadMood(road.cond));
   add('petition', t.petitionMood);
+  for (const [key, v] of ctx.marina[rowOf(l)]) add(key, v);
   add('crowded', CROWDED_MOOD[rowOf(l)] * ctx.crowd);
   if (t.acres) add('lakeWater', waterMood(t.water));
   add('choices', t.choiceMood + storyMood(sim));

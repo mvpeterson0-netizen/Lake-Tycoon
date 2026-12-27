@@ -75,3 +75,10 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 - `src/lots.js` fills every stretch of shore it can: ordinary lots first, then whole folds and points, then odd-shaped lots in what is left (`ODD_LOT_MIN_SIZE`). `apart` lists the gaps its road does not cross.
 - `src/roadtool.js`: closes short gaps in the main road (`CLOSE_GAP_*`), lets the player draw a road between two roads (bridges up to `DRAW_BRIDGE_MAX_M`), and `rehang()` keeps each group of lots on its cheapest way out.
 - `src/names.js`, `nameui.js`, `namesmap.js`: the lake's name and its main road's name, asked once after buying, kept in `game.names` and in saves.
+
+## Marina and restaurant
+
+- `src/marina.js` holds the rules, `src/marinaplan.js` the forecast (the same rules run on a copy), `src/marinaui.js` the cards on a lakefront lot, `src/marina-art.js` the drawing, and `pierSpot` in `src/docks.js` where a pier fits over open water. State is `sim.town.marina` and `sim.town.rest`, saved with the game; older saves open without them.
+- One lakefront lot holds one pier of 10 or 20 slips; a first marina of 40 takes two lots near each other. Lots can be held off the market (`lot.held`) or bought back at `BUY_OUT_FACTOR` times their value. A lot that is built on has `lot.site` and is out of the lot business but still counts as in use when the lake grows.
+- Residents get slips before visitors. Slips add boats to the crowding rule; visitors also cost mood, most for A lots, and push what the lake is known for (`MARINA_STORY`). Eight questions in `src/choices.js` need a marina or restaurant.
+- Every price, size, unlock and grant is in `MARINA`, `MARINA_GRANT`, `RESTAURANT` and `MARINA_STORY` in `src/constants.js`. They are placeholders.

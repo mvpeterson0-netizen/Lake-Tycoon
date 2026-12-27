@@ -12,6 +12,7 @@ import {
   DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, ledgerIncome, ledgerSpent, operating, spend, capacity, homes, homesOn, full, population, townPrice, priceLot,
 } from './simbase.js';
 import { lotName } from './economy.js';
+import { growFactor } from './marina.js';
 import { moodContext, satisfaction, meanSatisfaction, mod, crowdNow, valueNow } from './mood.js';
 import { newTown, townMonth, townRequests, newTaste, drained, demandFor } from './town.js';
 
@@ -72,7 +73,7 @@ export function appeal(sim) {
 }
 /** Chance per month that a lot on the market finds a buyer. */
 export function saleRate(sim, l, townAppeal = appeal(sim), crowd = crowdNow(sim)) {
-  if (l.sold || !l.active || !l.roadOk || drained(sim)) return 0;
+  if (l.sold || !l.active || !l.roadOk || l.held || drained(sim)) return 0;
   const price = clamp(Math.pow(l.price / l.suggested, -PRICE_SENSITIVITY), 0.05, 3);
   const svc = l.water && l.power ? 1 : l.water || l.power ? 0.5 : 0.25;
   return 1 - Math.exp(-BASE_SALE_RATE * price * svc * townAppeal * demandFor(sim, l, crowd));
@@ -103,13 +104,13 @@ export function requests(sim) {
   const t = sim.rates.water + sim.rates.power;
   if (t > FAIR_RATE_TOTAL * 1.4 && homes(sim).length) out.push({ kind: 'rates', text: 'Residents say rates are too high' });
   for (const l of homes(sim)) if (l.home.occupied && l.home.unhappy >= 2) out.push({ kind: 'unhappy', lot: l.id, text: `Lot ${lotName(l)} may move out` });
-  for (const l of sim.lots) if (l.active && !l.sold && l.roadOk && l.listedMonths >= 6 && l.price > l.suggested * 1.25) out.push({ kind: 'price', lot: l.id, text: `Lot ${lotName(l)} priced high, not selling` });
+  for (const l of sim.lots) if (l.active && !l.sold && l.roadOk && !l.held && l.listedMonths >= 6 && l.price > l.suggested * 1.25) out.push({ kind: 'price', lot: l.id, text: `Lot ${lotName(l)} priced high, not selling` });
   if (!sim.town) return out;
   const urgency = { unhappy: 75, water: 65, power: 65, capacity: 55, rates: 50, costs: 40, nearfull: 35, price: 20 };
   return [...townRequests(sim), ...out.map((q) => ({ urgency: urgency[q.kind], ...q }))].sort((a, b) => b.urgency - a.urgency);
 }
 
-const lotsOnMarket = (sim) => sim.lots.filter((l) => l.active && !l.sold && l.roadOk);
+const lotsOnMarket = (sim) => sim.lots.filter((l) => l.active && !l.sold && l.roadOk && !l.held);
 /** Occasional offers from buyers: take the money now at a lower price, or keep waiting for the asking price. They expire. */
 function makeOffer(sim, m) {
   if (sim.offers.length >= 2 || sim.rng() > 0.3) return;
@@ -141,7 +142,7 @@ export function monthStep(sim) {
 
   const townAppeal = appeal(sim), crowd = crowdNow(sim); // the same all through the buyers' turn: no home changes in it
   for (const l of sim.lots) { // buyers
-    if (!l.active || l.sold || !l.roadOk) continue;
+    if (!l.active || l.sold || !l.roadOk || l.held) continue;
     if (rng() < saleRate(sim, l, townAppeal, crowd)) {
       l.sold = true; l.soldFor = l.price; sim.cash += l.price; sim.ledger.lotSales += l.price; r.sold++;
       sim.events.push({ type: 'sold', lot: l.id });
@@ -162,7 +163,7 @@ export function monthStep(sim) {
     if (h.occupied) {
       h.unhappy = sat < LEAVE_SAT ? h.unhappy + 1 : 0;
       if (h.unhappy >= LEAVE_MONTHS) { h.occupied = false; h.unhappy = 0; r.movedOut += RESIDENTS[h.level - 1]; }
-      else if (sat >= GROW_SAT && h.level < maxLevel(l) && rng() < GROW_CHANCE) { h.level++; r.grew++; }
+      else if (sat >= GROW_SAT && h.level < maxLevel(l) && rng() < GROW_CHANCE * growFactor(sim, l)) { h.level++; r.grew++; }
     } else if (sat >= MOVE_IN_SAT && rng() < 0.3 * appeal(sim)) { h.occupied = true; r.movedIn += RESIDENTS[h.level - 1]; }
   }
   const occ = homes(sim).filter((l) => l.home.occupied), crowdedNow = crowdNow(sim);

@@ -12,7 +12,7 @@ import { drawDam } from './art.js';
 import { growDam, growLake, growHeight, suggestDam, fillingWater, growBill, oldDamCost, padMask } from './grow.js';
 import { shoreLoops } from './lots.js';
 import {
-  addB, dropB, setAllB, layB, bLotsHtml, dockOf, missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
+  addB, dropB, setAllB, layB, bLotsHtml, dockOf, spotOf, slipsFor, missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
   game, money, startEstimate, borrowAndBuild, applyPrices, syncServices, prepRoads, checkFlood, layoutPlat, buy, buildTo, setLotPrice, setPriceFactor, pick, toggleItem, drawPlat,
   budgetDam, budgetLots, kpis, lotsTable, pickCard, presetChips, frontageLabel, resetGame,
   LOT_MIN_FT, LOT_MAX_FT,
@@ -24,6 +24,7 @@ import { tool, startTool, stopTool, toolTap, addDrawn, removeDrawn, toolCard, dr
 import { drawNames } from './namesmap.js';
 import { askName, offerNames, closeNaming } from './nameui.js';
 import { escapeHtml } from './names.js';
+import { shoreAct } from './marinaui.js';
 import { townPane, damPane, moneyPane, townAct, newsText, askKey } from './townui.js';
 import { apply as applySave, unrle } from './save.js';
 import { DAYS_PER_YEAR, REAL_SECONDS_PER_YEAR } from './constants.js';
@@ -898,6 +899,7 @@ function pickAction(ev) {
   if (act === 'undraw') removeDrawn(game.links[sel.id]);
   if (act === 'nameroad') askName('road', named);
   if (act === 'priceReset') setLotPrice(sel.id, null);
+  if (act.startsWith('shore-') && sel.type === 'lot') { shoreAct(act.slice(6), sel.id); syncServices(); }
   refreshPanel();
 }
 $('pick').addEventListener('click', pickAction);
@@ -1008,7 +1010,7 @@ function frame(t) {
 }
 requestAnimationFrame(frame);
 window.__game = game; // tests and debugging
-window.__plan = { dockOf, setAllB, addB, dropB, layB, dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, planGrowth, tapDam: (x, y) => newDam(x, y), advance: (d) => { const m = advance(game.sim, d); if (m.length) { applyPrices(); showFill(); } refreshPanel(); return m; }, refresh: () => refreshPanel() };
+window.__plan = { dockOf, spotOf, slipsFor, setAllB, addB, dropB, layB, dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, planGrowth, tapDam: (x, y) => newDam(x, y), advance: (d) => { const m = advance(game.sim, d); if (m.length) { applyPrices(); showFill(); } refreshPanel(); return m; }, refresh: () => refreshPanel() };
 
 // ---------- entry ----------
 export async function openSite(lat, lon) {
