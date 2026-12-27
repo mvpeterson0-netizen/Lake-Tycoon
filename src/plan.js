@@ -284,11 +284,18 @@ function closeRing(ends) {
     if (!e.pts && pts.reduce((a, p, i) => (i ? a + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0), 0) > 2.5 * to.d + 12) continue; // never a long swing
     const l = { batch: g.n, id: game.links.length, pts, run: -1, parent: { type: 'seg', id: old.id }, attachPiece: e.piece, planned: true, built: false, active: true, ring: true, loop: true, via: [], join: null, ctrlIdx: [0, pts.length - 1] };
     ontoDams(l);
+    if (e.pts && wetOf(l.pts) > 6) continue; // a plain line over open water is no road
     measure(l);
     l.suggested = snapshot(l);
     game.links.push(l);
   }
 }
+/** Cells of a road in the water, off the dam. */
+const wetOf = (pts, { water, wall } = game.net, n = game.dem.n) => pts.reduce((c, [x, y], i) => {
+  if (!i) return c;
+  const k = Math.round((y + pts[i - 1][1]) / 2) * n + Math.round((x + pts[i - 1][0]) / 2);
+  return water[k] && !wall[k] ? c + Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1]) : c;
+}, 0);
 /** Cells of the public roads that stay dry. */
 export function publicRoads(dem, water) {
   const m = rasterPolys(dem.n, (dem.roads || []).map(roadLine), 1.3);
@@ -1474,7 +1481,7 @@ export function fitTown(dem, lake, wallCells) {
     for (const l of game.links) if (l.active) mark(l, -2 - l.id);
     for (const s of game.segs) if (s.active) mark(s, s.id);
   };
-  reconnect(new Set(served.map((v) => game.lots[v.id]).map((l) => (l.link != null ? null : game.segs[l.seg].run)).filter((r) => r != null)), (runs) => {
+  reconnect(new Set(lots.map((l) => (l.link != null ? null : game.segs[l.seg].run)).filter((r) => r != null)), (runs) => { // lots whose road is still to be built need a way out too
     markAll();
     return routeNetwork({
       n, cell, elev: dem.elev, acc, level: g.level, water: lake.water, wall, noBuild: hard, lotMask: hard, existing, own, linkBase: game.links.length,

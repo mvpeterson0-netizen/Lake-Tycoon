@@ -26,7 +26,7 @@ export function overDam(pts, dam, { n, water, wall, avoid = () => false }) {
   let w0 = -1, w1 = -1;
   for (let d = 0; d <= L; d += 0.5) {
     const [x, y] = crest(d);
-    if ([1.5, 2.5].some((k) => wet(x + dam.n.x * k, y + dam.n.y * k))) { if (w0 < 0) w0 = d; w1 = d; }
+    if ([1.5, 2.5, -1.5, -2.5].some((k) => wet(x + dam.n.x * k, y + dam.n.y * k))) { if (w0 < 0) w0 = d; w1 = d; }
   }
   if (w0 < 0) return null;
   const flip = along(P[i0]) > along(P[i1]);

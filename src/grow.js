@@ -11,9 +11,41 @@ import { inPoly } from './art.js';
 export function growDam(dem, level, x, y, snap = 30) {
   const [sx, sy] = snapToValley(dem, Math.round(x), Math.round(y), snap), floor = dem.elev[sy * dem.n + sx];
   if (floor >= level - 0.5) return null;
-  const d = placeDam(dem, sx, sy, level - floor + FREEBOARD_M + 1.5, 150, snap);
+  const d = straighten(dem, placeDam(dem, sx, sy, level - floor + FREEBOARD_M + 1.5, 150, snap), sx, sy, level + FREEBOARD_M);
   d.auto = true;
   return d;
+}
+/** In a river bend "square to the stream" can run along the valley, not across it, and end on a knoll the water gets round. Then the dam turns to the
+ *  narrowest way across: both ends on ground above `top` that stays above it. A dam that already holds and is not much longer stays as it is. */
+function straighten(dem, dam, cx, cy, top) {
+  const { n, elev } = dem, high = (x, y) => x >= 1 && y >= 1 && x < n - 1 && y < n - 1 && elev[Math.round(y) * n + Math.round(x)] > top;
+  const holds = (ux, uy) => { // cells from the stream to lasting high ground, or 0
+    for (let k = 4; k < 150; k++) if ([0, 2, 4, 7, 10].every((j) => high(cx + ux * (k + j), cy + uy * (k + j)))) return k;
+    return 0;
+  };
+  const ways = [];
+  for (let i = 0; i < 24; i++) {
+    const t = (i * Math.PI) / 24, ux = Math.cos(t), uy = Math.sin(t), ka = holds(ux, uy), kb = ka && holds(-ux, -uy);
+    if (kb) ways.push({ ux, uy, ka, kb, len: ka + kb });
+  }
+  if (!ways.length) return dam;
+  const best = ways.reduce((p, q) => (q.len < p.len ? q : p));
+  const w = Math.hypot(dam.b.x - dam.a.x, dam.b.y - dam.a.y), vx = (dam.b.x - dam.a.x) / w, vy = (dam.b.y - dam.a.y) / w;
+  const past = (e, s) => [0, 2, 4, 7, 10].every((j) => high(e.x + s * vx * j, e.y + s * vy * j));
+  const wall = past(dam.a, -1) && past(dam.b, 1) && w <= 1.5 * best.len ? dam
+    : { a: { x: cx + best.ux * best.ka, y: cy + best.uy * best.ka }, b: { x: cx - best.ux * best.kb, y: cy - best.uy * best.kb } };
+  // which side is upstream: away from where the stream has got to once it is well clear of the wall
+  const l = Math.hypot(wall.b.x - wall.a.x, wall.b.y - wall.a.y), nx = -(wall.b.y - wall.a.y) / l, ny = (wall.b.x - wall.a.x) / l, { recv } = hydrology(dem);
+  let side = 0;
+  for (let c = cy * n + cx, k = 0; c >= 0 && k < 400 && Math.abs(side) < 12; c = recv[c], k++) side = ((c % n) - cx) * nx + (((c / n) | 0) - cy) * ny;
+  return { ...wall, n: side > 0 ? { x: -nx, y: -ny } : { x: nx, y: ny } };
+}
+/** Which side of a dam the water stands on is read from the drainage, which a flat river can get wrong. The side that holds today's lake is right. */
+export function facing(dem, dam, level, old) {
+  const fine = (d) => ['ok', 'edge', 'small'].includes(growLake(dem, d, level, old).status);
+  if (fine(dam)) return dam;
+  const other = { ...dam, n: { x: -dam.n.x, y: -dam.n.y } };
+  return fine(other) ? other : dam;
 }
 /** How tall a dam here must be to hold the lake's level, in metres of water. */
 export const growHeight = (dem, dam, level) => level - damBaseElevation(dem, dam);
@@ -68,6 +100,18 @@ function wayOut(dem, dam, water) {
       path.push([c % n, (c / n) | 0]);
     }
   }
+  if (!rim.length) return [];
+  // On a flat river the elevation data does not tell which way it runs: then the shortest way over the water to that place will do.
+  const back = new Int32Array(n * n).fill(-1), queue = [rim[0]];
+  back[rim[0]] = rim[0];
+  for (let q = 0; q < queue.length; q++) for (const d of [-1, 1, -n, n]) {
+    const c = queue[q], j = c + d;
+    if (at.has(j)) {
+      const path = [];
+      for (let k = c; ; k = back[k]) { path.push([k % n, (k / n) | 0]); if (back[k] === k) return path; }
+    }
+    if (water[j] && back[j] < 0) { back[j] = c; queue.push(j); }
+  }
   return [];
 }
 /** An upper dam for a lake that would run too far up its valley: a second wall that ends it. Tried every `step` cells up the stream; keeps
@@ -77,7 +121,7 @@ export function upperDam(dem, dam, level, old = null, budget = Infinity, extra =
   let best = null, cheap = null;
   const path = wayOut(dem, dam, growLake(dem, dam, level, none).water);
   for (let k = step; k < path.length; k += step) {
-    const up = growDam(dem, level, ...path[k], 2);
+    const up = growDam(dem, level, ...path[k], 12);
     if (!up) break; // the stream bed is above the water from here on
     const l = growLake(dem, { ...dam, up }, level, none);
     if (l.status === 'edge') break; // round the end of the wall, or a side valley that leaves the survey: further up is no better
@@ -101,6 +145,7 @@ export function suggestDam(dem, dam, level, old, budget, extra = () => 0, step =
     if (!d) continue;
     if (dam.up) d.up = { ...copyDam(dam.up), built: true }; // it still ends the lake up the valley
     let l = growLake(dem, d, level, old);
+    if (l.status === 'apart' || l.status === 'leak') { Object.assign(d, facing(dem, d, level, old)); l = growLake(dem, d, level, old); }
     if (l.status === 'edge' && upper && !d.up && tries++ < 5) {
       const u = upperDam(dem, d, level, old, budget, extra, 40);
       if (u) { d.up = u.up; l = growLake(dem, d, level, old); }

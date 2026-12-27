@@ -9,7 +9,7 @@ import { drawOverlays } from './overlay.js';
 import { createGround } from './ground.js';
 import { sitePhoto, aroundPhoto, PHOTO_CREDIT } from './photo.js';
 import { drawDam } from './art.js';
-import { growDam, growLake, growHeight, suggestDam, upperDam, fillingWater, growBill, oldDamCost, padMask } from './grow.js';
+import { growDam, facing, growLake, growHeight, suggestDam, upperDam, fillingWater, growBill, oldDamCost, padMask } from './grow.js';
 import { shoreLoops } from './lots.js';
 import {
   addB, dropB, setAllB, layB, bLotsHtml, dockOf, spotOf, slipsFor, missingFor, linkHandles, dragHandle, removeVia, restoreSuggested,
@@ -312,7 +312,7 @@ let moving = 'low'; // which dam a tap on the map moves
 let noUpper = false; // the player took the upper dam away: do not put it back by itself
 const levelNow = () => (game.growing ? game.growing.level : damBaseElevation(dem, dam) + curFt * M_PER_FT);
 function showUpper() {
-  const up = dam?.up && !dam.up.built, offer = dam && !dam.up && lake?.status === 'edge' && dem.size >= SITE_MAX_M;
+  const up = dam?.up && !dam.up.built, offer = noUpper && dam && !dam.up && lake?.status === 'edge' && dem.size >= SITE_MAX_M;
   if (!up) moving = 'low';
   const chip = (id, text) => `<button class="chip${moving === id ? ' on' : ''}" data-dam="${id}">${text}</button>`;
   $('dam-which').innerHTML = up ? chip('low', 'Lower dam') + chip('up', 'Upper dam') + chip('off', 'Remove upper') : offer ? chip('add', 'Add an upper dam') : '';
@@ -323,7 +323,7 @@ async function addUpper() {
   await paint();
   const g = game.growing, u = upperDam(dem, dam, levelNow(), g?.oldWater, g ? growBudget() : game.grant, (l) => checkFlood(dem, l).moveCost);
   setBusy(null);
-  if (!u) { render(); return; }
+  if (!u) { noUpper = true; render(); $('warn').textContent = 'The lake runs past the largest survey and no upper dam fits. Move the dam up the valley.'; return; }
   dam = { ...dam, up: u.up };
   wallMask = damCells(dem, dam);
   render();
@@ -458,10 +458,11 @@ async function newDam(cx, cy) {
   }
   noUpper = false;
   if (game.growing) {
-    const d = growDam(dem, game.growing.level, cx, cy);
+    let d = growDam(dem, game.growing.level, cx, cy);
     setBusy(null);
     if (!d) { notice('The ground there is above the water already.'); return; }
     if (home.dam.up) d.up = { ...copyDam(home.dam.up), built: true };
+    d = facing(dem, d, game.growing.level, game.growing.oldWater);
     dam = d;
     wallMask = damCells(dem, dam);
     render();
@@ -519,7 +520,11 @@ let noticeTimer = 0;
 function notice(msg) {
   $('warn').textContent = msg;
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => (dam ? render() : renderNoDam(NO_DAM_MSG)), 3500);
+  noticeTimer = setTimeout(() => {
+    if (game.phase !== 'dam') $('warn').textContent = ''; // the lots are being planned by now: working out the dam again would wipe them
+    else if (dam) render();
+    else renderNoDam(NO_DAM_MSG);
+  }, 3500);
 }
 
 /** Fetch more terrain around the same centre and keep everything where it is. */
