@@ -176,7 +176,6 @@ export const GRANT_HOMES_SHARE = 0.9;      // "homes on 90% of lots"
 export const SETTLEMENT_GRANT = { opens: 50, total: 45000 };
 export const EXPANSION_GRANT_SHARE = 0.25; // of the new dam's cost
 export const EXPANSION_GRANTS = [{ opens: 60, max: 250000 }, { opens: 150, max: 500000 }, { opens: 300, max: 750000 }, { opens: 600, max: 1000000 }];
-export const MARINA_GRANT = { opens: 300, total: 360000, months: 36 };
 export const RANKS = [{ pop: 0, name: 'New lake' }, { pop: 50, name: 'Settlement' }, { pop: 150, name: 'Village' }, { pop: 300, name: 'Town' }, { pop: 600, name: 'Lake city' }];
 // Dam
 export const DAM_START_RATING = 80, DAM_INSPECTION_COST = 2000;
@@ -217,3 +216,27 @@ export const STORY_MOOD = { trust: 5, buzz: [-2, -1] };                         
 export const STORY_WATER = { green: [10, 12] };                                      // points the natural water quality moves
 export const STORY_FISH_WATER = 0.03;      // fishing gained or lost a month in very clear or murky water
 export const FOLLOW_KEEP_MONTHS = 14;      // a follow-up question that finds no quiet month by then is dropped
+// ---- The marina and the restaurant (marina.js). ALL FIRST GUESSES, tuned in simulations at an older town size: rerun when town sizes change. ----
+export const MARINA = {
+  opens: 150,                              // people the town must have had
+  months: 6,                               // to build
+  base: 120000, pierBase: 20000, perSlip: 6000, // building, ramp and parking; a later pier; each slip
+  sizes: [10, 20, 40], perPier: 20, maxSlips: 200, // one lakefront lot holds one pier
+  rent: 100, rents: [0.75, 1, 1.4], rentSensitivity: 1.5, // $ a month at the fair rate; the player's choices; how fast demand falls as rent rises
+  store: 30, upkeep: 500, upkeepPerSlip: 10, // $ a month: fuel and store takings per rented slip; running costs
+  wantB: 0.4, wantA: 0.05,                 // share of homes that want a slip at the fair rate
+  visitorsPerAcre: 0.45, crowdPutsOff: 0.8, visitorsLike: { fish: 0.3, buzz: 0.2 }, // visitors who want one per lake acre; less when crowded; more or fewer by what the lake is known for
+  fillShare: 0.25,                         // of the gap between wanted and rented slips closed each month
+  residentBoats: 0.05, visitorBoats: 0.15, // boats out at a busy time per slip, on top of the home's own
+  moodA: 1, moodB: 4, visitorMood: { A: -8, B: -3 }, // open marina (B: when everyone who wants a slip has one); every slip let to visitors
+  valueB: 0.05, growB: 1.5,                // B homes: extra value, and how much faster they add people
+};
+export const MARINA_GRANT = { opens: MARINA.opens, share: 0.25, max: 90000, months: 12 };
+export const RESTAURANT = {
+  opens: 100, months: 6, cost: 120000,
+  perPerson: 45, perSlip: 70, passing: 1500, margin: 0.35, fixed: 3000, buzz: 0.2, // sales a month; share kept; fixed costs; swing with how lively the lake is
+  startRepute: 0.85, reputeMin: 0.65, reputeMax: 1.3, reputeSwing: 0.16, reputePull: 0.08, // sales are multiplied by the reputation, which drifts
+  lease: 500, closeYear: 0.12, quitAfter: 6, letMonths: 4, // rented out: $ a month, chance a year of closing, losing months before giving up, months empty at least
+  mood: 3, emptyMood: -2,
+};
+export const MARINA_STORY = { visitors: { buzz: 0.08, fish: -0.03 }, restaurant: { buzz: 0.03 } }; // pushes a month on what the lake is known for
