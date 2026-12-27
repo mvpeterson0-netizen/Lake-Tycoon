@@ -4,7 +4,7 @@
 // `promise`; sway what the lake is known for (`known`, hidden: see story.js); bring a `next` question later ('id' or ['id', chance]);
 // or be a `gamble` settled `after` some months, with everything above in `win` and `lose` plus a few words to `say`.
 // The last answer is what happens when nobody answers in time.
-// Mod keys: sales, traffic, incidents, powerCost, fees, runoff (shares, 0.1 = 10% more), damCover (share of a failure bill paid),
+// Mod keys: sales, traffic, incidents, powerCost, fees, runoff (shares, 0.1 = 10% more), marinaName and restName (stars on what the rating heads for), damCover (share of a failure bill paid),
 // income ($ a month, may be negative). Amounts grow with the number of homes (c.h). All numbers are first guesses.
 // `follow: [from, to]` marks a question that only comes after another one, that many months later. `draw` makes a question likelier
 // as the lake gets known for something. c.k holds the lake's scores when the question was asked.
@@ -18,7 +18,7 @@ const good = (c, name) => Math.max(0, k(c, name));
 /** Chance that a gamble goes well: `base`, plus so much per point of each score. */
 const odds = (c, base, by) => Math.max(0.12, Math.min(0.92, Object.entries(by).reduce((a, [n, w]) => a + k(c, n) * w, base)));
 
-/** when(s): s = { homes, unsold, water, crowded, pop, damCost, promise, fish, buzz, trust, green, slips, slipsFull, visitors (slips rented), eats (a restaurant is open) }. `lots` = households the question is about. */
+/** when(s): s = { homes, unsold, water, crowded, pop, damCost, promise, fish, buzz, trust, green, slips, slipsFull, visitors (slips rented), eats (a restaurant is open), dockStars, foodStars (their ratings, 0 when there is none or somebody else runs it), piers (condition of the piers) }. `lots` = households the question is about. */
 export const CHOICES = {
   // ---------- the shore and the water ----------
   weeds: { title: 'Weeds along the shore', rest: 16, weight: 3, when: (s) => s.water < 74, options: (c) => [
@@ -257,19 +257,19 @@ export const CHOICES = {
 
   // ---------- the marina and the restaurant ----------
   fuelspill: { title: 'Fuel leaked at the marina', rest: 40, weight: 2, when: (s) => s.slips >= 6, options: (c) => [
-    { label: 'Call a cleanup crew', cash: -per(c, 900, 25), mood: 0.5, known: { green: 1, trust: 1 } },
+    { label: 'Call a cleanup crew', cash: -per(c, 900, 25), mood: 0.5, mods: { marinaName: [0.1, 6] }, known: { green: 1, trust: 1 } },
     { label: 'Soak it up yourself', cash: -per(c, 150, 4), gamble: { chance: odds(c, 0.55, { green: 0.03 }), after: 1, text: 'Fuel leak', win: { say: 'caught in time' }, lose: { water: -5, known: { fish: -2, green: -1 }, say: 'it reached the shore' } } },
-    { label: 'Keep quiet', water: -4, known: { trust: -1.5, green: -1.5, fish: -1 } }] },
+    { label: 'Keep quiet', water: -4, mods: { marinaName: [-0.4, 8] }, known: { trust: -1.5, green: -1.5, fish: -1 } }] },
   slipline: { title: 'More people want slips than you have', rest: 24, weight: 3, when: (s) => s.slipsFull, options: (c) => [
     { label: 'Residents first', mood: 1, known: { trust: 1.5, buzz: -0.5 } },
-    { label: 'Sell places in the line', cash: per(c, 900, 18), mood: -2, known: { trust: -1.5 } },
-    { label: 'Draw names', mood: 1.5, known: { buzz: 0.5 } }] },
+    { label: 'Sell places in the line', cash: per(c, 900, 18), mood: -2, mods: { marinaName: [-0.3, 10] }, known: { trust: -1.5 } },
+    { label: 'Draw names', mood: 1.5, mods: { marinaName: [0.1, 8] }, known: { buzz: 0.5 } }] },
   wakes: { title: 'Visitors race past the docks', rest: 26, weight: 2.5, draw: { buzz: 0.06 }, when: (s) => s.visitors >= 5, options: (c) => [
     { label: 'Pay for a lake patrol', cash: -per(c, 500, 16), mood: 2, mods: { traffic: [-0.05, 18] }, known: { trust: 1, green: 0.5 } },
     { label: 'Slow zone near shore', mood: 0.5, mods: { traffic: [-0.08, 18] }, known: { buzz: -1 } },
     { label: 'Let them have fun', mood: -2, mods: { sales: [0.1, 6] }, known: { buzz: 1.5, fish: -1 } }] },
   boatshow: { title: 'A dealer wants a boat show at the marina', rest: 30, weight: 2, draw: { buzz: 0.08 }, when: (s) => s.slips >= 10, options: (c) => [
-    { label: 'Host the weekend', cash: per(c, 1200, 30), mood: -1, mods: { traffic: [0.25, 1] }, known: { buzz: 1.5 }, next: ['demo', 0.6] },
+    { label: 'Host the weekend', cash: per(c, 1200, 30), mood: -1, mods: { traffic: [0.25, 1], marinaName: [0.3, 10] }, known: { buzz: 1.5 }, next: ['demo', 0.6] },
     { label: 'Old wooden boats only', cash: -per(c, 300, 8), mood: 2, mods: { sales: [0.1, 3] }, known: { green: 0.5, trust: 0.5 } },
     { label: 'No show', known: { buzz: -0.5 } }] },
   demo: { title: 'The dealer wants to keep demo boats here', why: 'The show sold well', follow: [2, 6], rest: 48, options: (c) => [
@@ -277,17 +277,30 @@ export const CHOICES = {
     { label: 'Only if residents ride free', mood: 1.5, mods: { traffic: [0.05, 24] }, known: { trust: 1 } },
     { label: 'No', known: { buzz: -0.5 } }] },
   deckband: { title: 'The restaurant wants live music', rest: 28, weight: 3, draw: { buzz: 0.06 }, when: (s) => s.eats, options: (c) => [
-    { label: 'Every weekend', cash: per(c, 500, 12), mood: -1.5, known: { buzz: 2 }, next: ['deckbandlate', 0.6] },
-    { label: 'Once a month, early', mood: 1.5, known: { buzz: 0.5 } },
+    { label: 'Every weekend', cash: per(c, 500, 12), mood: -1.5, mods: { restName: [0.3, 12] }, known: { buzz: 2 }, next: ['deckbandlate', 0.6] },
+    { label: 'Once a month, early', mood: 1.5, mods: { restName: [0.15, 12] }, known: { buzz: 0.5 } },
     { label: 'Keep it quiet', mood: 0.5, known: { buzz: -1, green: 0.5 } }] },
   deckbandlate: { title: 'The band plays past midnight', why: 'Every weekend on the deck', follow: [2, 7], rest: 24, options: (c) => [
     { label: 'Build a sound wall', cash: -per(c, 1200, 20), mood: 1, known: { trust: 1 } },
     { label: 'Music off at ten', mood: 1, known: { buzz: -1 } },
     { label: 'Let them play', mood: -2.5, mods: { sales: [0.1, 6] }, known: { buzz: 1.5, trust: -1 } }] },
   fishfry: { title: 'Friday fish fry at the restaurant', rest: 30, weight: 2, draw: { fish: 0.08 }, when: (s) => s.eats, options: (c) => [
-    { label: 'Serve fish from the lake', cash: per(c, 400, 10), mood: 1.5, known: { fish: -1.5, buzz: 0.5 } },
-    { label: 'Free for residents once', cash: -per(c, 250, 10), mood: 2.5, known: { trust: 1.5 } },
+    { label: 'Serve fish from the lake', cash: per(c, 400, 10), mood: 1.5, mods: { restName: [0.2, 8] }, known: { fish: -1.5, buzz: 0.5 } },
+    { label: 'Free for residents once', cash: -per(c, 250, 10), mood: 2.5, mods: { restName: [0.15, 8] }, known: { trust: 1.5 } },
     { label: 'Not now' }] },
+
+  loose: { title: 'A boater fell through a loose board', rest: 30, weight: 5, when: (s) => s.piers < 55, options: (c) => [
+    { label: 'Pay the doctor and fix it', cash: -per(c, 1500, 30), mood: 0.5, mods: { marinaName: [0.1, 6] }, known: { trust: 1 } },
+    { label: 'Fix the board', cash: -per(c, 200, 4), mods: { marinaName: [-0.3, 8] }, gamble: { chance: odds(c, 0.6, { trust: 0.05 }), after: 2, text: 'The fall on the pier', win: { say: 'nobody sued' }, lose: { cash: -per(c, 2200, 60), say: 'you settled out of court' } } },
+    { label: 'Put up a sign', mood: -1.5, mods: { marinaName: [-0.6, 12] }, known: { trust: -1 } }] },
+  critic: { title: 'A food writer is coming to dinner', rest: 40, weight: 3, when: (s) => s.foodStars >= 3.2, options: (c) => [
+    { label: 'Cook something special', cash: -per(c, 600, 6), gamble: { chance: Math.max(0.15, Math.min(0.9, 0.35 + ((c.stars || 3.3) - 3) * 0.5)) /* the better the restaurant, the better the odds */, after: 1, text: 'The review', win: { mods: { restName: [0.6, 14] }, known: { buzz: 1 }, say: 'a glowing review' }, lose: { mods: { restName: [-0.3, 8] }, say: 'slow and overpriced, it said' } } },
+    { label: 'Serve the usual', gamble: { chance: 0.5, after: 1, text: 'The review', win: { mods: { restName: [0.25, 10] }, say: 'honest food, it said' }, lose: { mods: { restName: [-0.15, 6] }, say: 'nothing special, it said' } } },
+    { label: 'Say you are full' }] },
+  cook: { title: 'Your cook has another offer', rest: 34, weight: 2.5, when: (s) => s.foodStars > 0, options: (c) => [
+    { label: 'Pay a bonus', cash: -per(c, 2400, 8), mods: { restName: [0.15, 12] }, known: { trust: 0.5 } },
+    { label: 'Let them go', mods: { restName: [-0.45, 7] } },
+    { label: 'Promote the assistant', gamble: { chance: 0.5, after: 2, text: 'The new cook', win: { mods: { restName: [0.3, 14] }, say: 'guests love the new dishes' }, lose: { mods: { restName: [-0.5, 8] }, say: 'orders come out cold' } } }] },
 
   // ---------- business ----------
   tower: { title: 'Phone company wants a tower', rest: 96, weight: 1, when: (s) => s.homes >= 10, options: (c) => [
@@ -336,7 +349,7 @@ const usd = (v) => {
   const a = Math.abs(v);
   return `${v < 0 ? '-' : '+'}$${a >= 1000 ? `${(a / 1000).toFixed(1).replace('.0', '')}k` : a}`;
 };
-const MOD_TEXT = { sales: ['lots sell faster', 'lots sell slower'], traffic: ['more boats', 'fewer boats'], incidents: ['more breakdowns', 'fewer breakdowns'], fees: ['more fees', 'less in fees'], runoff: ['more runoff', 'less runoff'] };
+const MOD_TEXT = { sales: ['lots sell faster', 'lots sell slower'], traffic: ['more boats', 'fewer boats'], incidents: ['more breakdowns', 'fewer breakdowns'], marinaName: ['boaters talk well of the marina', 'boaters complain'], restName: ['guests talk well of the food', 'guests complain'], fees: ['more fees', 'less in fees'], runoff: ['more runoff', 'less runoff'] };
 const chanceText = (p) => (p >= 0.72 ? 'should go well' : p >= 0.45 ? 'could go either way' : 'a long shot');
 /** What an answer plainly does, in short words: money exactly, the rest roughly. What it leads to later, and what it does to the
  *  lake's name, is left for the player to find out. */

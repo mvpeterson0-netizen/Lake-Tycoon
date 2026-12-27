@@ -63,6 +63,7 @@ header { display:flex; align-items:stretch; background:var(--paper); border-bott
 #ground, #water, #view, #air { position:absolute; inset:0; width:100%; height:100%; }
 #view { touch-action:none; cursor:crosshair; }
 #water, #air { pointer-events:none; }
+#stage.flat { isolation:isolate; }
 #stage.flat #water { z-index:0; } /* without WebGL the lake is painted on the map itself, so boats go on top of it */
 #stage.flat #view { z-index:-1; }
 #zoomctl { position:absolute; top:8px; right:8px; display:flex; flex-direction:column; }
@@ -213,6 +214,8 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 
 /* planning a bigger lake: the dam's height follows from where it stands */
 #site.growing #height { display:none; }
+#dam-which:empty { display:none; }
+#dam-which .chip { font-size:11px; min-height:34px; }
 .req.grow { border-left-color:#3d7ea8; }
 
 /* price buttons, naming, the road tool */
@@ -245,3 +248,8 @@ button.val:focus-visible { outline:2px solid #2b7fd0; outline-offset:1px; }
 .lotsteps { display:flex; border-bottom:1px solid var(--rule); font-size:11px; color:var(--soft); } .lotsteps span { flex:1 1 0; text-align:center; padding:4px 0; border-right:1px solid var(--rule); } .lotsteps span:last-child { border-right:0; }
 .lotsteps .done { background:#e6efe9; color:var(--ink); } .lotsteps .now { background:#ffe89a; color:var(--ink); font-weight:650; }
 table.finish td { vertical-align:middle; } table.finish button { min-height:28px; padding:2px 8px; }
+.actions.stay { position:sticky; bottom:0; z-index:1; background:var(--paper); border-top:1px solid var(--rule); }
+.chips.named > span { flex:0 0 62px; align-self:center; padding:0 0 0 8px; font-size:12px; color:var(--soft); }
+.chips.named > span + .chip { border-left:1px solid var(--rule); }
+.ttl .good, .makes .good { color:var(--good); } .ttl .bad, .makes .bad { color:var(--bad); }
+.makes { margin-left:auto; align-self:center; font-size:12px; }

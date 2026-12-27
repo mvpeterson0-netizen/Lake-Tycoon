@@ -166,17 +166,17 @@ export function createLively(water, air) {
   function direct(s) { // tell the boats of a show what to do next
     for (const b of s.boats) {
       if (b.still || b.path || b.wait > 0) continue;
-      const go = (c) => { if (c >= 0) fleet.sail(b, c); };
+      const go = (c) => c >= 0 && fleet.sail(b, c) === true; // false when it has to wait its turn
       if (s.scene === 'patrol') go(fleet.somewhere('runabout'));
       else if (s.scene === 'festival') { if (!b.there) { const c = fleet.openNear(b.spot[0], b.spot[1], 2); if (Math.hypot(b.x - b.spot[0], b.y - b.spot[1]) < 1.8) b.there = true; else go(c); } } else if (s.scene === 'tournament') {
         if (s.share < 0.1) continue; // lined up for the start
         if (s.share > 0.8) { if (Math.hypot(b.x - b.spot[0], b.y - b.spot[1]) > 1.9) go(fleet.openNear(b.spot[0], b.spot[1], 2)); continue; }
-        if (b.fished) { b.fished = false; go(fleet.somewhere('bass', fleet.nav.main, heart(), 45)); } else if (b.sent) { b.fished = true; b.wait = 9 + fleet.random() * 16; } else { b.sent = true; go(fleet.somewhere('bass', fleet.nav.main, heart(), 45)); }
+        if (b.fished) b.fished = !go(fleet.somewhere('bass', fleet.nav.main, heart(), 45)); else if (b.sent) { b.fished = true; b.wait = 9 + fleet.random() * 16; } else b.sent = go(fleet.somewhere('bass', fleet.nav.main, heart(), 45));
       } else if (s.scene === 'stocking') {
-        if (b.sent) { s.drops.push({ x: b.x, y: b.y, t }); b.sent = false; b.wait = 4; } else { b.sent = true; go(fleet.somewhere('kayak')); }
+        if (b.sent) { s.drops.push({ x: b.x, y: b.y, t }); b.sent = false; b.wait = 4; } else b.sent = go(fleet.somewhere('kayak'));
       } else if (s.patches) {
         const left = s.patches.filter((p) => !p.done && p.cell >= 0 && fleet.nav.part[p.cell] === fleet.nav.main && !s.boats.some((o) => o !== b && o.target === p)).sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y))[0];
-        b.target = left; if (left) go(left.cell);
+        b.target = left; if (left && !go(left.cell)) b.target = null;
       }
     }
     if (['cutter', 'sprayer', 'treat'].includes(s.scene)) {
@@ -193,6 +193,7 @@ export function createLively(water, air) {
     const d = Math.min(0.12, dt) * (SPEED[speed] ?? speed);
     if (calm.matches) { t += d; return; } // nothing travels, blinks or flashes; stages of building still show
     t += d;
+    fleet.turn();
     for (const s of scenes.values()) direct(s);
     fleet.step(d);
     // cars

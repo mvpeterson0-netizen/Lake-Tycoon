@@ -27,6 +27,9 @@ Open a site directly with `#site=lat,lon`, e.g. `/#site=40.84,-92.88`.
 - `src/grow.js` holds the rules: suggested spot, what goes under, the old dam, moved roads, the bill, filling. `plan.js` keeps new lots and roads as drafts (`batch` = expansion number) until the player pays, so leaving puts everything back.
 - Homes and sold lots under the new water are bought out at `BUY_OUT_FACTOR` times their value. The old dam is always taken down. Short flooded stretches of road are led round; a road over the old dam is taken up and everyone who used it gets another way out (`reconnect`), built with the works. A dam that cuts lots off or stands on them is refused.
 - New lots also fill open shore within `GROW_LOT_REACH_M` of the new water and start where the old lots end, and the lake road is joined up (`closeRing`).
+- Upper dam: where the lake would run up a river past the largest survey, a second wall ends it (`dam.up`, `upperDam` in `grow.js`). It is placed by itself, can be dragged, moved or removed, and stays when the lake grows again (`built`, not paid for twice). `growDam` turns a dam to the narrowest way across where the stream bends, and `facing` puts the water on the side of today's lake, because a flat river does not show which way it runs.
+- Roads at a dam run along its top (`src/damroad.js`), also in games saved before that (`mendDamRoads`).
+- Outside the survey the map shows plain aerial photos (`aroundPhoto`).
 - The lake fills over `LAKE_FILL_MONTHS`; new lots sell once it is full. `game.filling` is saved; older saves open without them.
 - Paying for it: the first expansion gets a grant the day work starts (`EXPANSION_GRANTS`, once enough people have lived here), and from `GROW_LOAN_FROM` people the bank lends up to `GROW_LOAN_BILL` of the bill or `GROW_LOAN_LOTS` of what the new lots should sell for, whichever is less (`growLoanRoom`).
 - All `GROW_*`, `OLD_DAM_*` and buy-out numbers are placeholders.
@@ -87,7 +90,19 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 - `src/marina.js` holds the rules, `src/marinaplan.js` the forecast (the same rules run on a copy), `src/marinaui.js` the cards on a lakefront lot, `src/marina-art.js` the drawing, and `pierSpot` in `src/docks.js` where a pier fits over open water. State is `sim.town.marina` and `sim.town.rest`, saved with the game; older saves open without them.
 - One lakefront lot holds one pier of 10 or 20 slips; a first marina of 40 takes two lots near each other. Lots can be held off the market (`lot.held`) or bought back at `BUY_OUT_FACTOR` times their value. A lot that is built on has `lot.site` and is out of the lot business but still counts as in use when the lake grows.
 - Residents get slips before visitors. Slips add boats to the crowding rule; visitors also cost mood, most for A lots, and push what the lake is known for (`MARINA_STORY`). Eight questions in `src/choices.js` need a marina or restaurant.
+- Nothing about the result is picked. The marina (`m.rating`) and the restaurant (`r.rating`, `src/restaurant.js`) each have a rating from 1 to 5 that drifts toward a goal made of reasons: pier condition, dock staff, water, crowding and fuel for one; service, waiting, water, crowding and regulars for the other; to-do answers for both. The rating sets how many people come and what they would pay. The player picks rent, visitors, dock staff and pier care, or seats, menu, days and crew.
+- Books come as named parts (`marinaMonth`, `restParts`) that add up to the ledger amounts, and the cards explain them with `tap`.
+- Where the numbers come from. Restaurant: a 2018 survey of 350+ independent owners by RestaurantOwner.com ($3,586 to open and $10,567 of yearly sales a seat, 5.5% median profit); National Restaurant Association on 2024 (food about 34% of sales in small places, wages about 36%); BLS 2024 (about $3,900 a household eating out). Marinas: median operating profit 41% and 52% for the top quarter (Frye/IMBC, 2019). Menu prices, guests from outside, dock wages, fuel and rental boat figures are guesses.
 - Every price, size, unlock and grant is in `MARINA`, `MARINA_GRANT`, `RESTAURANT` and `MARINA_STORY` in `src/constants.js`. They are placeholders.
+
+## What moves on the map
+- Canvas order in the stage: ground (WebGL), water (boats and lake events), the map itself, air (crews, cars, people, fireworks). `src/lively.js` runs the two moving ones; they stop with the clock and hold still for people who ask for reduced motion.
+- Boats: `src/nav.js` finds water deep enough and routes; `src/fleet.js` moves boats from their own docks and back. A hull never touches land (test/fleet.test.js). How many are out follows `acresPerBoat`.
+- Building takes time: `lot.build = { from, until, level }` in days for a new home (3 months), `lot.home.work` for an addition (2 months). `delayWork` holds a job up. `src/works.js` says how far along roads, dams, water and shore buildings are; `src/worksart.js` and `src/shoreworks.js` draw the stages.
+- Lake events: `src/shows.js` lists what each answer to a question puts on the map and for how long (saved as `town.shows`).
+- Additions: `src/amenities.js` finds a real spot once and keeps it in `town.places`; `src/amenityart.js` draws it. A new answer that builds something needs an entry in both, and in `SHOWS`.
+- None of this uses the simulation's dice, so it cannot change a game.
+- Test hooks: `window.__hold = true` stops the clock, `window.__tick(seconds)` steps it.
 
 ## Lot colours and the Lots table
 

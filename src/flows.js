@@ -64,11 +64,17 @@ export function recurring(sim) {
   const extra = mod(sim, 'income') + storySpending(sim, occupied(sim).length);
   if (extra) (extra > 0 ? income : costs).push({ cat: extra > 0 ? 'choiceIn' : 'choiceOut', what: 'Your to-do answers', how: 'what they still bring in or cost', amt: Math.abs(extra) });
   if (t.marina?.open) {
-    const { takings, costs: spent } = marinaMonth(t.marina);
-    income.push({ cat: 'marinaIn', what: 'Marina takings', amt: takings });
-    costs.push({ cat: 'marinaOps', what: 'Marina costs', amt: spent });
+    const { takings, costs: spent } = marinaMonth(sim, t.marina, t.dam.drainLeft > 0);
+    income.push({ cat: 'marinaIn', what: 'Marina takings', why: 'marina.month', amt: takings });
+    costs.push({ cat: 'marinaOps', what: 'Marina costs', why: 'marina.month', amt: spent });
   }
-  if (t.rest?.last) (t.rest.last > 0 ? income : costs).push({ cat: t.rest.last > 0 ? 'restIn' : 'restOut', what: 'Restaurant, as last month', amt: Math.abs(t.rest.last) });
+  const r = t.rest;
+  if (r?.open && r.mode === 'lease') income.push({ cat: 'restIn', what: 'Restaurant rent', amt: r.rent });
+  else if (r?.books) {
+    const { sales, food, staff, bills } = r.books;
+    income.push({ cat: 'restIn', what: 'Restaurant sales, as last month', why: 'rest.month:now', amt: sales });
+    costs.push({ cat: 'restOut', what: 'Restaurant costs, as last month', why: 'rest.month:now', amt: food + staff + bills });
+  }
   return { income, costs };
 }
 export const sum = (lines) => lines.reduce((a, x) => a + x.amt, 0);

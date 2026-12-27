@@ -21,7 +21,7 @@ function play(sim, months) {
   for (let m = 0; m < months && !sim.over; m++) {
     if (m === 3) T.buildService(sim, 'beach');
     if (m === 5) T.borrow(sim, 40000);
-    if (m === 40) T.repayLoan(sim, sim.town.loans[0].id);
+    if (m === 40 && sim.town.loans.length) T.repayLoan(sim, sim.town.loans[0].id);
     if (m === 50) T.assess(sim, 'roads', 0.01);
     if (m === 60) T.failDam(sim);
     if (m % 2) for (const o of [...sim.offers]) acceptOffer(sim, o.id);
