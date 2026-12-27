@@ -36,6 +36,7 @@ import {
   dateLabel, monthIndex, saleRate as saleChance, priceInterest, acceptOffer, declineOffer,
 } from './sim.js';
 import { repriceLots } from './widelots.js';
+import { stepsHtml, dealRows, snagHtml, finishHtml, permitHtml, wishRows, niceRoadButton } from './dealui.js';
 import { costTimes, jobShare, jobMonths } from './simbase.js';
 import { LOT_STATES, PLANNED, lotState, waitsFor } from './lotstate.js';
 import { syncRoads, borrow, loanRoom, loanTerms, growLoanRoom, growGrant, startExpansion, addLots, takeLots, expanding, drained, grants, nearLeaving } from './town.js';
@@ -1179,12 +1180,13 @@ function lotCard(l, sel) {
   if (sell) t += row('Status', `<b class="st" style="--st:${lookOf(l).line}">${lookOf(l).name}</b>`);
   if (l.kind) t += row('Type', KIND_NAME[l.kind]);
   t += flaws;
-  if (l.sold) t += row('Sold for', `$${priceText(l.soldFor)}`);
+  if (l.sold) t += row('Sold for', `$${priceText(l.soldFor)}`) + dealRows(sim, l);
   else {
     t += row('<label for="lot-price">Asking</label>', `<input id="lot-price" type="text" inputmode="decimal" autocomplete="off" value="${priceText(l.price)}">`);
     t += `<tr><td colspan="2" class="steps">${[...PRICE_STEPS.map((v) => -v).reverse(), ...PRICE_STEPS].map((v) => `<button class="ghost" data-step="${v}" ${l.price + v < PRICE_ROUND ? 'disabled' : ''}>${v < 0 ? '&minus;' : '+'}${Math.abs(v) / 1000}k</button>`).join('')}</td></tr>`;
     t += row('Suggested', `${tap(`suggested:${l.id}`, `$${priceText(l.suggested)}`)}${l.custom != null ? ' <button data-act="priceReset" class="ghost small">Use</button>' : ''}`);
   }
+  t += sell && !l.home ? wishRows(sim, l) : '';
   let btn = l.row === 'B' && !sell ? '<button data-act="dropB" class="ghost">Remove</button>' : '';
   if (sell) {
     if (l.home) {
@@ -1194,13 +1196,13 @@ function lotCard(l, sel) {
       t += row('Fees a year', tap(`fees:${l.id}`, money(valueNow(game.sim, l) * (sim.rates.water * !!l.water + sim.rates.power * !!l.power))));
       if (l.home.work) t += row('Adding on', `${plural(jobMonths(sim, l.home.work), 'month')} left`);
     } else if (l.build) t += row('Building', `${plural(jobMonths(sim, l.build), 'month')} left`);
-    else if (l.sold) { const w = waitsFor(sim, l).replace('lines', 'water and power'); t += row('Building', w ? `Needs ${w}` : 'Soon'); }
+    else if (l.sold && !l.deal) { const w = waitsFor(sim, l).replace('lines', 'water and power'); t += row('Building', w ? `Needs ${w}` : 'Soon'); }
     else if (l.held) t += row('Held back', 'not for sale');
     else if (l.roadOk) t += priceInterest(l) ? row('Chance of sale this month', `${Math.round(saleChance(sim, l) * 100)}%`) : row('Priced too high', 'no buyers', 'bad');
     if (!l.roadOk) { const b = buildLine(sel); t += b.rows; btn += b.btn; } else btn += utilButtons(sel);
-    btn += lotButtons(l);
+    btn += niceRoadButton(sim, l) + lotButtons(l);
   }
-  return `${h}${table(t)}${actions(btn)}</div>`;
+  return `${h}${sell ? stepsHtml(l) : ''}${table(t)}${sell ? snagHtml(sim, l) + finishHtml(sim, l) + permitHtml(sim, l) : ''}${actions(btn)}</div>`;
 }
 /** The road around the lake: the pieces the lots sit on and the stretches that join them. */
 const isMainRoad = (sel) => sel.type === 'seg' || (sel.type === 'link' && !!game.links[sel.id].ring);
@@ -1341,7 +1343,7 @@ export function utilsHtml() {
 }
 /** The money lines of the monthly table: [name, ledger names, sign, always shown]. */
 export const monthRows = () => [
-  ['Lot sales', ['lotSales'], 1, true], ['Water fees', ['waterFees'], 1, true], ['Power fees', ['powerFees'], 1, true], ...LEDGER_LINES,
+  ['Lot sales', ['lotSales', 'closings'], 1, true], ['Water fees', ['waterFees'], 1, true], ['Power fees', ['powerFees'], 1, true], ...LEDGER_LINES,
   ['Running costs', ['waterOps', 'powerOps'], -1, true], ['Land', ['land'], -1], ['Roads', ['roads'], -1, true], ['Utilities built', ['lines', 'plants'], -1, true], ...LEDGER_COSTS,
 ];
 /** Income and spending, the last three months side by side. Every figure opens its own card. */

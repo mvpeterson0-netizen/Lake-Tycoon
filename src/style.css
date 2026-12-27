@@ -242,3 +242,6 @@ button.val:focus-visible { outline:2px solid #2b7fd0; outline-offset:1px; }
 .month .fill { display:block; height:7px; border:1px solid #8fa197; border-radius:2px; background:var(--paper); overflow:hidden; }
 .month .fill i { display:block; height:100%; width:0; background:var(--go); }
 @media (min-width: 1240px) { #status { flex:0 0 auto; border-top:0; background:var(--paper); order:2; } #kpis { order:1; } }
+.lotsteps { display:flex; border-bottom:1px solid var(--rule); font-size:11px; color:var(--soft); } .lotsteps span { flex:1 1 0; text-align:center; padding:4px 0; border-right:1px solid var(--rule); } .lotsteps span:last-child { border-right:0; }
+.lotsteps .done { background:#e6efe9; color:var(--ink); } .lotsteps .now { background:#ffe89a; color:var(--ink); font-weight:650; }
+table.finish td { vertical-align:middle; } table.finish button { min-height:28px; padding:2px 8px; }
