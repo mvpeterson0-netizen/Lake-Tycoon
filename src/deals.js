@@ -18,16 +18,17 @@ const name = (l) => `Lot ${lotName(l)}`;
 const say = (sim, type, l, more) => tell(sim, type, { lot: l.id, who: l.buyer?.n, ...more });
 
 // ---------- the sale ----------
-/** A buyer signs: the deposit now, the rest at closing. Without the town rules the whole price is paid at once. */
-export function sell(sim, l, price, how) {
+/** A buyer signs: the deposit now, the rest at closing. Without the town rules the whole price is paid at once.
+ *  From a haggled offer: `who` signs, `down` the share paid now, `from` the first offer. */
+export function sell(sim, l, price, how, { who, down = DEPOSIT_SHARE, from } = {}) {
   Object.assign(l, { sold: true, soldFor: price, snag: null });
   if (!sim.town) { earn(sim, 'lotSales', price, name(l), how); return; }
-  const paid = Math.round(price * DEPOSIT_SHARE);
-  l.buyer = newFamily(sim);
+  const paid = Math.round(price * down);
+  l.buyer = who || newFamily(sim);
   remember(sim, l, 'sold', { who: l.buyer.n, amt: price });
-  say(sim, 'sold', l, { amount: price });
+  say(sim, 'sold', l, { amount: price, ...(from ? { from } : {}) });
   l.deal = { paid, due: price - paid, since: monthIndex(sim), finish: l.ready?.finish || null, back: l.ready?.back || 0, done: !!l.ready };
-  earn(sim, 'lotSales', paid, name(l), `${percent(DEPOSIT_SHARE, 0)} down on ${exact(price)}, ${how}`);
+  earn(sim, 'lotSales', paid, name(l), `${percent(down, 0)} down on ${exact(price)}, ${how}`);
 }
 /** The lot is the player's again. */
 export const clearDeal = (l) => Object.assign(l, { deal: null, work: 0, snag: null });

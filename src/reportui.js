@@ -9,10 +9,10 @@ import { monthLabel, requests } from './sim.js';
 import { damGrade } from './mood.js';
 import { MOOD_NAMES, newsText } from './townui.js';
 import { COMPLAINTS } from './mood.js';
-import { GIFTS, SNAGS } from './constants.js';
-import { callIdeas, callsLeft, canVisit, plural } from './household.js';
+import { SNAGS } from './constants.js';
+import { callIdeas, firstNames, plural } from './household.js';
 import { monthReport, yearReport, yearsDone, movers } from './report.js';
-import { callsText, cap } from './homeui.js';
+import { callsText, cap, thing } from './homeui.js';
 import { escapeHtml } from './names.js';
 
 /** What is open: { kind: 'month' | 'year', n (month or year number) }, and the sums unfolded in it. */
@@ -27,7 +27,7 @@ const lotTag = (id) => `<button class="rp-lot" data-rp-lot="${id}">${lotName(gam
 const fam = (n) => (n ? `the ${plural(n)}` : 'new owners');
 const nice = (n) => `${fmt(n)} ${n === 1 ? 'person' : 'people'}`;
 /** A line: text on the left, a figure on the right. `tone`: good, bad or nothing. */
-const row = (text, right = '', { tone = '', sub = '' } = {}) => `<li class="${tone}"><span>${text}${sub ? `<small>${sub}</small>` : ''}</span>${right !== '' ? `<b>${right}</b>` : ''}</li>`;
+const row = (text, right = '', { tone = '', sub = '', lot = null } = {}) => `<li class="${tone}">${lot != null ? lotTag(lot) : ''}<span>${text}${sub ? ` <small>${sub}</small>` : ''}</span>${right !== '' ? `<b>${right}</b>` : ''}</li>`;
 /** A money line that unfolds into the payments behind it. */
 function sumRow(text, amt, key, sub = '') {
   const on = opened.has(key), lines = (on && reason(key)?.lines.filter(Boolean)) || [];
@@ -58,12 +58,14 @@ function headText(h, r) {
 }
 function people(d) {
   const out = [];
-  for (const e of d.built) out.push(row(`${lotTag(e.lot)} ${e.type === 'built' ? 'House finished' : 'Empty home taken'}, ${fam(e.who)} moved in`, `+${e.people}`, { tone: 'good' }));
-  for (const e of d.left) out.push(row(`${lotTag(e.lot)} ${cap(fam(e.who))} left`, `&minus;${e.people}`, { tone: 'bad', sub: MOOD_NAMES[e.why] || '' }));
-  for (const e of d.sold) out.push(row(`${lotTag(e.lot)} Sold to ${fam(e.who)}`, money(e.amount)));
-  for (const e of d.friends) out.push(row(`${lotTag(e.lot)} A friend of ${fam(e.who)} offers`, money(e.amount), { tone: 'good', sub: 'see To do' }));
-  for (const e of d.grew) out.push(row(`${lotTag(e.lot)} ${cap(fam(e.who))} finished adding on`, e.people > 0 ? `+${e.people}` : ''));
-  const quiet = [[d.closed, 'Paid in full'], [d.started, 'Started building']].filter(([l]) => l.length).map(([l, t]) => row(`${t}: ${l.slice(0, 8).map((e) => lotTag(e.lot)).join(' ')}${l.length > 8 ? ` and ${l.length - 8} more` : ''}`));
+  for (const e of d.built) out.push(row(`${e.type === 'built' ? 'Finished' : 'Empty home taken'}, ${fam(e.who)} moved in`, `+${e.people}`, { tone: 'good', lot: e.lot }));
+  for (const e of d.left) out.push(row(`${cap(fam(e.who))} left`, `&minus;${e.people}`, { tone: 'bad', sub: MOOD_NAMES[e.why] || '', lot: e.lot }));
+  for (const e of d.sold) out.push(row(`Sold to ${fam(e.who)}`, money(e.amount), { lot: e.lot, sub: e.from ? `you talked them up from ${money(e.from)}` : '' }));
+  for (const e of d.walked) out.push(row(`${e.who ? cap(fam(e.who)) : 'A buyer'} left the table`, money(e.amount), { tone: 'bad', lot: e.lot }));
+  for (const e of d.friends) out.push(row(`A friend of ${fam(e.who)} offers`, money(e.amount), { tone: 'good', lot: e.lot }));
+  for (const e of d.vows) out.push(row(e.type === 'vowKept' ? `You kept your promise to ${fam(e.who)}` : `You broke your promise to ${fam(e.who)}`, '', { tone: e.type === 'vowKept' ? 'good' : 'bad', sub: thing(e.key), lot: e.lot }));
+  for (const e of d.grew) out.push(row(`${cap(fam(e.who))} added on`, e.people > 0 ? `+${e.people}` : '', { lot: e.lot }));
+  const quiet = [[d.closed, 'Paid in full'], [d.started, 'Started building']].filter(([l]) => l.length).map(([l, t]) => row(`${t} ${l.slice(0, 8).map((e) => lotTag(e.lot)).join(' ')}${l.length > 8 ? ` and ${l.length - 8} more` : ''}`));
   return some(out, 8, (x) => x, 'more') + quiet.join('');
 }
 const PLACE = ['1st', '2nd', '3rd'];
@@ -94,49 +96,47 @@ function business(r, before) {
   return h;
 }
 const MISSED = {
-  choiceLapsed: (e) => [escapeHtml(e.title), 'no answer given'], snagLapsed: (e) => [`${lotTag(e.lot)} ${SNAGS[e.snag].title}`, 'no answer given'],
-  dealLeft: (e) => [`${lotTag(e.lot)} ${cap(fam(e.who))} stopped waiting`, 'deposit returned'], petitionIgnored: (e) => [`Petition: ${COMPLAINTS[e.cause].toLowerCase()}`, 'mood down'], promiseBroken: () => ['You broke the rate promise', 'mood down'],
+  choiceLapsed: (e) => [escapeHtml(e.title), 'no answer given'], snagLapsed: (e) => [`Lot ${lotName(game.lots[e.lot])}: ${SNAGS[e.snag].title}`, 'no answer given'],
+  dealLeft: (e) => [`Lot ${lotName(game.lots[e.lot])}: ${cap(fam(e.who))} stopped waiting`, 'deposit returned'], petitionIgnored: (e) => [`Petition: ${COMPLAINTS[e.cause].toLowerCase()}`, 'mood down'], promiseBroken: () => ['You broke the rate promise', 'mood down'],
 };
 function needsYou(d, sim, live) {
   let h = d.missed.map((e) => { const [t, sub] = MISSED[e.type](e); return row(t, 'Missed', { tone: 'bad', sub }); }).join('');
-  if (live) {
-    const list = requests(sim), offers = sim.offers.length;
-    if (offers) h += row(`${offers} ${offers === 1 ? 'offer' : 'offers'} for lots`, 'Waiting');
-    h += some(list, 3, (q) => row(q.text), 'more');
-    if (list.length || offers) h += `<li class="rp-act"><button class="ghost" data-rp="todo">Open the to-do list</button></li>`;
-  }
-  return h;
+  if (!live) return h;
+  const list = requests(sim), todo = (text) => `<li><button class="rp-go" data-rp="todo"><span>${text}</span><b>&rsaquo;</b></button></li>`;
+  h += sim.offers.map((o) => todo(`Offer for ${o.lots.map((i) => lotName(game.lots[i])).join(', ')}: ${money(o.total)}, asking ${money(o.asking)}`)).join('');
+  return h + list.slice(0, 3).map((q) => todo(q.text)).join('') + (list.length > 3 ? todo(`and ${list.length - 3} more`) : '');
 }
-const IDEA = { leaving: 'close to leaving', new: 'just moved in', low: 'not happy', star: 'a lot you follow' };
+const IDEA = { leaving: 'about to leave', new: 'just moved in', low: 'not happy', star: 'you follow them' };
 function houseCalls(sim) {
-  return callIdeas(sim).map(({ l, why, sat }) => {
-    const f = l.home.fam, off = callsLeft(sim) < 1, g = f.knows ? Object.entries(GIFTS).find(([, x]) => x.likes === f.like) : ['basket', GIFTS.basket];
-    return `<li class="rp-call"><span>${lotTag(l.id)} The ${plural(f.n)}<small>${IDEA[why]}, mood ${Math.round(sat)}${f.knows ? `, like ${f.like}` : ''}</small></span><div>` +
-      `${f.knows ? '' : `<button class="ghost" data-town="visit:${l.id}" ${canVisit(sim, l) ? '' : 'disabled'}>Stop by</button>`}<button data-town="gift:${l.id}:${g[0]}" ${off || sim.cash < g[1].cost ? 'disabled' : ''}>${g[1].name} ${money(g[1].cost)}</button></div></li>`;
-  }).join('');
+  return callIdeas(sim).map(({ l, why, sat }) => `<li>${lotTag(l.id)}<span>${firstNames(l.home.fam).join(' and ')} ${l.home.fam.n}, ${IDEA[why]}</span><b>${Math.round(sat)}</b><button class="ghost" data-town="see:${l.id}">Visit</button></li>`).join('');
 }
 function followed(r, before) {
   return (r.stars || []).filter((s) => game.lots[s.lot]?.active).map((s) => {
     const was = before?.stars?.find((x) => x.lot === s.lot), l = game.lots[s.lot], who = l.home?.fam || l.buyer;
-    return row(`${lotTag(s.lot)} ${who ? `The ${plural(who.n)}` : 'Not sold'}`, money(s.value), { sub: s.mood == null ? '' : `mood ${s.mood}${was?.mood != null && was.mood !== s.mood ? `, ${signed(s.mood - was.mood)}` : ''}` });
+    return row(who ? `The ${plural(who.n)}` : 'Not sold', money(s.value), { lot: s.lot, sub: s.mood == null ? '' : `mood ${s.mood}${was?.mood != null && was.mood !== s.mood ? `, ${signed(s.mood - was.mood)}` : ''}` });
   }).join('');
 }
 const BIZ = ['marinaIn', 'marinaOps']; // already told under Restaurant and marina
+const minus = (v) => money(v).replace('-', '&minus;');
+/** This month against the one before, with the lines that moved most. A tap on a line unfolds its payments. */
 function moneyPart(r, before) {
-  const M = `month:${r.month}:`;
-  return row('Came in', money(r.income)) + row('Went out', money(-r.spent).replace('-', '&minus;')) +
-    movers(r, before, monthRows().filter(([, cats]) => !(r.rest || r.marina) || !BIZ.some((k) => cats.includes(k)))).map((x) => sumRow(x.name, x.now, M + x.key, before ? `${money(Math.abs(x.by))} ${x.by > 0 ? 'better' : 'worse'} than ${before.label}` : '')).join('') +
-    (r.owed ? row('Owed on loans', money(r.owed), { sub: before?.owed != null && before.owed !== r.owed ? `${signed(r.owed - before.owed, money)} this month` : '' }) : '');
+  const M = `month:${r.month}:`, was = (v) => (before ? `<td>${v == null ? '' : minus(v)}</td>` : '');
+  const list = movers(r, before, monthRows().filter(([, cats]) => !(r.rest || r.marina) || !BIZ.some((k) => cats.includes(k))));
+  const why = (key) => { const lines = reason(key)?.lines.filter(Boolean) || []; return `<tr class="rp-why"><td colspan="3"><ul>${lines.length ? lines.map((l) => row(l.what, l.text ?? exact(l.amt).replace('-', '&minus;'), { sub: l.how || '' })).join('') : row('No payments')}</ul></td></tr>`; };
+  const tr = (x) => { const key = M + x.key, on = opened.has(key); return `<tr><th><button data-rp="sum" data-key="${key}" aria-expanded="${on}">${x.name}</button></th>${was(x.was)}<td class="${x.now < 0 ? 'neg' : ''}">${x.now ? minus(x.now) : '0'}</td></tr>${on ? why(key) : ''}`; };
+  const total = (name, v, w, cls = '') => `<tr class="${cls}"><th>${name}</th>${was(w)}<td class="${v < 0 ? 'neg' : ''}">${minus(v)}</td></tr>`;
+  return `<li class="rp-table"><table class="rp-books"><thead><tr><th></th>${before ? `<td>${before.label.split(' ')[0]}</td>` : ''}<td>${r.label.split(' ')[0]}</td></tr></thead><tbody>${list.map(tr).join('')}` +
+    `${total('All income', r.income, before?.income, 'sub')}${total('All costs', -r.spent, before && -before.spent)}${total('Net', r.net, before?.net, 'sum')}${r.owed ? total('Owed on loans', r.owed, before?.owed) : ''}</tbody></table></li>`;
 }
 function monthPage(sim, m) {
   const d = monthReport(sim, m);
   if (!d) return '';
   const { r, before } = d, live = m === sim.history.at(-1).month, dp = r.pop - r.popBefore;
-  const figs = fig('Net', money(r.net).replace('-', '&minus;'), before ? `${before.label} ${money(before.net).replace('-', '&minus;')}` : '', r.net < 0 ? 'bad' : 'good') + fig('Cash', money(r.cash).replace('-', '&minus;'), '', r.cash < 0 ? 'bad' : '') +
-    fig('People', fmt(r.pop), dp ? signed(dp) : 'same', dp < 0 ? 'bad' : dp > 0 ? 'good' : '') + fig('Mood', r.mood ?? '–', r.mood != null && before?.mood != null ? signed(r.mood - before.mood) : '', r.mood != null && before?.mood != null && r.mood < before.mood ? 'bad' : '');
-  return `<h2>${d.detail ? headText(d.headline, r) : `${r.net >= 0 ? 'Up' : 'Down'} ${money(Math.abs(r.net))}`}</h2><div class="rp-figs">${figs}</div><div class="rp-cols">` +
-    section('need', 'Needs you', needsYou(d, sim, live)) + section('people', 'Homes and people', people(d), dp ? `${signed(dp)} people` : '') + section('lake', 'On the lake', onLake(d, r, before)) + section('biz', 'Restaurant and marina', business(r, before)) +
-    section('money', 'Money', moneyPart(r, before), 'tap a line for its sum') + section('star', 'Lots you follow', followed(r, before)) + (live ? section('calls', 'House calls', houseCalls(sim), callsText(sim)) : '') + '</div>';
+  const mood = r.mood != null && before?.mood != null ? r.mood - before.mood : 0;
+  const figs = fig('Net', minus(r.net), '', r.net < 0 ? 'bad' : 'good') + fig('Cash', minus(r.cash), '', r.cash < 0 ? 'bad' : '') + fig('People', fmt(r.pop), dp ? signed(dp) : '', dp < 0 ? 'bad' : 'good') + fig('Mood', r.mood ?? '–', mood ? signed(mood) : '', mood < 0 ? 'bad' : 'good');
+  return `<div class="rp-figs">${figs}</div><h2>${d.detail ? headText(d.headline, r) : `${r.net >= 0 ? 'Up' : 'Down'} ${money(Math.abs(r.net))}`}</h2><div class="rp-cols">` +
+    section('need', 'Needs you', needsYou(d, sim, live)) + section('people', 'Lots', people(d)) + section('lake', 'Lake', onLake(d, r, before)) + section('biz', 'Restaurant and marina', business(r, before)) +
+    section('money', 'Money', moneyPart(r, before)) + section('star', 'Lots you follow', followed(r, before)) + (live ? section('calls', 'Worth a visit', houseCalls(sim), callsText(sim)) : '') + '</div>';
 }
 
 // ---------- the year ----------
@@ -150,7 +150,7 @@ function columns(id, title, list, say, tone) {
 function yearPage(sim, y) {
   const d = yearReport(sim, y);
   if (!d) return '';
-  const s = d.sums, b = d.before, k = d.kept, dp = d.pop[1] - d.pop[0], minus = (v) => money(v).replace('-', '&minus;');
+  const s = d.sums, b = d.before, k = d.kept, dp = d.pop[1] - d.pop[0];
   const figs = fig('Your grade', d.grade || '–', d.mood == null ? '' : `mood ${Math.round(d.mood)}`, d.grade === 'F' || d.grade === 'D' ? 'bad' : d.grade === 'A' || d.grade === 'B' ? 'good' : '') + fig('People', fmt(d.pop[1]), signed(dp), dp < 0 ? 'bad' : 'good') +
     fig('Net', minus(s.net), b ? `year ${y} ${minus(b.net)}` : '', s.net < 0 ? 'bad' : 'good') + fig('Cash', minus(d.cash), d.cashBefore != null ? signed(d.cash - d.cashBefore, money) : '', d.cash < 0 ? 'bad' : '');
   const val = (x, cats, sg) => cats.reduce((a, c) => a + (x.ledger[c] || 0), 0) * sg;
@@ -173,11 +173,14 @@ function draw() {
   const sim = game.sim, el = $('report-page'), last = sim.history.at(-1).month, y = page.kind === 'year', twin = y ? { kind: 'month', n: page.n * 12 + 11, name: 'December' } : page.n % 12 === 11 ? { kind: 'year', n: Math.floor(page.n / 12), name: `Year ${Math.floor(page.n / 12) + 1}` } : null;
   const scroll = el.querySelector('.rp-body')?.scrollTop || 0, back = y ? page.n > 0 : page.n > sim.history[0].month, on = y ? page.n + 1 < yearsDone(sim) : page.n < last;
   const title = y ? `Year ${page.n + 1}` : `${FULL[page.n % 12]}, year ${Math.floor(page.n / 12) + 1}`;
-  el.innerHTML = `<div class="rp-card" role="dialog" aria-modal="true" aria-label="Report, ${title}" tabindex="-1"><header class="rp-head"><button class="ghost" data-rp="prev" aria-label="Earlier" ${back ? '' : 'disabled'}>&lsaquo;</button><div><small>${escapeHtml(game.names.lake || 'Your lake')}</small><b>${title}</b></div>` +
+  el.innerHTML = `<div class="rp-card" role="dialog" aria-modal="true" aria-label="Report, ${title}" tabindex="-1"><header class="rp-head"><button class="ghost" data-rp="prev" aria-label="Earlier" ${back ? '' : 'disabled'}>&lsaquo;</button><div><b>${title}</b><small>${escapeHtml(game.names.lake || '')}</small></div>` +
     `<button class="ghost" data-rp="next" aria-label="Later" ${on ? '' : 'disabled'}>&rsaquo;</button>${twin ? `<button class="ghost rp-twin" data-rp="twin" data-kind="${twin.kind}" data-n="${twin.n}">${twin.name}</button>` : ''}</header>` +
     `<div class="rp-body">${body()}</div><footer class="rp-foot"><label>Show <select data-rp="mode">${Object.entries(MODES).map(([id, n]) => `<option value="${id}" ${id === modeOf(sim) ? 'selected' : ''}>${n.toLowerCase()}</option>`).join('')}</select></label><button data-rp="close">${speedWas ? 'Continue' : 'Close'}</button></footer></div>`;
   el.querySelector('.rp-body').scrollTop = scroll;
 }
+/** Put the report away for a stop at a lot. True when there was one. */
+export function hideReport() { if (!reportOpen()) return false; $('report-page').classList.add('hidden'); return true; }
+export function showReport() { if (page) { $('rp-back').classList.add('hidden'); $('report-page').classList.remove('hidden'); draw(); } }
 export const reportOpen = () => !!page && !$('report-page').classList.contains('hidden');
 /** Open a report; the clock stops and goes on at the same speed afterwards. */
 export function openReport(kind, n) {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as K from '../src/constants.js';
-import { createSim, advance, buildPlant, saleRate } from '../src/sim.js';
+import { createSim, advance, buildPlant, saleRate, mostSize } from '../src/sim.js';
 import * as H from '../src/household.js';
 import * as R from '../src/report.js';
 import * as T from '../src/town.js';
@@ -39,15 +39,56 @@ test('house calls are few, and the right gift is worth more', () => {
   const mood = (l) => satisfaction(sim, l), was = [mood(a), mood(b)], cash = sim.cash;
   assert.ok(H.visit(sim, a.id) && a.home.fam.knows && !H.visit(sim, a.id));
   assert.equal(sim.cash, cash, 'stopping by is free');
-  assert.ok(H.giveGift(sim, a.id, 'tackle').liked);
-  assert.equal(H.giveGift(sim, b.id, 'garden').liked, false);
+  assert.ok(H.giveGift(sim, a.id, 'map').liked);
+  assert.equal(H.giveGift(sim, b.id, 'oak').liked, false);
   assert.ok(mood(a) - was[0] > 3 * (mood(b) - was[1]));
-  assert.equal(cash - sim.cash, K.GIFTS.tackle.cost + K.GIFTS.garden.cost);
-  assert.equal(H.giveGift(sim, a.id, 'basket'), false, 'one gift a year');
+  assert.equal(sim.cash, cash, 'gifts are things, not money');
+  assert.equal(H.giveGift(sim, a.id, 'pie'), false, 'one gift a year');
   assert.equal(H.callsLeft(sim), K.CALLS_PER_MONTH - 3);
   live(sim, 1);
   assert.equal(H.callsLeft(sim), K.CALLS_PER_MONTH);
-  assert.equal(sim.report.ledger.gifts, K.GIFTS.tackle.cost + K.GIFTS.garden.cost);
+});
+test('a promise kept brings goodwill, a broken one costs more than it gave', () => {
+  const run = (fix) => {
+    const sim = live(make(), 30), l = occupied(sim)[0], f = l.home.fam;
+    f.warm = 0; f.vow = undefined; sim.rates.water = sim.rates.power = K.FAIR_RATE_TOTAL;
+    assert.equal(H.gripe(sim, l).key, 'rates');
+    assert.ok(H.vow(sim, l.id) && !H.vow(sim, l.id));
+    assert.equal(f.warm, K.VOW.warm);
+    if (fix) sim.rates.water = sim.rates.power = K.FAIR_RATE_TOTAL / 2;
+    let kept = null;
+    for (let i = 0; i < K.VOW.months + 1 && kept == null; i++) { live(sim, 1); const e = sim.report.news.find((x) => x.type.startsWith('vow') && x.lot === l.id); if (e) kept = [e.type, i, f.warm]; if (l.home.fam !== f) return null; }
+    return kept;
+  };
+  const good = run(true), bad = run(false);
+  assert.equal(good[0], 'vowKept'); assert.equal(good[1], 0); assert.ok(good[2] > K.VOW.warm);
+  if (bad) { assert.equal(bad[0], 'vowBroken'); assert.equal(bad[1], K.VOW.months - 1); assert.ok(bad[2] < -4); }
+});
+test('favors use up goodwill', () => {
+  const sim = live(make(20), 18), l = occupied(sim)[0], f = l.home.fam;
+  f.warm = 3;
+  assert.equal(H.askFavor(sim, l.id, 'show'), false, 'not from people who hardly know you');
+  f.warm = 10;
+  const to = H.lotToShow(sim, l);
+  if (to) { const was = saleRate(sim, to); assert.ok(H.askFavor(sim, l.id, 'show')); assert.ok(saleRate(sim, to) > was); assert.equal(f.warm, 6); }
+  f.warm = 10;
+  const mood = sim.town.choiceMood;
+  assert.ok(H.askFavor(sim, l.id, 'speak') && !H.askFavor(sim, l.id, 'speak'));
+  assert.ok(sim.town.choiceMood > mood && f.warm === 5);
+});
+test('plans for a house change once, each with a price', () => {
+  const plan = (what) => {
+    const sim = make();
+    let l;
+    for (let i = 0; i < 40 && !l; i++) { live(sim, 1); l = sim.lots.find((x) => x.build && !x.snag); }
+    const was = { until: l.build.until, level: l.build.level, cash: sim.cash, liking: l.liking || 0 }, most = mostSize(sim, l);
+    assert.ok(H.changePlan(sim, l.id, what, most), what);
+    assert.equal(H.changePlan(sim, l.id, 'keep', most), false, 'once');
+    return { months: Math.round((l.build.until - was.until) / 30), up: l.build.level - was.level, cost: was.cash - sim.cash, liking: (l.liking || 0) - was.liking, trees: !!l.extra?.trees };
+  };
+  assert.deepEqual(plan('bigger'), { months: 2, up: 1, cost: 0, liking: -4, trees: false });
+  assert.deepEqual(plan('keep'), { months: 1, up: 0, cost: 0, liking: 0, trees: true });
+  assert.deepEqual(plan('hurry'), { months: -1, up: 0, cost: K.PLANS.hurry.cost, liking: -3, trees: false });
 });
 test('an open house brings buyers for a while, shade trees stay', () => {
   const sim = make(), l = sim.lots[3], before = saleRate(sim, l);

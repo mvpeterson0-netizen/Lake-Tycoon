@@ -35,15 +35,15 @@ import {
 import { lotName, landCost, askingPrice, cleanPrice, priceText, roadCost, roadExtras, platTotals as totals, purchase, fourLaneMove, openCost, firstRoadCheck } from './economy.js';
 import {
   createSim, spend, buildPlant, setRate, requests, population, capacity, homesOn, valueNow, satisfaction,
-  dateLabel, monthIndex, saleRate as saleChance, priceInterest, acceptOffer, declineOffer,
+  dateLabel, monthIndex, saleRate as saleChance, priceInterest,
 } from './sim.js';
 import { repriceLots } from './widelots.js';
 import { stepsHtml, dealRows, snagHtml, finishHtml, permitHtml, wishRows, niceRoadButton } from './dealui.js';
-import { familyRows, moodRows, callsHtml, lotCareButtons, careRows, storyHtml } from './homeui.js';
+import { familyRows, moodRows, lotCareButtons, careRows, storyHtml } from './homeui.js';
+import { offersHtml, lotOffer } from './haggleui.js';
 import { costTimes, jobShare, jobMonths } from './simbase.js';
 import { LOT_STATES, PLANNED, lotState, waitsFor } from './lotstate.js';
 import { syncRoads, borrow, loanRoom, roadLoanRoom, growLoanRoom, growGrant, startExpansion, addLots, takeLots, expanding, drained, grants, nearLeaving } from './town.js';
-import { plural as familyPlural } from './household.js';
 import { pastReports } from './reportui.js';
 import { lakeUse, extraBoats, acresPerBoat, damGrade } from './mood.js';
 import { status } from './flows.js';
@@ -1211,7 +1211,7 @@ export function pickCard() {
 function lotCard(l, sel) {
   const sell = game.phase === 'sell', sim = game.sim;
   const size = `${fmt(l.acres, 2)} ac${l.row === 'B' ? ', across the road' : l.chord ? '' : `, ${fmt(l.frontFt ?? game.frontageFt)} ft of waterfront`}`;
-  let h = `<div class="card"><div class="ttl"><b>Lot ${lotName(l)}</b><span>${size}</span></div>`;
+  let h = `<div class="card"><div class="ttl"><b>Lot ${lotName(l)}</b><span>${size}</span>${sell && sim.town && l.active && !l.site ? `<button class="small" data-town="see:${l.id}">Visit</button>` : ''}</div>`;
   if (l.site) return `<div class="card">${buildingCard(l)}</div>`;
   const planned = sell && planningCard(l);
   if (planned) return planned;
@@ -1249,7 +1249,7 @@ function lotCard(l, sel) {
     btn += (l.sold ? '' : niceRoadButton(sim, l)) + lotCareButtons(sim, l) + lotButtons(l);
     t += careRows(sim, l);
   }
-  return `${h}${sell ? stepsHtml(l) + snagHtml(sim, l) + finishHtml(sim, l) : ''}${table(t)}${sell ? callsHtml(sim, l) + permitHtml(sim, l) : ''}${actions(btn)}${sell ? storyHtml(l) : ''}</div>`;
+  return `${h}${sell ? stepsHtml(l) + snagHtml(sim, l) + finishHtml(sim, l) : ''}${sell && sim.town ? lotOffer(sim, l) : ''}${table(t)}${sell ? permitHtml(sim, l) : ''}${actions(btn)}${sell ? storyHtml(l) : ''}</div>`;
 }
 /** The road around the lake: the pieces the lots sit on and the stretches that join them. */
 const isMainRoad = (sel) => sel.type === 'seg' || (sel.type === 'link' && !!game.links[sel.id].ring);
@@ -1346,15 +1346,6 @@ function bOpportunity() {
   }
   return best;
 }
-export function offersHtml() {
-  const sim = game.sim;
-  return sim.offers.map((o) => {
-    const left = o.expires - monthIndex(sim) + 1;
-    const what = o.type === 'bulk' ? `Lots ${o.lots.map((i) => lotName(sim.lots[i])).join(', ')}` : `Lot ${lotName(sim.lots[o.lots[0]])}`;
-    return `<div class="offer"><span><b>${what}: ${money(o.total)} offered</b><small>${o.friend ? `a friend of the ${familyPlural(o.friend.n)}, ` : ''}asking ${money(o.asking)}, ${plural(left, 'month')} left</small></span><button data-act="offer-accept" data-id="${o.id}">Accept</button><button data-act="offer-decline" data-id="${o.id}" class="ghost">Decline</button></div>`;
-  }).join('');
-}
-export const offerAct = (what, id) => (what === 'accept' ? acceptOffer(game.sim, +id) : declineOffer(game.sim, +id)) || syncServices();
 export function requestsHtml() {
   const sim = game.sim;
   const rq = requests(sim);

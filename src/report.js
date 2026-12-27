@@ -56,7 +56,7 @@ export function monthReport(sim, m) {
   if (!r) return null;
   return {
     r, before, detail: !!r.news, headline: headline(r, before),
-    sold: of(r, 'sold'), closed: of(r, 'closed'), started: of(r, 'started'), built: of(r, 'built', 'filled'), grew: of(r, 'grew'), left: of(r, 'left'), friends: of(r, 'friend'),
+    sold: of(r, 'sold'), closed: of(r, 'closed'), started: of(r, 'started'), built: of(r, 'built', 'filled'), grew: of(r, 'grew'), left: of(r, 'left'), friends: of(r, 'friend'), walked: of(r, 'walked'), vows: of(r, 'vowKept', 'vowBroken'),
     results: of(r, 'result'), gambles: of(r, 'gamble').filter((g) => !of(r, 'result').some((e) => e.say === g.say && g.say)), other: of(r, 'grant', 'inspected', 'damFailed', 'lakeFull', 'marinaOpen', 'pierOpen', 'restOpen', 'restClosed', 'restBack', 'refilled', 'petition', 'petitionMet', 'dealFell'),
     missed: of(r, 'choiceLapsed', 'snagLapsed', 'dealLeft', 'petitionIgnored', 'promiseBroken'),
   };

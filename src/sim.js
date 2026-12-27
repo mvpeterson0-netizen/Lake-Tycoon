@@ -16,7 +16,8 @@ import { widePace, repriceLots } from './widelots.js';
 import { sell, stepDeals, permitRules } from './deals.js';
 import { growFactor } from './marina.js';
 import { moodContext, moodParts, satisfaction, meanSatisfaction, crowdNow } from './mood.js';
-import { careInterest, moveIn, moveOut, remember } from './household.js';
+import { careInterest, moveIn, moveOut, plantTrees, remember } from './household.js';
+import { openTalk } from './haggle.js';
 import { snapshot, closeYear } from './report.js';
 import { utilityLines } from './flows.js';
 import { percent } from './format.js';
@@ -63,6 +64,8 @@ export const dateLabel = (sim) => monthLabel(monthIndex(sim));
 export const HOME_SIZE = ['small', 'medium', 'large', 'very large'];
 const LOG_MONTHS = 12; // months whose payments are kept one by one, for the cards behind the monthly table
 const maxLevel = (l) => (l.acres < 0.3 ? 2 : l.acres < 0.6 ? 3 : 4);
+/** The biggest home size that fits this lot under its permit. */
+export const mostSize = (sim, l) => permitRules(sim, l, maxLevel(l)).most;
 
 export function buildPlant(sim, kind) {
   const c = PLANT_COST[kind];
@@ -123,6 +126,7 @@ function makeOffer(sim, m) {
   const factor = bulk ? OFFER_BULK_FACTOR : OFFER_SINGLE_FACTOR;
   const items = lots.map((l) => ({ id: l.id, price: Math.round((Math.min(l.price, l.suggested * OFFER_TOP) * factor) / 100) * 100 }));
   sim.offers.push({ id: sim.nextOffer++, type: bulk ? 'bulk' : 'single', items, total: items.reduce((a, i) => a + i.price, 0), asking: lots.reduce((a, l) => a + l.price, 0), lots: lots.map((l) => l.id), expires: m + OFFER_MONTHS });
+  openTalk(sim, sim.offers.at(-1));
 }
 export function acceptOffer(sim, id) {
   const o = sim.offers.find((x) => x.id === id);
@@ -130,7 +134,12 @@ export function acceptOffer(sim, id) {
   const ok = o.items.every((i) => { const l = sim.lots[i.id]; return l && l.active && !l.sold && l.roadOk; });
   sim.offers = sim.offers.filter((x) => x !== o);
   if (!ok) return false;
-  for (const i of o.items) { const l = sim.lots[i.id]; sell(sim, l, i.price, `offer taken, ${percent(o.total / o.asking, 0)} of asking`); }
+  const t = o.talk, first = t && t.first < o.total ? o.total / t.first : 0;
+  for (const i of o.items) {
+    const l = sim.lots[i.id];
+    sell(sim, l, i.price, `${first ? 'haggled offer' : 'offer taken'}, ${percent(o.total / o.asking, 0)} of asking`, { who: t?.fam && { ...t.fam }, down: o.down, from: first ? Math.round(i.price / first / 100) * 100 : undefined });
+    if (t?.trees) plantTrees(sim, l.id, true);
+  }
   return true;
 }
 export function declineOffer(sim, id) { sim.offers = sim.offers.filter((x) => x.id !== id); }

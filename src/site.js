@@ -18,7 +18,7 @@ import {
   LOT_MIN_FT, LOT_MAX_FT,
   startGrowth, cancelGrowth, shiftGrowth, fitTown, budgetGrow, buyGrowth, growBudget, finishGrowth, fillShare,
   additions, mendDamRoads,
-  layTo, layAll, plantBuy, rateSet, offerAct, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
+  layTo, layAll, plantBuy, rateSet, requestsHtml, utilsHtml, reportHtml, reportToast, clockText,
 } from './plan.js';
 import { lotsTable, legendHtml, sortBy, showOnly } from './lotstable.js';
 import { parsePrice } from './economy.js';
@@ -32,7 +32,8 @@ import { initWhy, refreshWhy, closeWhy } from './explain.js';
 import { at } from './why.js';
 import { DAYS_PER_MONTH } from './simbase.js';
 import { townPane, damPane, moneyPane, townAct, newsText, askKey } from './townui.js';
-import { initReport, reportDue, refreshReport, closeReport, reportOpen } from './reportui.js';
+import { initReport, reportDue, refreshReport, closeReport, reportOpen, hideReport, showReport } from './reportui.js';
+import { openVisit, closeVisit, refreshVisit, initVisit } from './visitui.js';
 import { apply as applySave, unrle } from './save.js';
 import { DAYS_PER_YEAR, REAL_SECONDS_PER_YEAR } from './constants.js';
 import { createLively } from './lively.js';
@@ -808,6 +809,7 @@ function updateHud() {
 }
 function showPhase() {
   const p = game.phase;
+  closeVisit(false);
   closeReport(false);
   closeWhy();
   stopTool();
@@ -897,6 +899,7 @@ function refreshPanel() {
     }
     $('report').innerHTML = reportHtml();
     refreshReport();
+    refreshVisit();
     showTabs();
     showOver();
   }
@@ -1057,6 +1060,19 @@ $('pick').addEventListener('pointerdown', (ev) => ev.stopPropagation());
 let sliding = false;
 let asked = ''; // what was asking for the player when the panels were last drawn
 const centerOn = (l) => { view.x = l.cx; view.y = l.cy; view.s = Math.max(view.s, 6); clampView(); };
+/** Stop at a lot: the map comes in close, with the lot in the part the visit card leaves free. */
+function goSee(id) {
+  const l = game.lots[id];
+  if (!l) return;
+  game.sel = { type: 'lot', id };
+  const again = hideReport();
+  openVisit(id, again);
+  view.s = maxScale(); view.x = l.cx; view.y = l.cy;
+  const map = canvas.getBoundingClientRect(), card = $('visit-page').getBoundingClientRect();
+  if (card.top < map.bottom && card.left < map.left + map.width / 2) view.y += (map.bottom - card.top) / 2 / view.s; // the card covers the lower part
+  clampView();
+  refreshPanel();
+}
 $('site-body').addEventListener('click', (ev) => {
   const tb = ev.target.closest('[data-town]');
   if (tb) {
@@ -1064,6 +1080,7 @@ $('site-body').addEventListener('click', (ev) => {
     const then = townAct(tb.dataset.town);
     if (then.grow) { planGrowth(); return; }
     if (then.tab) openTab(then.tab);
+    if (then.visit != null) { goSee(then.visit); return; }
     if (tb.dataset.town.startsWith('place:')) { const p = additions().find((a) => a.id === tb.dataset.town.slice(6))?.p; if (p) centerOn({ cx: p.x, cy: p.y }); } // show the player where it went
     if (then.lot != null) { game.sel = { type: 'lot', id: then.lot }; centerOn(game.lots[then.lot]); }
     syncServices();
@@ -1085,8 +1102,7 @@ $('site-body').addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-act]');
   if (!b || b.disabled || game.phase !== 'sell' || b.closest('#sell-pick, #pick')) return;
   const [kind, what] = b.dataset.act.split('-');
-  if (kind === 'offer') offerAct(what, b.dataset.id);
-  else if (kind === 'plant') plantBuy(what);
+  if (kind === 'plant') plantBuy(what);
   else if (kind === 'layall') layAll(what);
   refreshPanel();
 });
@@ -1099,6 +1115,7 @@ addEventListener('pointerup', () => { if (sliding) { sliding = false; refreshPan
 $('clock').addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-speed]');
   if (!b) return;
+  closeVisit(false);
   if (+b.dataset.speed) closeReport(false); // playing on puts away a report left open behind the map
   game.speed = +b.dataset.speed;
   updateHud();
@@ -1159,6 +1176,7 @@ initReport({
   todo: () => openTab('To do'),
   changed: () => { if (game.phase === 'sell') updateHud(); },
 });
+initVisit({ back: showReport, changed: () => { if (game.phase === 'sell') refreshPanel(); } });
 requestAnimationFrame(frame);
 window.__lively = lively; window.__tick = tick; // test hooks
 window.__report = { due: reportDue, open: reportOpen };

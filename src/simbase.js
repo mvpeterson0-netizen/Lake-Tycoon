@@ -44,7 +44,7 @@ export const homesOn = (sim, kind) => sim.lots.filter((l) => l.active && (l.home
 export const jobShare = (sim, job) => clamp((sim.day - job.from) / Math.max(1, job.until - job.from), 0, 1);
 /** Whole months left on a job, at least 1. */
 export const jobMonths = (sim, job) => Math.max(1, Math.ceil((job.until - sim.day) / DAYS_PER_MONTH - 1e-6));
-/** Hold a job up by some months. What stands already stays standing: only the rest takes longer. */
+/** Hold a job up by some months, or with fewer than none hurry it along. What stands already stays standing: only the rest takes longer. */
 export function delayWork(sim, job, months) {
   const done = Math.min(0.95, jobShare(sim, job)), left = Math.max(1, job.until - sim.day) + months * DAYS_PER_MONTH;
   job.until = sim.day + left;
