@@ -2,11 +2,13 @@
 // All of it is drawn by code in cell coordinates (10 m). Houses are painted once per shape and direction, then stamped.
 
 import { dockParts } from './docks.js';
+import { inPoly, distSeg } from './geom.js';
+import { framing, damWorks, STAGES } from './worksart.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const rgb = (c, k = 1, a = 1) => `rgba(${clamp(c[0] * k, 0, 255) | 0},${clamp(c[1] * k, 0, 255) | 0},${clamp(c[2] * k, 0, 255) | 0},${a})`;
+export const rgb = (c, k = 1, a = 1) => `rgba(${clamp(c[0] * k, 0, 255) | 0},${clamp(c[1] * k, 0, 255) | 0},${clamp(c[2] * k, 0, 255) | 0},${a})`;
 /** Repeatable random numbers from a lot's number, so a house never changes between two drawings. */
-function rng(seed) {
+export function rng(seed) {
   let s = (seed * 2654435761) >>> 0 || 1;
   return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
 }
@@ -49,18 +51,7 @@ export function lotFrame(l) {
   frames.set(l, f);
   return f;
 }
-export function inPoly(x, y, p) {
-  let c = false;
-  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
-    if ((p[i][1] > y) !== (p[j][1] > y) && x < ((p[j][0] - p[i][0]) * (y - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) c = !c;
-  }
-  return c;
-}
-export function distSeg(px, py, a, b) {
-  const vx = b[0] - a[0], vy = b[1] - a[1], l2 = vx * vx + vy * vy;
-  const t = l2 ? clamp(((px - a[0]) * vx + (py - a[1]) * vy) / l2, 0, 1) : 0;
-  return Math.hypot(px - (a[0] + t * vx), py - (a[1] + t * vy));
-}
+export { inPoly, distSeg };
 
 // ---------- houses ----------
 // shingle colours seen from the air: greys, browns, a few clay reds
@@ -68,7 +59,7 @@ const ROOFS = [[92, 94, 98], [118, 104, 90], [74, 76, 82], [140, 124, 104], [122
 const SIZE = [[1.8, 1.2], [2.05, 1.4], [2.3, 1.55], [2.6, 1.7]]; // by size level, in cells: slightly larger than life so they read on a phone
 
 /** One roof: `hip` slopes on all four sides, otherwise a ridge from end to end. Each slope is lit by the way it faces. */
-function roof(x, ang, cx, cy, w, d, col, hip) {
+export function roof(x, ang, cx, cy, w, d, col, hip) {
   const lit = (nx, ny) => { const c = Math.cos(ang), s = Math.sin(ang); return 1 + 0.34 * ((nx * c - ny * s) * SUN[0] + (nx * s + ny * c) * SUN[1]); };
   if (d > w) { // ridge along the long side
     x.save(); x.translate(cx, cy); x.rotate(Math.PI / 2);
@@ -114,8 +105,9 @@ const EXT = 3.4; // half size of a house picture, in cells
 const ROOF_SHARP = 18; // most picture pixels per cell: as crisp as the photo around it, no crisper
 const TURNS = 48; // directions a house can face
 const pictures = new Map();
-function housePicture(id, level, empty, turn, u) {
-  const key = `${id}|${level}|${empty}|${turn}|${u}`;
+/** `stage`: 0 to STAGES - 1 while the home is going up (worksart.js), null when it is finished. */
+function housePicture(id, level, empty, turn, u, stage = null) {
+  const key = `${id}|${level}|${empty}|${turn}|${u}|${stage}`;
   let c = pictures.get(key);
   if (c) return c;
   if (pictures.size > 900) pictures.clear();
@@ -129,6 +121,7 @@ function housePicture(id, level, empty, turn, u) {
   // local axes: +y looks at the water, the road is at -y
   const parts = [[0, 0, w, d], [wx, -d / 2 - wingD / 2 + 0.18, wingW, wingD]];
   if (level >= 3) parts.push([-side * (w / 2 - wingW * 0.42), d / 2 + wingD * 0.22, wingW * 0.84, wingD * 0.9]);
+  if (stage != null) { framing(x, ang, parts, { stage, col, hip, wx, wingD, d, seed: id }); pictures.set(key, c); return c; }
   x.save(); x.rotate(ang);
   // drive and terrace
   x.fillStyle = 'rgb(168,165,156)'; x.fillRect(wx - 0.24, -d / 2 - wingD - 0.95, 0.48, 1.1);
@@ -161,26 +154,36 @@ function housePicture(id, level, empty, turn, u) {
   return c;
 }
 
+const levelOf = (l) => l.home?.level ?? l.build?.level ?? 1; // also for a home still going up
 /** How much a home is squeezed or stretched to suit its lot: a narrow lot gets a narrower house. */
-const houseFit = (l, f) => clamp(Math.min((f.house.d * 2) / (SIZE[l.home.level - 1][0] * 1.08), (f.house.back + f.house.ahead - 0.6) / (SIZE[l.home.level - 1][1] * 1.8)), 0.55, 1.15);
+const houseFit = (l, f) => clamp(Math.min((f.house.d * 2) / (SIZE[levelOf(l) - 1][0] * 1.08), (f.house.back + f.house.ahead - 0.6) / (SIZE[levelOf(l) - 1][1] * 1.8)), 0.55, 1.15);
 /** Middle of the house: moved toward the water when the garage and drive would otherwise reach over the street. */
-function houseAt(l, f) {
-  const d = SIZE[l.home.level - 1][1] * houseFit(l, f), move = clamp(d * 1.25 + 0.3 - f.house.back, 0, Math.max(0, f.house.ahead - d * 0.5 - 0.3));
+export function houseAt(l, f) {
+  const d = SIZE[levelOf(l) - 1][1] * houseFit(l, f), move = clamp(d * 1.25 + 0.3 - f.house.back, 0, Math.max(0, f.house.ahead - d * 0.5 - 0.3));
   return [f.house.x + f.dx * move, f.house.y + f.dy * move];
 }
-/** Stamp a home. `s` = CSS px per cell, `px` = device pixels per CSS pixel. */
-export function drawHouse(ctx, toScreen, l, f, s, px) {
-  const level = l.home.level;
+/** Half the width and depth of a home as it is drawn, in cells. */
+export const houseHalf = (l, f) => SIZE[levelOf(l) - 1].map((v) => (v * houseFit(l, f)) / 2);
+/** Stamp a home. `s` = CSS px per cell, `px` = device pixels per CSS pixel. `share`: how far along the building work is, 0 to 1. */
+export function drawHouse(ctx, toScreen, l, f, s, px, share = null) {
+  if (l.home?.work && share != null) { // the addition goes up round the old house, which keeps its roof until the new one is on
+    const bigger = { ...l, home: { ...l.home, level: Math.min(SIZE.length, l.home.level + 1), work: null } }, stage = Math.floor((0.25 + share * 0.75) * STAGES);
+    if (stage < STAGES - 3) { stampHouse(ctx, toScreen, bigger, f, s, px, stage); share = null; } else { stampHouse(ctx, toScreen, bigger, f, s, px, Math.min(STAGES - 1, stage)); return; }
+  }
+  stampHouse(ctx, toScreen, l, f, s, px, share == null ? null : Math.min(STAGES - 1, Math.floor(share * STAGES)));
+}
+function stampHouse(ctx, toScreen, l, f, s, px, stage) {
+  const level = levelOf(l);
   const fit = houseFit(l, f);
   const want = s * fit * px, u = clamp(Math.round(2 ** (Math.ceil(Math.log2(want) * 2) / 2)), 4, ROOF_SHARP); // a few picture sizes, scaled between
   const turn = ((Math.round((f.ang / (Math.PI * 2)) * TURNS) % TURNS) + TURNS) % TURNS;
-  const pic = housePicture(l.id, level, !l.home.occupied, turn, u);
+  const pic = housePicture(l.id, level, !!l.home && !l.home.occupied, turn, u, stage);
   const size = EXT * 2 * s * fit, [x, y] = toScreen(...houseAt(l, f));
   ctx.drawImage(pic, x - size / 2, y - size / 2, size, size);
 }
 
 /** A plank dock with its boat, placed by docks.js so that all of it is on the water. */
-export function drawDock(ctx, toScreen, l, d, s) {
+export function drawDock(ctx, toScreen, l, d, s, withBoat = true) {
   if (!d || s < 2.5) return;
   const r = rng(l.id + 77), [x, y] = toScreen(d.x, d.y);
   ctx.save();
@@ -191,7 +194,7 @@ export function drawDock(ctx, toScreen, l, d, s) {
   ctx.fillStyle = 'rgb(148,138,120)';
   for (const { kind, box: [x0, y0, x1, y1] } of parts) if (kind !== 'boat') ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
   const boat = parts.find((p) => p.kind === 'boat');
-  if (boat) {
+  if (boat && withBoat) {
     ctx.translate((boat.box[0] + boat.box[2]) / 2, boat.box[1] + 0.5);
     ctx.fillStyle = 'rgba(4,10,16,0.4)'; ctx.beginPath(); ctx.ellipse(0.05, 0.05, 0.19, 0.48, 0, 0, 7); ctx.fill();
     ctx.fillStyle = 'rgb(218,218,210)';
@@ -306,8 +309,9 @@ function grainPattern(ctx) {
   return ctx.createPattern(grainTile, 'repeat');
 }
 
-/** The dam: a grassed earth bank with a gravel top. */
-export function drawDam(ctx, toScreen, dam, s, handles) {
+/** The dam: a grassed earth bank with a gravel top. `share` below 1: still going up (worksart.js). */
+export function drawDam(ctx, toScreen, dam, s, handles, share = 1) {
+  if (share < 1) { damWorks(ctx, toScreen, dam, s, share); return; }
   const [ax, ay] = toScreen(dam.a.x, dam.a.y), [bx, by] = toScreen(dam.b.x, dam.b.y);
   const line = (w, c) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); };
   ctx.lineCap = 'round';
@@ -340,8 +344,8 @@ export function drawTags(ctx, toScreen, items, s) {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
   const roofs = [], things = [], placed = [];
   for (const { l, f, dock } of items) {
-    if (!l.home) continue;
-    const fit = houseFit(l, f), [w, d] = SIZE[l.home.level - 1], [hx, hy] = houseAt(l, f);
+    if (!l.home && !l.build) continue;
+    const fit = houseFit(l, f), [w, d] = SIZE[levelOf(l) - 1], [hx, hy] = houseAt(l, f);
     roofs.push(around(hx, hy, w * fit, d * fit, f.ang));
     // garage wing, on the road side
     roofs.push(around(hx - f.dx * d * fit * 0.75, hy - f.dy * d * fit * 0.75, w * fit * 0.5, d * fit * 0.6, f.ang));
@@ -352,9 +356,9 @@ export function drawTags(ctx, toScreen, items, s) {
     const { l, f, text, color, rank, fs, th } = wait[i];
     ctx.font = `600 ${fs}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
     const tw = (ctx.measureText(text).width + 2) / s, spots = [];
-    if (!l.home) for (const o of [0, 0.7, -0.7, 1.4, -1.4]) spots.push([l.cx + f.dx * o, l.cy + f.dy * o, Math.abs(o) * 0.2]); // slides toward the water or the road when a neighbour's is in the way
+    if (!l.home && !l.build) for (const o of [0, 0.7, -0.7, 1.4, -1.4]) spots.push([l.cx + f.dx * o, l.cy + f.dy * o, Math.abs(o) * 0.2]); // slides toward the water or the road when a neighbour's is in the way
     else {
-      const fit = houseFit(l, f), [w, d] = SIZE[l.home.level - 1], [hx, hy] = houseAt(l, f), up = Math.abs(f.dx) * tw * 0.5 + Math.abs(f.dy) * th * 0.5, across = Math.abs(f.dy) * tw * 0.5 + Math.abs(f.dx) * th * 0.5;
+      const fit = houseFit(l, f), [w, d] = SIZE[levelOf(l) - 1], [hx, hy] = houseAt(l, f), up = Math.abs(f.dx) * tw * 0.5 + Math.abs(f.dy) * th * 0.5, across = Math.abs(f.dy) * tw * 0.5 + Math.abs(f.dx) * th * 0.5;
       const go = (out, side, cost) => spots.push([hx + f.dx * out - f.dy * side, hy + f.dy * out + f.dx * side, cost]);
       const near = (d * fit) / 2 + up + 0.12, beside = (w * fit) / 2 + across + 0.1;
       for (const o of [0, 0.6, 1.2, 1.8, 2.6, 3.4]) for (const k of [0, -0.8, 0.8, -1.5, 1.5]) go(near + o, k, 0.3 + o * 0.25 + Math.abs(k) * 0.2);

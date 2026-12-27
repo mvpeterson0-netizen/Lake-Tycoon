@@ -159,7 +159,7 @@ explain('property', () => {
 
 // ---------- the monthly table ----------
 const monthOf = (m) => (m === 'now' ? { label: `${dateLabel(sim())} so far`, ledger: sim().ledger, log: sim().log, now: true } : m === 'last' ? sim().report : sim().history.find((r) => r.month === +m));
-const COUNTS = { sold: ['Lots sold', 'lotSales'], built: ['Homes started', 'movedIn'], movedIn: ['Moved in', 'movedIn'], movedOut: ['Left', 'movedOut'], pop: ['People', 'pop'] };
+const COUNTS = { sold: ['Lots sold', 'lotSales'], built: ['Homes finished', 'movedIn'], movedIn: ['Moved in', 'movedIn'], movedOut: ['Left', 'movedOut'], pop: ['People', 'pop'] };
 const rowSum = (r, cats) => cats.reduce((a, c) => a + (r.ledger[c] || 0), 0);
 explain('month', (m, what) => {
   const r = sim() && monthOf(m);

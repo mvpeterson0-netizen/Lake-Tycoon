@@ -14,7 +14,9 @@ test('a lot goes from no road to a home, one state at a time', () => {
   l.held = false; l.sold = true; assert.equal(lotState(s, l), 'sold');
   assert.equal(waitsFor(s, l), 'lines');
   l.water = true; assert.equal(waitsFor(s, l), 'power');
-  l.power = true; assert.equal(lotState(s, l), 'building'); assert.equal(waitsFor(s, l), '');
+  l.power = true; assert.equal(lotState(s, l), 'sold'); assert.equal(waitsFor(s, l), '');
+  l.build = { from: 0, until: 90, level: 1 }; assert.equal(lotState(s, l), 'building');
+  l.build = null;
   l.home = { level: 1, occupied: true }; assert.equal(lotState(s, l), 'home');
   l.home.occupied = false; assert.equal(lotState(s, l), 'empty');
 });

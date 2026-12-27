@@ -2,6 +2,7 @@
 import { game, fmt, short, KIND_SHORT, FLAW_SHORT } from './plan.js';
 import { lotName } from './economy.js';
 import { valueNow } from './mood.js';
+import { jobMonths } from './simbase.js';
 import { LOT_STATES, STATE_ORDER, PLANNED, lotState, waitsFor, sortLots, lotOrder } from './lotstate.js';
 import { RESIDENTS } from './constants.js';
 
@@ -16,7 +17,7 @@ const TYPE = { id: 'type', name: 'Type', text: true, by: (l) => typeOf(l) || nul
 const PLAN_COLS = [LOT, ACRES, TYPE,
   { id: 'price', name: 'Asking', by: (l) => l.price, show: (l) => short(l.price) },
   { id: 'suggested', name: 'Suggested', by: (l) => l.suggested, show: (l) => short(l.suggested) }];
-const detail = (l, st) => (st === 'sold' ? `needs ${waitsFor(game.sim, l) || 'a builder'}` : st === 'home' ? l.home.work ? 'adding on' : `${RESIDENTS[l.home.level - 1]} people` : st === 'sale' && l.listedMonths ? `${l.listedMonths} mo` : '');
+const detail = (l, st) => (st === 'sold' ? waitsFor(game.sim, l) ? `needs ${waitsFor(game.sim, l)}` : 'builds soon' : st === 'building' ? `${jobMonths(game.sim, l.build)} mo left` : st === 'home' ? l.home.work ? 'adding on' : `${RESIDENTS[l.home.level - 1]} people` : st === 'sale' && l.listedMonths ? `${l.listedMonths} mo` : '');
 const TOWN_COLS = [LOT,
   { id: 'status', name: 'Status', text: true, by: (l) => STATE_ORDER.indexOf(lotState(game.sim, l)), show: (l) => { const st = lotState(game.sim, l), d = detail(l, st); return `<b class="st" style="--st:${LOT_STATES[st].line}">${LOT_STATES[st].name}</b>${d ? `<small>${d}</small>` : ''}`; } },
   { id: 'price', name: 'Price', by: (l) => (l.sold ? l.soldFor : l.price), show: (l) => short(l.sold ? l.soldFor : l.price) },

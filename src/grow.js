@@ -134,7 +134,7 @@ export function dryRoute(pts, wet, route, rejoin) {
 }
 
 /** What a lot the lake takes costs the player: nothing if unsold, else its value and something on top. `value` = what it is worth now. */
-export const buyOut = (l, value) => (l.home ? value : l.sold ? l.soldFor || 0 : 0) * BUY_OUT_FACTOR;
+export const buyOut = (l, value) => (l.home || l.build ? value : l.sold ? l.soldFor || 0 : 0) * BUY_OUT_FACTOR;
 
 /** The bill for the works, apart from the new shore's lots. */
 export function growBill({ lake, oldDam, moveCost = 0, roadCost = 0, buyOuts = 0 }) {

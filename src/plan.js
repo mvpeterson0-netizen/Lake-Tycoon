@@ -2,9 +2,15 @@
 // Terrain/lake/view state stays in site.js; this module holds the money, the plat (lots + roads),
 // what is drawn on top of the terrain, and the panel text.
 import { wetness, planDock, dockPoints, waterLoops, pierSpot, pierPoints, pierLength, slipsAt } from './docks.js';
-import { drawMarina, drawRestaurant, boatsOut, drawBoats } from './marina-art.js';
+import { drawMarina, drawRestaurant } from './marina-art.js';
+import { drawShoreWorks } from './shoreworks.js';
+import { drawDirt } from './worksart.js';
+import { added, placeAdded } from './amenities.js';
+import { drawAdded, drawTrail, beside } from './amenityart.js';
+import { roadShare, siteShare, addedShare } from './works.js';
 import { marinaBoats, slipsRented } from './marina.js';
 import { lotButtons, buildingCard, planningCard, marinaIdeas, ghosts } from './marinaui.js';
+import { SHOWS } from './shows.js';
 import { data, riversFor } from './data.js';
 import { closeGaps, rehang, drawCost } from './roadtool.js';
 import { newNames, escapeHtml } from './names.js';
@@ -29,7 +35,7 @@ import {
   createSim, spend, buildPlant, setRate, requests, population, capacity, homesOn, valueNow, satisfaction,
   dateLabel, monthIndex, saleRate as saleChance, priceInterest, acceptOffer, declineOffer,
 } from './sim.js';
-import { townPrice, priceLot } from './simbase.js';
+import { townPrice, priceLot, jobShare, jobMonths } from './simbase.js';
 import { LOT_STATES, PLANNED, lotState, waitsFor } from './lotstate.js';
 import { syncRoads, borrow, loanRoom, loanTerms, growLoanRoom, growGrant, startExpansion, addLots, takeLots, expanding, drained, grants, nearLeaving } from './town.js';
 import { lakeUse, extraBoats, acresPerBoat, damGrade } from './mood.js';
@@ -416,7 +422,7 @@ export function buildTo(sel) {
     const it = (i.kind === 'link' ? game.links : game.segs)[i.id], extra = it.extra || 0;
     return { what: i.kind === 'link' && !it.ring ? 'Connecting road' : game.names.road ? escapeHtml(game.names.road) : 'Main road', how: `${fmt(itemFt(it))} ft × ${exact(ROAD_COST_PER_FT)}${extra ? ` + ${exact(extra)} for hard ground` : ''}`, amt: itemCost(i) };
   }));
-  for (const it of m.items) (it.kind === 'link' ? game.links : game.segs)[it.id].built = true;
+  for (const it of m.items) Object.assign((it.kind === 'link' ? game.links : game.segs)[it.id], { built: true, laid: game.sim.day }); // laid: the day the crew started, for the map
   rehang(); // a finished road can be a cheaper way out for the lots next to it
   syncServices();
   return true;
@@ -749,22 +755,27 @@ const frameOf = (l) => lotFrame(l);
 let shoreline = { water: null };
 /** Wipe yards and lot lines off the water, so the drawn shore stays the shore. */
 function clearWater(ctx, toScreen, s) {
+  const path = shorePath();
+  const [x, y] = toScreen(0, 0);
+  ctx.save();
+  ctx.translate(x, y); ctx.scale(s, s);
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fill(path, 'evenodd');
+  ctx.restore();
+}
+/** The drawn shoreline as a path in cells. */
+export function shorePath() {
   const { water } = game.net, { n } = game.dem;
   if (shoreline.water !== water) {
     const path = new Path2D();
     for (const loop of waterLoops(water, n, wetness(water, n))) { loop.forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y))); path.closePath(); }
     shoreline = { water, path };
   }
-  const [x, y] = toScreen(0, 0);
-  ctx.save();
-  ctx.translate(x, y); ctx.scale(s, s);
-  ctx.globalCompositeOperation = 'destination-out';
-  ctx.fill(shoreline.path, 'evenodd');
-  ctx.restore();
+  return shoreline.path;
 }
 let docks = { water: null };
 /** The softened lake the docks are checked against, worked out once for the lake as it stands. */
-function waterNow() {
+export function waterNow() {
   const { water } = game.net, { n } = game.dem;
   if (docks.water !== water) docks = { water, wet: wetness(water, n), spots: new Map(), boats: {} };
   return docks;
@@ -780,13 +791,13 @@ export function spotOf(l, kind) {
 /** Most slips a pier from this lot can hold. */
 export const slipsFor = (l) => { const p = spotOf(l, 'marina'); return p ? slipsAt(p.len) : 0; };
 /** Everything the player has built on the shore, and what is being planned on the selected lot: [{ l, kind, spot, slips, ghost, wait }]. */
-function buildings() {
+export function buildings() {
   const t = game.sim?.town, out = [];
   if (!t) return out;
   const at = (id, kind, more) => { const l = game.lots[id], spot = more.ghost ? spotOf(l, kind) : (l.pier ??= spotOf(l, kind)); if (spot) out.push({ l, kind, spot: more.slips ? { ...spot, len: Math.min(spot.len, pierLength(more.slips)) } : spot, ...more }); };
   const there = (id) => !game.lots[id].gone; // a bigger lake being planned may take one
-  for (const p of t.marina?.piers || []) if (there(p.lot)) at(p.lot, 'marina', { slips: p.slips, wait: p.build > 0 && !p.adding, usable: p.build > 0 ? p.slips - (p.adding || p.slips) : p.slips });
-  if (t.rest && there(t.rest.lot)) at(t.rest.lot, 'rest', { wait: !t.rest.done, closed: t.rest.done && !t.rest.open });
+  for (const p of t.marina?.piers || []) if (there(p.lot)) at(p.lot, 'marina', { slips: p.slips, wait: p.build > 0 && !p.adding, share: p.build > 0 ? siteShare(game.sim, p.build) : 1, adding: p.build > 0 ? p.adding || 0 : 0, usable: p.build > 0 ? p.slips - (p.adding || p.slips) : p.slips });
+  if (t.rest && there(t.rest.lot)) at(t.rest.lot, 'rest', { wait: !t.rest.done, share: t.rest.done ? 1 : siteShare(game.sim, t.rest.build, true), closed: t.rest.done && !t.rest.open });
   if (game.phase === 'sell') for (const g of ghosts()) at(g.lot, g.kind, { slips: g.slips, ghost: true });
   return out;
 }
@@ -794,28 +805,61 @@ function drawBuildings(ctx, toScreen, s) {
   const list = buildings();
   let left = Math.round(slipsRented(game.sim.town?.marina)), first = true;
   for (const b of list) {
-    if (b.kind === 'rest') drawRestaurant(ctx, toScreen, b.l, b.spot, s, { ghost: b.ghost || b.wait, closed: b.closed, seed: 9 });
+    if (b.kind === 'rest') {
+      if (b.wait) drawShoreWorks(ctx, toScreen, b.l, b.spot, s, 'rest', b.share, { seed: 9 });
+      else drawRestaurant(ctx, toScreen, b.l, b.spot, s, { ghost: b.ghost, closed: b.closed, seed: 9 });
+    }
     else {
       const filled = b.ghost || b.wait ? 0 : Math.min(left, b.usable);
       left -= filled;
-      drawMarina(ctx, toScreen, b.l, b.spot, s, { slips: b.slips, filled, first, ghost: b.ghost || b.wait, seed: 5 + b.l.id });
+      const look = { slips: b.slips, filled, first, ghost: b.ghost, seed: 5 + b.l.id };
+      if (b.wait || b.adding) drawShoreWorks(ctx, toScreen, b.l, b.spot, s, 'marina', b.share, look, b.adding ? Math.min(b.spot.len, pierLength(b.slips - b.adding)) : 0);
+      else drawMarina(ctx, toScreen, b.l, b.spot, s, look);
       first = false;
     }
     if (b.ghost) { polyPath(ctx, toScreen, b.l.poly); ctx.strokeStyle = '#ff9a1f'; ctx.lineWidth = 2; ctx.stroke(); }
   }
 }
-const BOATS_FROM_SCALE = 3, BOATS_DRAWN_MAX = 160;
-/** Boats out on the lake: as many as the crowding rule counts, somewhere else every month. */
-function drawTraffic(ctx, toScreen, s) {
-  const sim = game.sim, each = sim.town && !drained(sim) ? acresPerBoat(sim) : Infinity;
-  if (!Number.isFinite(each)) return;
-  const count = Math.min(BOATS_DRAWN_MAX, Math.round(sim.town.acres / each)), { water, wet, boats } = waterNow(), month = monthIndex(sim), piers = buildings();
-  const key = `${month}.${piers.length}`;
-  if (boats.key !== key) {
-    boats.key = key;
-    boats.list = boatsOut(water, game.dem.n, wet, BOATS_DRAWN_MAX, piers.map((b) => ({ x: b.spot.x + b.spot.dx * 3, y: b.spot.y + b.spot.dy * 3 })), 41 + month);
+const isWay = (r) => !r.lots && !r.ring; // leads in from the public road
+/** What the player has added, each with its spot on the map: [{ id, p, share }]. The spots are found when first needed and then kept. */
+export function additions() {
+  const sim = game.sim, t = sim?.town;
+  if (!t || game.phase !== 'sell') return [];
+  const list = added(t);
+  if (!list.length) return [];
+  const { water, wet } = waterNow(), n = game.dem.n, roads = [...game.segs, ...game.links.filter((l) => !l.stub)].filter((r) => r.active && r.built);
+  const key = `${list.map((a) => a.id)}|${game.lots.length}|${roads.length}`;
+  if (docks.added !== key || t.places !== docks.places) {
+    placeAdded(t, { n, water, wet, elev: game.dem.elev, lots: game.lots.filter((l) => !l.gone), roads: roads.map((r) => ({ pts: r.pts, way: isWay(r) })), shore: waterLoops(water, n, wet), dam: game.filling?.dam || window.__site?.ends() });
+    docks.added = key; docks.places = t.places;
   }
-  drawBoats(ctx, toScreen, boats.list.slice(0, count), s);
+  return list.map(({ id, from }) => ({ id, p: t.places[id], share: addedShare(sim, from) }));
+}
+/** The walking trail: beside the main road, on the side away from the lake. */
+let trail = { key: '' };
+export function trailLines() {
+  if (!game.sim?.town?.services.trail) return [];
+  const roads = [...game.segs, ...game.links.filter((l) => !l.stub && l.ring)].filter((r) => r.active && r.built), key = `${roads.length}.${roads.reduce((a, r) => a + r.pts.length, 0)}.${game.dem.n}`;
+  if (trail.key !== key || trail.water !== game.net.water) {
+    const { wet } = waterNow();
+    trail = { key, water: game.net.water, lines: chainRoads(roads).map((pts) => { const inland = pts.filter((p, i) => i && wet(...beside([pts[i - 1], p], 3)[1]) > 0.5).length > pts.filter((p, i) => i && wet(...beside([pts[i - 1], p], -3)[1]) > 0.5).length ? -1 : 1; return beside(pts, inland * 0.72); }) };
+  }
+  return trail.lines;
+}
+function drawAdditions(ctx, toScreen, s) {
+  for (const { id, p, share } of additions()) if (p) drawAdded(ctx, toScreen, id, p, s, share);
+  const t = game.sim?.town;
+  if (!t) return;
+  for (const q of t.shows) if (SHOWS[q.type]?.[q.opt]?.fix === 'double') for (const id of q.lots || []) { // a second berth on the other side
+    const l = game.lots[id], d = l?.home && dockOf(l, l.home.level);
+    if (d?.boat && dockPoints({ ...d, side: -d.side }).every((o) => o.out < 0.5 || waterNow().wet(o.x, o.y) > 0.62)) drawDock(ctx, toScreen, l, { ...d, side: -d.side, head: true }, s);
+  }
+  const rest = t.rest && game.lots[t.rest.lot];
+  if (rest && !rest.gone && added(t).some((a) => a.id === 'soundwall')) { // along the sides and back of the restaurant
+    const P = rest.poly, half = Math.max(1, Math.floor(P.length / 2) - 1);
+    ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+    for (const [w, c] of [[0.2, 'rgba(6,12,14,0.45)'], [0.12, 'rgb(150,112,78)']]) { ctx.strokeStyle = c; ctx.lineWidth = Math.max(1, w * s); for (const [a, b] of [[P[half], P[half + 1]], [P[P.length - 1], P[0]]]) { linePath(ctx, toScreen, [a, b]); ctx.stroke(); } }
+  }
 }
 /** The dock for a home of this level, or null. Worked out once for the lake as it stands; neighbours' docks never touch. */
 export function dockOf(l, level) {
@@ -866,6 +910,7 @@ export function drawPlat(ctx, toScreen, s, px = 1, lines = false) {
     }
     if (l.home) drawLawn(ctx, toScreen, l, s, l.home.occupied ? 0.66 : 0.45);
     else if (l.sold) drawLawn(ctx, toScreen, l, s, 0.4);
+    if (l.build) drawDirt(ctx, toScreen, l, s, jobShare(game.sim, l.build));
     polyPath(ctx, toScreen, l.poly);
     const look = lookOf(l);
     ctx.fillStyle = look.tint; ctx.fill();
@@ -873,9 +918,10 @@ export function drawPlat(ctx, toScreen, s, px = 1, lines = false) {
     ctx.stroke();
   }
   if (game.net && !game.flatGround) clearWater(ctx, toScreen, s); // without WebGL the lake is painted on this very canvas
+  if (sell) { const line = trailLines(); if (line.length) drawTrail(ctx, toScreen, line, s); }
   ctx.lineCap = 'round';
   const roads = [...game.links.filter((l) => !l.stub), ...game.segs.filter((g) => !((sell || !isDraft(g)) && game.runs[g.run].unreachable))];
-  drawStreets(ctx, toScreen, chainRoads(roads.filter((r) => r.active && r.built)), rw, s);
+  drawStreets(ctx, toScreen, chainRoads(roads.filter((r) => r.active && r.built && roadShare(game.sim, r) >= 1)), rw, s); // the ones being built: lively.js
   const dashes = (items, color) => {
     for (const pts of chainRoads(items)) {
       linePath(ctx, toScreen, pts); ctx.strokeStyle = 'rgba(10,14,12,0.45)'; ctx.lineWidth = rw * 0.7 + 1.4; ctx.stroke();
@@ -897,11 +943,12 @@ export function drawPlat(ctx, toScreen, s, px = 1, lines = false) {
       ctx.restore();
     }
   }
-  const homes = game.lots.filter((l) => l.active && l.home);
-  for (const l of homes) drawDock(ctx, toScreen, l, dockOf(l, l.home.level), s);
+  const homes = game.lots.filter((l) => l.active && l.home), going = game.lots.filter((l) => l.active && l.build);
+  for (const l of homes) drawDock(ctx, toScreen, l, dockOf(l, l.home.level), s, false); // the boats at them: lively.js
+  if (sell) drawAdditions(ctx, toScreen, s);
   if (game.sim?.town) drawBuildings(ctx, toScreen, s);
-  if (sell && s > BOATS_FROM_SCALE) drawTraffic(ctx, toScreen, s);
-  for (const l of homes) drawHouse(ctx, toScreen, l, frameOf(l), s, px);
+  for (const l of homes) drawHouse(ctx, toScreen, l, frameOf(l), s, px, l.home.work ? jobShare(game.sim, l.home.work) : null);
+  for (const l of going) drawHouse(ctx, toScreen, l, frameOf(l), s, px, jobShare(game.sim, l.build));
   drawSelection(ctx, toScreen, rw);
   if (s < 3 || game.dragging) return;
   const ghosted = new Set(sell ? ghosts().map((g) => g.lot) : []), tags = [], chosen = game.sel?.type === 'lot' ? game.sel.id : -1;
@@ -1140,7 +1187,9 @@ function lotCard(l, sel) {
       t += row(l.home.occupied ? 'People' : 'Home', l.home.occupied ? RESIDENTS[l.home.level - 1] : 'Empty');
       if (l.home.occupied) t += row('Mood', Math.round(satisfaction(sim, l)));
       t += row('Fees a year', tap(`fees:${l.id}`, money(valueNow(game.sim, l) * (sim.rates.water * !!l.water + sim.rates.power * !!l.power))));
-    } else if (l.sold) t += row('Building', lotState(sim, l) === 'building' ? 'Now' : `Needs ${waitsFor(sim, l).replace('lines', 'water and power') || 'a builder'}`);
+      if (l.home.work) t += row('Adding on', `${plural(jobMonths(sim, l.home.work), 'month')} left`);
+    } else if (l.build) t += row('Building', `${plural(jobMonths(sim, l.build), 'month')} left`);
+    else if (l.sold) { const w = waitsFor(sim, l).replace('lines', 'water and power'); t += row('Building', w ? `Needs ${w}` : 'Soon'); }
     else if (l.held) t += row('Held back', 'not for sale');
     else if (l.roadOk) t += priceInterest(l) ? row('Chance of sale this month', `${Math.round(saleChance(sim, l) * 100)}%`) : row('Priced too high', 'no buyers', 'bad');
     if (!l.roadOk) { const b = buildLine(sel); t += b.rows; btn += b.btn; } else btn += utilButtons(sel);
@@ -1301,7 +1350,7 @@ export function reportHtml() {
     if (always || H.some((r) => cats.some((k) => r.ledger[k]))) h += line(name, cats.join('+'), (r) => cats.reduce((a, k) => a + (r.ledger[k] || 0), 0) * sign);
   }
   h += line('Net', 'net', (r) => r.net, 'total');
-  h += number('Lots sold', 'sold', (r) => r.sold) + number('Homes started', 'built', (r) => r.built) + number('Moved in', 'movedIn', (r) => r.movedIn) + number('Left', 'movedOut', (r) => r.movedOut) + number('People', 'pop', (r) => r.pop);
+  h += number('Lots sold', 'sold', (r) => r.sold) + number('Homes finished', 'built', (r) => r.built) + number('Moved in', 'movedIn', (r) => r.movedIn) + number('Left', 'movedOut', (r) => r.movedOut) + number('People', 'pop', (r) => r.pop);
   h += '</tbody></table>';
   if (game.sim.cash < 0) h += note(`Cash below zero. ${BANKRUPT_MONTHS} month-ends in a row ends the game.`, 'bad');
   return h;
@@ -1356,6 +1405,7 @@ export function shiftGrowth(off, n) {
   const g = game.growing;
   Grow.shiftTown({ lots: game.lots, segs: game.segs, links: game.links }, off);
   Grow.shiftTown(g.keep, off);
+  for (const p of Object.values(game.sim.town.places)) { p.x += off; p.y += off; }
   g.oldWater = Grow.padMask(g.oldWater, n, off);
   g.net = { water: g.oldWater };
   game.loops = null;
@@ -1370,7 +1420,7 @@ export function fitTown(dem, lake, wallCells) {
   const wall = new Uint8Array(N);
   for (const i of wallCells) wall[i] = 1;
   g.onDam = Grow.lotsOnDam(had, wallCells, n).length;
-  const values = new Map(had.map((l) => [l.id, l.home ? valueNow(game.sim, l) : 0]));
+  const values = new Map(had.map((l) => [l.id, l.home || l.build ? valueNow(game.sim, l) : 0]));
   const under = Grow.lotsUnder(game.lots.filter((l) => inUse(l) || isSpare(l)), newWet, g.oldWater, n);
   const bought = under.filter((l) => l.active && l.sold);
   g.lost = { homes: bought.filter((l) => l.home).length, people: bought.reduce((a, l) => a + (l.home?.occupied ? RESIDENTS[l.home.level - 1] : 0), 0), sold: bought.filter((l) => !l.home).length, unsold: under.filter((l) => l.active && !l.sold).length, built: under.filter(inUse).map((l) => l.site).filter(Boolean) };

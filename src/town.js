@@ -14,13 +14,14 @@ import {
   WATER_NATURAL, WATER_RECOVERY, WATER_RUNOFF, WATER_WAKES, BOAT_ACRES_GOOD,
   LEAVE_SAT, LEAVE_MONTHS, FAIR_RATE_TOTAL, BANKRUPT_MONTHS, RESIDENTS, BUY_OUT_FACTOR,
 } from './constants.js';
-import { DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, operating, spend, earn, homes, occupied, population, full } from './simbase.js';
+import { DAYS_PER_MONTH, clamp, monthIndex, emptyLedger, operating, spend, earn, homes, occupied, population, full, startWork } from './simbase.js';
 import { lotName } from './economy.js';
 import { COMPLAINTS, complaints, damGrade, roadKey, moodContext, moodParts, mod, acresPerBoat, crowdNow, crowdValue, propertyValue, valueNow, BASE_MOOD } from './mood.js';
 import { CHOICES, choiceTitle, choiceOptions, effectLines } from './choices.js';
 import { stepMarina, marinaGrantTotal, loseBuildings, slipsRented, slipsOpen } from './marina.js';
 import { damLine, loanLines } from './flows.js';
 import { fmt, exact, percent } from './format.js';
+import { addShow } from './shows.js';
 import { newStory, scores, sway, fadeStory, storySales, storySpending, storyIncidents, naturalWater, askWeight } from './story.js';
 
 const newDam = (cost) => ({ cost, condition: DAM_START_RATING, rating: DAM_START_RATING, upkeep: 'standard', order: null, drainLeft: 0, failures: 0 });
@@ -31,7 +32,8 @@ export function newTown({ damCost = 0, acres = 0, seed = 1 } = {}) {
     petitions: [], petitionMood: 0, petitionRest: {}, assessMood: 0, lastAssess: null,
     demand: Object.fromEntries(LOT_SIZES.map((s) => [s.id, 1])),
     loans: [], grants: {}, expansions: [], marina: null, rest: null, // the last two: see marina.js
-    acres, water: WATER_NATURAL, mods: [], choices: [], choiceRest: {}, choiceMood: 0, gambles: [], promise: null, story: newStory(seed),
+    acres, water: WATER_NATURAL, mods: [], choices: [], choiceRest: {}, choiceMood: 0, gambles: [], promise: null, story: newStory(seed), places: {}, began: {}, // where the player's additions stand and when work on them began (amenities.js)
+    shows: [], // shows: answers that can be seen on the map for a while (shows.js)
     busy: 0, seenOffer: 1, seenId: 1, askedRepave: false,
     peakPop: 0, profits: [], marinaMonths: 0,
   };
@@ -77,6 +79,7 @@ export function buildService(sim, id) {
   if (!s || !ready(sim, s.cost) || sim.town.services[id]) return false;
   spend(sim, 'services', s.cost, `${s.name} built`);
   sim.town.services[id] = true;
+  sim.town.began[id] = sim.day;
   return true;
 }
 
@@ -301,7 +304,7 @@ export function addLots(sim, lots) {
 }
 /** Lots the bigger lake takes: the household moves away and nothing can be built there again. The money is part of the expansion's bill. */
 export function takeLots(sim, ids) {
-  for (const id of ids) Object.assign(sim.lots[id], { gone: true, active: false, sold: false, home: null, site: null });
+  for (const id of ids) Object.assign(sim.lots[id], { gone: true, active: false, sold: false, build: null, home: null, site: null });
   loseBuildings(sim, ids);
   forget(sim, ids);
 }
@@ -313,13 +316,13 @@ function forget(sim, ids) {
   t.choices = t.choices.filter((c) => !c.lots.some((id) => out.has(id)));
 }
 /** What it costs to buy a sold lot back, with the home on it if there is one. */
-export const buyBackCost = (sim, l) => (l.sold ? BUY_OUT_FACTOR * (l.home ? valueNow(sim, l) : l.soldFor || 0) : 0);
+export const buyBackCost = (sim, l) => (l.sold ? BUY_OUT_FACTOR * (l.home || l.build ? valueNow(sim, l) : l.soldFor || 0) : 0);
 /** Buy it back: the household leaves, and the lot is the player's again, off the market. */
 export function buyBack(sim, id) {
   const l = sim.lots[id], cost = l && buyBackCost(sim, l);
   if (!l?.active || !l.sold || !ready(sim, cost)) return false;
   spend(sim, 'buildings', cost, `Lot ${lotName(l)} bought back`, `${exact(cost / BUY_OUT_FACTOR)} × ${BUY_OUT_FACTOR}`);
-  Object.assign(l, { sold: false, soldFor: null, home: null, listedMonths: 0, held: true, custom: null, price: l.suggested });
+  Object.assign(l, { sold: false, soldFor: null, build: null, home: null, listedMonths: 0, held: true, custom: null, price: l.suggested });
   forget(sim, [id]);
   return true;
 }
@@ -414,7 +417,7 @@ function applyEffects(sim, o, lots = [], title = 'Your answer') {
   if (o.water) t.water = clamp(t.water + o.water, 0, 100);
   for (const [key, [value, left]] of Object.entries(o.mods || {})) t.mods.push({ key, value, left });
   (o.taste || []).forEach((v, i) => { const h = sim.lots[lots[i]]?.home; if (h) h.taste = clamp((h.taste || 0) + v, -TASTE_SPREAD, TASTE_SPREAD); });
-  if (o.grow) { const h = sim.lots[lots[0]]?.home; if (h) h.level = Math.min(RESIDENTS.length, h.level + 1); }
+  if (o.grow && sim.lots[lots[0]]) startWork(sim, sim.lots[lots[0]]);
   if (o.promise) t.promise = { rate: sim.rates.water + sim.rates.power, left: o.promise };
   if (o.known) sway(sim, o.known);
   if (o.next) follow(sim, o.next, lots);
@@ -430,12 +433,13 @@ function follow(sim, next, lots) {
 export function choose(sim, id, index) {
   const c = openNow(sim).find((x) => x.id === id), o = c && choiceOptions(c)[index];
   if (!o || !ready(sim, o.cash < 0 ? -o.cash : -Infinity)) return false;
-  settle(sim, c, o);
+  settle(sim, c, index);
   return true;
 }
-function settle(sim, c, o) {
-  const t = sim.town;
+function settle(sim, c, index) {
+  const t = sim.town, o = choiceOptions(c)[index];
   applyEffects(sim, o, c.lots, choiceTitle(c));
+  t.shows = addShow(t.shows, c.type, index, sim.day, c.lots);
   if (o.gamble) t.gambles.push({ type: c.type, lots: c.lots, left: o.gamble.after, won: roll(t) < o.gamble.chance, win: o.gamble.win, lose: o.gamble.lose, text: o.gamble.text });
   t.choices = t.choices.filter((x) => x !== c);
 }
@@ -461,10 +465,10 @@ function stepChoices(sim, m) {
       tell(sim, 'promiseBroken');
     } else if (--t.promise.left <= 0) t.promise = null;
   }
-  for (const c of t.choices.filter((x) => m >= x.due)) { settle(sim, c, choiceOptions(c).at(-1)); tell(sim, 'choiceLapsed', { title: choiceTitle(c) }); }
+  for (const c of t.choices.filter((x) => m >= x.due)) { settle(sim, c, choiceOptions(c).length - 1); tell(sim, 'choiceLapsed', { title: choiceTitle(c) }); }
 }
 const NEEDS = {
-  smallHome: (l) => l.home.level < RESIDENTS.length,
+  smallHome: (l) => l.home.level < RESIDENTS.length && !l.home.work,
   lakefront: (l) => l.row !== 'B',
 };
 /** Ask something new when the month has been quiet. Everything else that asked for the player this month counts first, so a big

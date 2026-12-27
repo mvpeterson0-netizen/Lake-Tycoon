@@ -15,15 +15,9 @@ export const STATE_ORDER = Object.keys(LOT_STATES);
 /** Lots that are still only a plan, before the land is bought. */
 export const PLANNED = { name: 'Planned lot', line: '#ffffff', tint: 'rgba(255,255,255,0.12)' };
 
-/** An owner builds once the road, water and power are there and both works have room for one more home. */
-const canBuild = (sim, l) => l.roadOk && l.water && l.power && !full(sim, 'water') && !full(sim, 'power');
-
-/** A home is going up. `l.build` marks broken ground; until every build has that period, an owner who has all they need counts too. */
-const isBuilding = (sim, l) => !!l.build || canBuild(sim, l);
-
 export function lotState(sim, l) {
   if (l.home) return l.home.occupied ? 'home' : 'empty';
-  if (l.sold) return isBuilding(sim, l) ? 'building' : 'sold';
+  if (l.sold) return l.build ? 'building' : 'sold';
   if (!l.roadOk) return 'noroad';
   return l.held ? 'held' : 'sale';
 }
