@@ -98,7 +98,10 @@ export const DEFAULT_RATES = { water: 0.005, power: 0.007 };
 export const MAX_RATE = 0.025;
 export const BASE_SALE_RATE = 0.1;         // chance a lot with a road, at the suggested price, with good services, finds a buyer in a month (before appeal)
 export const PRICE_SENSITIVITY = 2.2;      // sale speed goes with (asking / suggested) to minus this power
-export const BUILD_CHANCE = 0.15;          // monthly chance an owner with water and power starts a home
+// An owner breaks ground after about 3.7 months and builds for 3, so a home is lived in as long after the sale as when it appeared at once (0.15 a month).
+export const BUILD_CHANCE = 0.27;          // monthly chance an owner with water and power breaks ground
+export const BUILD_MONTHS = 3;             // from breaking ground to moving in
+export const ADD_MONTHS = 2;               // to enlarge a home
 export const GROW_CHANCE = 0.012;          // monthly chance a happy home gets bigger (about 14% a year)
 export const BUILD_VALUE = [110000, 180000, 280000, 420000]; // house value by size level, for a 0.4 acre lot
 export const RESIDENTS = [3, 4, 4, 5];       // people in a home, by size level (Michael: 3 to 5)

@@ -28,6 +28,8 @@ import { shoreAct } from './marinaui.js';
 import { townPane, damPane, moneyPane, townAct, newsText, askKey } from './townui.js';
 import { apply as applySave, unrle } from './save.js';
 import { DAYS_PER_YEAR, REAL_SECONDS_PER_YEAR } from './constants.js';
+import { createLively } from './lively.js';
+import { firstDamShare, newDamShare, waterShare } from './works.js';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (v, d = 0) =>
@@ -46,6 +48,8 @@ const canvas = $('view');
 const ctx = canvas.getContext('2d');
 const ground = createGround($('ground'), () => draw());
 game.flatGround = !ground;
+const lively = createLively($('water'), $('air'));
+stage.classList.toggle('flat', !ground);
 let showLines = false;
 let relief = false; // hills shaded more strongly
 const slider = $('height');
@@ -129,12 +133,24 @@ async function loadPhoto(d) {
   fade();
 }
 
+/** What the lake looks like while it fills behind the first dam or lies drained: `lake` with less water, or null when it is full. */
+let low = null;
+const LOW_STEPS = 14;
+function lowWater() {
+  const share = game.phase === 'sell' && !game.filling && game.sim ? waterShare(game.sim) : 1, step = Math.round(share * LOW_STEPS);
+  if (share >= 1 || !lake || !dam) { const was = low; low = null; return !!was; }
+  if (low?.step === step && low.of === lake.water) return false;
+  low = { step, of: lake.water, lake: { ...lake, water: fillingWater(dem, dam, lake.level, new Uint8Array(lake.water.length), lake.water, step / LOW_STEPS) } };
+  return true;
+}
 function paintTerrain() {
-  if (ground) { ground.setLake(dem, lake); return; }
+  lowWater();
+  const shown = low ? low.lake : lake;
+  if (ground) { ground.setLake(dem, shown); return; }
   const { n } = dem;
   const out = new ImageData(new Uint8ClampedArray(baseImg.data), n, n);
   const d = out.data;
-  const w = lake.water;
+  const w = shown.water;
   for (let i = 0; i < n * n; i++) {
     if (!w[i]) continue;
     const depth = Math.min(1, (lake.level - dem.elev[i]) / 12);
@@ -190,6 +206,7 @@ function syncSize() {
   box = { w: Math.max(100, r.width), h: Math.max(100, r.height), px };
   canvas.width = Math.round(box.w * px);
   canvas.height = Math.round(box.h * px);
+  lively.resize(box);
   if (dem) draw();
 }
 new ResizeObserver(syncSize).observe(stage);
@@ -240,8 +257,8 @@ function draw() {
   }, { site: true, photo: !!ground?.photo, dry: lake && (game.flood?.runs.length || game.growing) ? dryPath : null });
   ctx.setTransform(px, 0, 0, px, 0, 0);
 
-  if (game.filling) drawDam(ctx, toScreen, game.filling.dam, view.s, false);
-  if (dam) drawDam(ctx, toScreen, dam, view.s, false);
+  if (game.filling) drawDam(ctx, toScreen, game.filling.dam, view.s, false, newDamShare(game.sim));
+  if (dam) drawDam(ctx, toScreen, dam, view.s, false, game.phase === 'sell' ? firstDamShare(game.sim) : 1);
   // pipes and wires show on request, and on phones while the utilities tab is open
   drawPlat(ctx, toScreen, view.s, px, showLines || (tabOf.sell === 'Utilities' && $('tabs').offsetHeight > 0));
   drawNames(ctx, toScreen, view.s);
@@ -260,6 +277,7 @@ function draw() {
   const label = feet >= 5280 ? `${feet / 5280} mi` : feet === 2640 ? '1/2 mi' : `${feet} ft`;
   ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 2.5; ctx.strokeText(label, 14, h - 12);
   ctx.fillStyle = '#fff'; ctx.fillText(label, 14, h - 12);
+  lively.draw(toScreen, view.s);
   window.__site = { dem, view, redraw: draw, toScreen, ground, ends: () => dam }; // test hook
 }
 
@@ -989,11 +1007,28 @@ function showOver() {
   go.classList.remove('hidden');
   go.innerHTML = `<h2>Bankrupt</h2><p>Three months below zero. Most people at once: ${fmt(Math.max(0, ...game.sim.history.map((r) => r.pop)))}.</p>`;
 }
-let lastT = 0;
+let lastT = 0, drawnStage = '', drawnAt = 0;
+const REDRAW_MS = 450; // the map itself is redrawn for a new building stage at most this often
 function frame(t) {
   requestAnimationFrame(frame);
+  if (window.__hold) return; // tests step the clock themselves
   const dt = Math.min(0.25, (t - lastT) / 1000);
   lastT = t;
+  tick(dt);
+}
+/** `dt` seconds pass: the calendar, then what moves on the map. */
+function tick(dt) {
+  if (game.phase !== 'sell' || !game.sim || !game.speed || game.sim.over || sliding) return;
+  runClock(dt);
+  lively.step(dt, game.speed);
+  const now = performance.now(), stageNow = lively.stage();
+  if ((stageNow !== drawnStage && now - drawnAt > REDRAW_MS) || window.__hold) {
+    drawnStage = stageNow; drawnAt = now;
+    if (lowWater()) paintTerrain();
+    draw(); // also draws what moves
+  } else lively.draw(toScreen, view.s);
+}
+function runClock(dt) {
   if (game.phase !== 'sell' || !game.sim || !game.speed || game.sim.over || sliding) return;
   const from = game.sim.day;
   const made = advance(game.sim, dt * game.speed * (DAYS_PER_YEAR / REAL_SECONDS_PER_YEAR));
@@ -1009,6 +1044,7 @@ function frame(t) {
   }
 }
 requestAnimationFrame(frame);
+window.__lively = lively; window.__tick = tick; // test hooks
 window.__game = game; // tests and debugging
 window.__plan = { dockOf, spotOf, slipsFor, setAllB, addB, dropB, layB, dragHandle, linkHandles, missingFor, buildTo, layTo, layAll, plantBuy, planGrowth, tapDam: (x, y) => newDam(x, y), advance: (d) => { const m = advance(game.sim, d); if (m.length) { applyPrices(); showFill(); } refreshPanel(); return m; }, refresh: () => refreshPanel() };
 

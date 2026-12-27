@@ -1,5 +1,5 @@
 // The parts of the town that both the month step (sim.js) and its rules (mood.js, town.js) read. No screen code.
-import { HOMES_PER_PLANT, BUILD_VALUE, RESIDENTS, DAYS_PER_YEAR, TOWN_PRICE_PEOPLE, TOWN_PRICE_MAX, PRICE_ROUND } from './constants.js';
+import { HOMES_PER_PLANT, BUILD_VALUE, RESIDENTS, DAYS_PER_YEAR, TOWN_PRICE_PEOPLE, TOWN_PRICE_MAX, PRICE_ROUND, ADD_MONTHS } from './constants.js';
 
 export const DAYS_PER_MONTH = DAYS_PER_YEAR / 12;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -24,7 +24,18 @@ export function earn(sim, cat, amt) { sim.cash += amt; sim.ledger[cat] += amt; }
 export const capacity = (sim, kind) => sim.plants[kind] * HOMES_PER_PLANT;
 export const homes = (sim) => sim.lots.filter((l) => l.active && l.home);
 export const occupied = (sim) => sim.lots.filter((l) => l.active && l.home && l.home.occupied);
-export const homesOn = (sim, kind) => homes(sim).filter((l) => l[kind]).length;
+/** Homes on the water or power, with the ones going up: their connection is reserved. */
+export const homesOn = (sim, kind) => sim.lots.filter((l) => l.active && (l.home || l.build) && l[kind]).length;
+/** How far along a job is, 0 to 1. `job` = { from, until } in days: `lot.build` for a new home, `lot.home.work` for an addition. */
+export const jobShare = (sim, job) => clamp((sim.day - job.from) / Math.max(1, job.until - job.from), 0, 1);
+/** Whole months left on a job, at least 1. */
+export const jobMonths = (sim, job) => Math.max(1, Math.ceil((job.until - sim.day) / DAYS_PER_MONTH - 1e-6));
+/** Start enlarging a home. It stays lived in and grows when the work is done. */
+export function startWork(sim, l) {
+  if (!l.home || l.home.work) return false;
+  l.home.work = { from: sim.day, until: sim.day + ADD_MONTHS * DAYS_PER_MONTH };
+  return true;
+}
 export const over = (sim, kind) => homesOn(sim, kind) > capacity(sim, kind);
 /** At capacity: no new home can be connected until the works is extended. */
 export const full = (sim, kind) => homesOn(sim, kind) >= capacity(sim, kind);

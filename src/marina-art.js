@@ -1,14 +1,14 @@
-// How the marina, the lakeside restaurant and the boats out on the lake look from the air, and where a pier can go.
+// How the marina, the lakeside restaurant and their boats look from the air, and where a pier can go.
 // Cell coordinates (10 m), same light and tones as art.js.
 import { polyPath, inPoly, tree } from './art.js';
 const rng = (seed) => { let s = (seed * 2654435761) >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; };
 const shade = 'rgba(6,12,14,0.42)', DECK = 'rgb(150,140,122)', DECK2 = 'rgb(132,122,106)';
 
-const inFrame = (ctx, toScreen, p, s, fn) => { const [x, y] = toScreen(p.x, p.y); ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(-p.dx, p.dy)); ctx.scale(s, s); fn(); ctx.restore(); };
+export const inFrame = (ctx, toScreen, p, s, fn) => { const [x, y] = toScreen(p.x, p.y); ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(-p.dx, p.dy)); ctx.scale(s, s); fn(); ctx.restore(); };
 const slab = (ctx, x0, y0, w, h, col) => { ctx.fillStyle = shade; ctx.fillRect(x0 + 0.05, y0 + 0.06, w, h); ctx.fillStyle = col; ctx.fillRect(x0, y0, w, h); };
 
 /** A boat from above, bow toward +y. kind 0 runabout, 1 pontoon, 2 covered. */
-function boat(ctx, x, y, ang, kind, tone, k = 1) {
+export function boat(ctx, x, y, ang, kind, tone, k = 1) {
   ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.scale(k, k);
   ctx.fillStyle = 'rgba(4,10,16,0.4)'; ctx.beginPath(); ctx.ellipse(0.04, 0.05, 0.17, 0.4, 0, 0, 7); ctx.fill();
   if (kind === 1) {
@@ -39,7 +39,7 @@ function parking(ctx, r, x0, y0, w, h, empty = false) {
   cars(ctx, r, x0 + 0.09, y0 + 0.07, n, 0.25, 1); cars(ctx, r, x0 + 0.09, y0 + h - 0.07, n, 0.25, -1);
 }
 /** Gabled roof with a lit and a shaded side. `sun` is how much the +y side faces away from the north-west light. */
-function gable(ctx, x0, y0, w, h, col, ang) {
+export function gable(ctx, x0, y0, w, h, col, ang) {
   const lit = (nx, ny) => 1 + 0.3 * ((nx * Math.cos(ang) - ny * Math.sin(ang)) * -0.66 + (nx * Math.sin(ang) + ny * Math.cos(ang)) * -0.75);
   const c = (k) => `rgb(${col.map((v) => Math.min(255, v * k) | 0)})`;
   ctx.fillStyle = 'rgba(8,12,10,0.45)'; ctx.fillRect(x0 + 0.14, y0 + 0.17, w, h);
@@ -47,7 +47,7 @@ function gable(ctx, x0, y0, w, h, col, ang) {
   ctx.strokeStyle = 'rgba(20,18,16,0.4)'; ctx.lineWidth = 0.04; ctx.strokeRect(x0, y0, w, h);
 }
 /** Room of a lot on its own axes: how far it reaches back from the shore and to each side. */
-function room(l, p) {
+export function room(l, p) {
   const at = (u, v) => [p.x + p.dx * v - p.dy * u, p.y + p.dy * v + p.dx * u];
   const ok = (u, v) => inPoly(...at(u, v), l.poly);
   let v0 = 0; while (v0 > -9 && !ok(0, v0)) v0 -= 0.1; let v1 = v0; while (v1 > -12 && ok(0, v1)) v1 -= 0.1;
@@ -114,28 +114,4 @@ export function drawRestaurant(ctx, toScreen, l, p, s, { ghost = false, closed =
     if (!closed) for (const [sd, y, k] of [[-1, 0.95, 1], [1, 1.1, 0], [-1, 1.8, 0]]) boat(ctx, bx + 0.35 + sd * 0.32, y, 0, k, r(), 0.9);
   });
   ctx.restore();
-}
-
-/** Boats out on the lake, up to `most`, each on open water. Always the same ones for the same `seed`, so fewer boats are the first of the list. */
-export function boatsOut(water, n, wet, most, avoid = [], seed = 41) {
-  const cells = [], r = rng(seed), out = [];
-  for (let i = 0; i < n * n; i++) if (water[i]) cells.push(i);
-  if (!cells.length) return out;
-  for (let t = 0; t < 1500 + most * 12 && out.length < most; t++) {
-    const i = cells[Math.floor(r() * cells.length)], x = (i % n) + r(), y = ((i / n) | 0) + r(), a = r() * 6.28;
-    if (out.some((b) => Math.hypot(b.x - x, b.y - y) < 4) || avoid.some((b) => Math.hypot(b.x - x, b.y - y) < 7)) continue;
-    let ok = true;
-    for (let k = 0; k < 10 && ok; k++) ok = wet(x + Math.cos(k * 0.63) * 3.2, y + Math.sin(k * 0.63) * 3.2) > 0.95;
-    if (ok) out.push({ x, y, a, k: Math.floor(r() * 2), t: r() });
-  }
-  return out;
-}
-export function drawBoats(ctx, toScreen, list, s) {
-  for (const b of list) inFrame(ctx, toScreen, { x: b.x, y: b.y, dx: -Math.sin(b.a), dy: Math.cos(b.a) }, s, () => {
-    const fade = (len, a) => { const g = ctx.createLinearGradient(0, -0.3, 0, -len); g.addColorStop(0, `rgba(214,226,230,${a})`); g.addColorStop(1, 'rgba(214,226,230,0)'); return g; };
-    ctx.fillStyle = fade(2.4, 0.06); ctx.beginPath(); ctx.moveTo(-0.08, -0.2); ctx.lineTo(0.08, -0.2); ctx.lineTo(0.42, -2.4); ctx.lineTo(-0.42, -2.4); ctx.fill();
-    ctx.fillStyle = fade(1.7, 0.6); ctx.beginPath(); ctx.moveTo(-0.1, -0.3); ctx.lineTo(0.1, -0.3); ctx.quadraticCurveTo(0.09, -1, 0.02, -1.7); ctx.lineTo(-0.02, -1.7); ctx.quadraticCurveTo(-0.09, -1, -0.1, -0.3); ctx.fill();
-    ctx.strokeStyle = fade(2.2, 0.34); ctx.lineWidth = 0.045; for (const sd of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sd * 0.13, -0.1); ctx.quadraticCurveTo(sd * 0.28, -1.1, sd * 0.52, -2.4); ctx.stroke(); }
-    boat(ctx, 0, 0, 0, b.k, b.t, 1);
-  });
 }
