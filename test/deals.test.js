@@ -83,3 +83,14 @@ test('staff and tax on unsold lots start after half a year', () => {
   month(sim); month(sim);
   assert.ok(Math.abs(sim.report.ledger.lotTax - (6 * 48000 * K.LOT_TAX_SHARE) / 12) < 0.01);
 });
+test('a town saved before these rules carries on: its sold lots count as paid in full', () => {
+  const sim = make(6);
+  for (const k of ['closings', 'lotWork', 'refunds', 'lotTax', 'staff']) delete sim.ledger[k];
+  Object.assign(sim.lots[0], { sold: true, soldFor: 48000 });
+  sim.town.loans = [{ id: 1, amount: 50000, balance: 40000, payment: 388 }];
+  delete sim.town.finish; delete sim.town.permit;
+  for (let i = 0; i < 24; i++) { D.startAllWork(sim); month(sim); }
+  assert.ok(sim.lots[0].home, 'its owner builds without any lot work');
+  assert.ok(Number.isFinite(sim.cash) && sim.history.every((r) => Number.isFinite(r.net)));
+  assert.ok(sim.town.loans.every((l) => Number.isFinite(l.balance)));
+});

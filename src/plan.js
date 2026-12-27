@@ -41,12 +41,12 @@ import { repriceLots } from './widelots.js';
 import { stepsHtml, dealRows, snagHtml, finishHtml, permitHtml, wishRows, niceRoadButton } from './dealui.js';
 import { costTimes, jobShare, jobMonths } from './simbase.js';
 import { LOT_STATES, PLANNED, lotState, waitsFor } from './lotstate.js';
-import { syncRoads, borrow, loanRoom, loanTerms, growLoanRoom, growGrant, startExpansion, addLots, takeLots, expanding, drained, grants, nearLeaving } from './town.js';
+import { syncRoads, borrow, loanRoom, roadLoanRoom, growLoanRoom, growGrant, startExpansion, addLots, takeLots, expanding, drained, grants, nearLeaving } from './town.js';
 import { lakeUse, extraBoats, acresPerBoat, damGrade } from './mood.js';
 import { status } from './flows.js';
 import { townLine, LEDGER_LINES, LEDGER_COSTS } from './townui.js';
 import {
-  WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, FIRST_ROAD_SPARE, HOMES_PER_PLANT, FAIR_RATE_TOTAL, MAX_RATE, BANKRUPT_MONTHS, RESIDENTS, TOWN_RULES_ON, GROW_TODO_CASH, ROAD_COST_PER_FT, B_LAND_COST_PER_ACRE, BUY_OUT_FACTOR, GROW_TODO_SOLD, GROW_LOT_REACH_M, EXPANSION_GRANT_SHARE, GROW_LOAN_CUSHION_MONTHS, GROW_LOAN_REST, LAKE_FILL_MONTHS, LOAN_LOT_SHARE, LOAN_MIN, FIRST_ROAD_WINDING,
+  WATER_LINE_PER_FT, POWER_LINE_PER_FT, PLANT_COST, FIRST_ROAD_SPARE, HOMES_PER_PLANT, FAIR_RATE_TOTAL, MAX_RATE, BANKRUPT_MONTHS, RESIDENTS, TOWN_RULES_ON, GROW_TODO_CASH, ROAD_COST_PER_FT, B_LAND_COST_PER_ACRE, BUY_OUT_FACTOR, GROW_TODO_SOLD, GROW_LOT_REACH_M, EXPANSION_GRANT_SHARE, GROW_LOAN_PER_LOT, GROW_LOAN_SPARE_MAX, GROW_LOAN_REST, LOAN_FROM_SALES, LAKE_FILL_MONTHS, LOAN_LOT_SHARE, LOAN_MIN, FIRST_ROAD_WINDING,
 } from './constants.js';
 
 const EARTH_C = 40075016.686;
@@ -523,11 +523,16 @@ const opensLot = (m) => {
 };
 /** Borrow what is missing and build the road to `sel`. */
 export function borrowAndBuild(sel) {
-  const m = missingFor(sel), loan = roadLoan(m.cost);
-  return !!loan && borrow(game.sim, loan) && buildTo(sel);
+  const m = missingFor(sel), loan = roadLoan(m);
+  return !!loan && borrow(game.sim, loan, Math.max(loan, loanable())) && buildTo(sel);
 }
-function roadLoan(cost) {
-  const c = game.sim?.town && firstRoadCheck({ left: Math.max(0, game.cash), first: cost + Math.max(0, -game.cash), room: loanable() });
+/** The loan that builds the missing road, or 0. The bank counts the lots that road opens, on top of what it lends anyway. */
+function roadLoan({ cost, items }) {
+  if (!game.sim?.town) return 0;
+  const ids = new Set(items.map((i) => i.kind + i.id));
+  const opens = game.lots.filter((l) => l.active && !l.sold && !l.roadOk && missingFor({ type: 'lot', id: l.id }).items.every((i) => ids.has(i.kind + i.id)));
+  const room = roadLoanRoom(game.sim, opens.reduce((a, l) => a + l.suggested, 0));
+  const c = firstRoadCheck({ left: Math.max(0, game.cash), first: cost + Math.max(0, -game.cash), room });
   return c && c.ok ? c.loan : 0;
 }
 export const readyCount = () => game.lots.filter((l) => l.active && !l.sold && l.roadOk).length;
@@ -1174,7 +1179,7 @@ export const KIND_SHORT = { peninsula: 'Point', view: 'View', ravine: 'Ravine' }
 function buildLine(sel) {
   const m = missingFor(sel);
   if (!m.items.length) return { rows: '', btn: '' };
-  const ok = canPay(m.cost, opensLot(m)), loan = ok ? 0 : roadLoan(m.cost);
+  const ok = canPay(m.cost, opensLot(m)), loan = ok ? 0 : roadLoan(m);
   return {
     rows: ok ? '' : row('Road to here', `${money(m.cost)}, ${game.cash < m.cost ? 'not enough cash' : 'keep it for the first road'}`, 'bad'),
     btn: loan ? `<button data-act="loanbuild">Borrow ${money(loan)} and build road</button>` : `<button data-act="build" ${ok ? '' : 'disabled'}>Build road ${money(m.cost)}</button>`,
@@ -1223,7 +1228,7 @@ function lotCard(l, sel) {
     t += `<tr><td colspan="2" class="steps">${[...PRICE_STEPS.map((v) => -v).reverse(), ...PRICE_STEPS].map((v) => `<button class="ghost" data-step="${v}" ${l.price + v < PRICE_ROUND ? 'disabled' : ''}>${v < 0 ? '&minus;' : '+'}${Math.abs(v) / 1000}k</button>`).join('')}</td></tr>`;
     t += row('Suggested', `${tap(`suggested:${l.id}`, `$${priceText(l.suggested)}`)}${l.custom != null ? ' <button data-act="priceReset" class="ghost small">Use</button>' : ''}`);
   }
-  t += sell && !l.home ? wishRows(sim, l) : '';
+  t += sell && !l.sold ? wishRows(sim, l) : '';
   let btn = l.row === 'B' && !sell ? '<button data-act="dropB" class="ghost">Remove</button>' : '';
   if (sell) {
     if (l.home) {
@@ -1237,7 +1242,7 @@ function lotCard(l, sel) {
     else if (l.held && !l.sold) t += row('Held back', 'not for sale');
     else if (l.roadOk && !l.sold) t += priceInterest(l) ? row('Chance of sale this month', `${Math.round(saleChance(sim, l) * 100)}%`) : row('Priced too high', 'no buyers', 'bad');
     if (!l.roadOk) { const b = buildLine(sel); t += b.rows; btn += b.btn; } else btn += utilButtons(sel);
-    btn += niceRoadButton(sim, l) + lotButtons(l);
+    btn += (l.sold ? '' : niceRoadButton(sim, l)) + lotButtons(l);
   }
   return `${h}${sell ? stepsHtml(l) + snagHtml(sim, l) + finishHtml(sim, l) : ''}${table(t)}${sell ? permitHtml(sim, l) : ''}${actions(btn)}</div>`;
 }
@@ -1649,9 +1654,9 @@ export function growTotal() {
   const value = p ? activeLots().reduce((a, l) => a + l.suggested, 0) : Infinity; // not known until the lots are laid out
   const room = Math.floor(growLoanRoom(game.sim, total, value) / 1000) * 1000;
   let loan = short ? Math.max(LOAN_MIN, Math.ceil(short / 1000) * 1000) : 0;
-  // a loan also brings what it takes to get going: the first new road, and its own payments until the new lots sell. Less if the bank stops short of that.
-  const more = p ? first() + FIRST_ROAD_SPARE : 0;
-  if (loan && loan <= room) loan = Math.min(room, Math.ceil((loan + more + loanTerms(loan + more).payment * (LAKE_FILL_MONTHS + GROW_LOAN_CUSHION_MONTHS)) / 1000) * 1000);
+  // a loan also brings what it takes to get going: the first new road and something for each new lot. It asks for no payments at first. Less if the bank stops short of that.
+  const more = p ? first() + FIRST_ROAD_SPARE + Math.min(GROW_LOAN_SPARE_MAX, p.lots * GROW_LOAN_PER_LOT) : 0;
+  if (loan && loan <= room) loan = Math.min(room, Math.ceil((loan + more) / 1000) * 1000);
   return { land, total, grant, left: game.cash + grant - total, loan: loan <= room ? loan : 0, ok: !!g.bill && !g.cut && !g.onDam && (!short || loan <= room), room };
 }
 const first = () => { const { cost } = firstLot(); return Number.isFinite(cost) ? cost : 0; };
@@ -1690,7 +1695,7 @@ export function budgetGrow(lake) {
   }
   if (t.grant) h += row('Bigger lake grant', tap('growgrant', `+${money(t.grant)}`), 'good');
   h += row('Cash left', tap('growleft', money(t.left)), `total ${t.left < 0 ? 'bad' : 'good'}`);
-  if (t.loan) h += row('Loan, with some to get going', money(t.loan)) + row('Cash after the loan', money(t.left + t.loan)) + row('Loan payment a month', tap('growpay', money(loanTerms(t.loan).payment)));
+  if (t.loan) h += row('Loan, with some to get going', money(t.loan)) + row('Cash after the loan', money(t.left + t.loan)) + row(`No payments for ${GROW_LOAN_REST / 12} years, but`, tap('growpay', `${Math.round(LOAN_FROM_SALES * 100)}% of lot closings`));
   if (t.room >= LOAN_MIN) h += row('Bank lends up to', money(t.room));
   if (lots && first()) h += row('Keep for the first new road', tap('firstroad', money(first())), t.left + t.loan < first() ? 'bad' : '');
   const gr = grants(game.sim).find((x) => x.id === `expansion${g.n}`);

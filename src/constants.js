@@ -188,7 +188,7 @@ export const FIRST_ROAD_WINDING = 2;       // before lots are laid out the first
 export const GROW_LOAN_FROM = 50;          // people living here before the bank offers it
 export const GROW_LOAN_BILL = 0.8;         // most of the expansion's bill it covers
 export const GROW_LOAN_LOTS = 0.6;         // and most of what the new lots should sell for
-export const GROW_LOAN_CUSHION_MONTHS = 4;  // the loan also covers its own payments while the lake fills and this long after
+export const GROW_LOAN_PER_LOT = 2500, GROW_LOAN_SPARE_MAX = 500000; // the loan also brings this much a new lot, to get going
 // Lot prices rise with the town: suggested price x (1 + people / TOWN_PRICE_PEOPLE), up to TOWN_PRICE_MAX times. They fall again if people leave.
 export const TOWN_PRICE_PEOPLE = 400, TOWN_PRICE_MAX = 2.5;
 // Grants, paid in equal parts (see grants() in town.js for the goals)
@@ -315,12 +315,12 @@ export const LOT_TAX_SHARE = 0.01;         // property tax and mowing on lots no
 export const STAFF_PER_HOME = 20;          // office and grounds staff, $ a month per lived-in home
 export const COST_RISE = 0.5;              // roads, lines and lot work get dearer half as fast as lot prices when the town grows
 // ---- Wide lots (widelots.js): what their buyers expect. PLACEHOLDERS, tuned in simulations. ----
-export const WIDE_FROM_ACRES = 0.6;        // a lot this size or smaller is an ordinary one (100 ft of waterfront is about 0.4)
+export const WIDE_FROM_ACRES = 1;          // a lot this size or smaller is an ordinary one (100 ft of waterfront is about 0.4 to 0.7, 200 ft about 1.7)
 export const WIDE_PRICE_CUT = 0.5;         // with none of the wishes met, the land past the first half acre is worth this much less
 export const WIDE_SLOWER = 0.5;            // and the lot is this much less likely to sell in a month
-export const NICE_ROAD_PER_FT = 80;        // curbs, lights and trees along a road that is already built
+export const NICE_ROAD_PER_FT = 30;        // curbs, lights and trees along a road that is already built
 // ---- Loans that come and go (town.js): a way back for a town in trouble. PLACEHOLDERS, tuned in simulations. ----
-export const GROW_LOAN_REST = 18;          // months a loan for a bigger lake asks for interest only: the lake fills and the first new lots sell
-export const LOAN_FROM_SALES = 0.35;       // share of every closing that pays loans down while there is one; the monthly payment falls with it
+export const GROW_LOAN_REST = 96;          // months a loan for a bigger lake asks for no payments: interest is added, and lot sales pay it down
+export const LOAN_FROM_SALES = 0.4;        // share of every closing that pays loans down while there is one; the monthly payment falls with it
 export const ROAD_LOAN_SHARE = 0.5;        // the bank also lends for a road, up to this share of what the lots it opens should sell for
-export const BANK_HELP = { rest: 12, cushion: 60000, every: 60 }; // out of cash: months of interest only, cash above zero it lends, months before it helps again
+export const BANK_HELP = { rest: 12, cushion: 60000, every: 60 }; // out of cash: months without payments, cash above zero it lends, months before it helps again

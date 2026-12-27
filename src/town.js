@@ -204,7 +204,7 @@ export function growLoanRoom(sim, bill, value) {
   if (!sim.town || population(sim) < GROW_LOAN_FROM) return room;
   return Math.max(room, Math.min(bill * GROW_LOAN_BILL, value * GROW_LOAN_LOTS) - debt(sim));
 }
-/** `rest`: months of interest only before the loan is paid down. */
+/** `rest`: months without payments; the interest is added to what is owed, and lot sales pay it down (see stepLoans). */
 export function borrow(sim, amount, room = loanRoom(sim), rest = 0) {
   if (!ready(sim, -Infinity) || !(amount >= LOAN_MIN) || amount > room) return false;
   sim.town.loans.push({ id: sim.town.nextId++, amount, balance: amount, payment: loanTerms(amount).payment, left: LOAN_MONTHS, rest });
@@ -223,7 +223,7 @@ export function repayLoan(sim, id, amount = Infinity) {
 }
 /** What the bank lends for a road when the lots it opens should sell for `value`: the ordinary room, or more on those lots alone. */
 export const roadLoanRoom = (sim, value) => (sim.town ? Math.max(loanRoom(sim), value * ROAD_LOAN_SHARE) : 0);
-/** Out of cash: the bank asks for interest only for a while and lends enough to stand on, once in some years. { amount } or null. */
+/** Out of cash: the bank asks for no payments for a while and lends enough to stand on, once in some years. { amount } or null. */
 export function bankHelp(sim) {
   const t = sim.town;
   if (!t || sim.over || sim.cash >= 0 || (t.helped != null && monthIndex(sim) - t.helped < BANK_HELP.every)) return null;
@@ -239,10 +239,16 @@ export function takeBankHelp(sim) {
 }
 function stepLoans(sim) {
   for (const l of sim.town.loans) {
+    if (l.rest > 0) { // no payment yet
+      l.balance *= 1 + LOAN_RATE / 12;
+      l.rest--;
+      l.payment = paymentFor(l.balance, l.left ?? LOAN_MONTHS);
+      continue;
+    }
     const parts = loanLines(l);
     spend(sim, 'loanPay', parts.reduce((a, x) => a + x.amt, 0), parts);
-    l.balance -= parts[1]?.amt || 0;
-    if (l.rest > 0) l.rest--; else l.left = Math.max(1, (l.left ?? LOAN_MONTHS) - 1);
+    l.balance -= parts[1].amt;
+    l.left = Math.max(1, (l.left ?? LOAN_MONTHS) - 1);
   }
   let share = Math.min(sim.ledger.closings * LOAN_FROM_SALES, sim.cash);
   for (const l of sim.town.loans) { // the oldest loan first

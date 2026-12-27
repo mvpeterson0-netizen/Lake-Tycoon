@@ -287,9 +287,11 @@ test('a loan rests at first, is paid down from lot sales, and the bank helps onc
   T.borrow(sim, 100000, 1e6, 3);
   for (const l of sim.lots) l.held = true;
   run(sim, 3);
-  near(T.debt(sim), 100000);
+  near(T.debt(sim), 100000 * (1 + K.LOAN_RATE / 12) ** 3, 0.01); // no payments, the interest is added
+  assert.equal(sim.report.ledger.loanPay, 0);
+  const rested = T.debt(sim);
   run(sim, 1);
-  assert.ok(T.debt(sim) < 100000);
+  assert.ok(T.debt(sim) < rested);
   const before = T.debt(sim), pay = sim.town.loans[0].payment;
   sim.ledger.closings = 0;
   Object.assign(sim.lots[0], { sold: true, soldFor: 50000, deal: { paid: 5000, due: 45000, back: 5000, finish: 'standard', done: true, since: 0 } });

@@ -245,7 +245,7 @@ explain('homes', () => {
 });
 
 // ---------- money, dam and utilities panels ----------
-explain('debt', () => listed('Owed', sim().town.loans.map((l) => ({ what: `Loan of ${money(l.amount)}`, how: `${exact(l.payment)} a month`, amt: l.balance }))));
+explain('debt', () => listed('Owed', sim().town.loans.map((l) => ({ what: `Loan of ${money(l.amount)}`, how: l.rest > 0 ? `no payments for ${count(l.rest, 'month')}` : `${exact(l.payment)} a month`, amt: l.balance }))));
 explain('room', () => {
   const s = sim(), land = s.lots.reduce((a, l) => a + (l.active && (!l.sold || l.deal) ? l.suggested : 0), 0), owed = debt(s);
   return { title: 'Can still borrow', lines: [{ what: 'On homes', how: `${exact(propertyValue(s))} × ${percent(K.LOAN_VALUE_SHARE)}`, amt: propertyValue(s) * K.LOAN_VALUE_SHARE, why: 'property' }, { what: 'On lots not paid for yet', how: `${exact(land)} × ${percent(K.LOAN_LOT_SHARE)}`, amt: land * K.LOAN_LOT_SHARE }, owed > 0 && { what: 'Already owed', amt: -owed, why: 'debt' }], total: { what: 'Can still borrow', amt: loanRoom(s) }, note: 'Lots count at the suggested price.' };
@@ -273,5 +273,5 @@ explain('growleft', () => {
   return { title: 'Cash left', lines: [{ what: 'Cash', amt: game.cash }, ...growLines(at.lake()).map((l) => ({ ...l, amt: -l.amt })), t.grant > 0 && { what: 'Bigger lake grant', amt: t.grant, why: 'growgrant' }], total: { what: 'Left', amt: t.left } };
 });
 explain('growgrant', () => { const b = bill(); return b ? { title: 'Bigger lake grant', total: null, lines: [{ what: 'Share of the new dam', how: `${exact(b.dam)} × ${percent(K.EXPANSION_GRANT_SHARE)}${b.dam * K.EXPANSION_GRANT_SHARE > growGrant(sim(), b.dam) ? ', up to the limit' : ''}`, amt: growGrant(sim(), b.dam) }] } : null; });
-explain('growpay', () => { const t = game.growing && growTotal(); return t?.loan ? loanCard(t.loan, `Payment on ${money(t.loan)}`) : null; });
+explain('growpay', () => { const t = game.growing && growTotal(); return t?.loan ? { title: `Loan of ${money(t.loan)}`, total: null, lines: [{ what: 'Interest a month, added to the loan', how: `${exact(t.loan)} × ${percent(K.LOAN_RATE)} ÷ 12`, amt: (t.loan * K.LOAN_RATE) / 12 }, { what: 'Payment, if nothing were paid down', how: `after ${K.GROW_LOAN_REST / 12} years`, amt: loanTerms(t.loan * (1 + K.LOAN_RATE / 12) ** K.GROW_LOAN_REST).payment }], note: `${percent(K.LOAN_FROM_SALES, 0)} of what buyers pay at closing goes to the bank until the loan is gone.` } : null; });
 explain('perlot', () => { const p = platTotals(), t = game.growing && growTotal(); return t && p.lots ? { title: 'Works and roads, per new lot', lines: [{ what: 'All the works', amt: t.total, why: 'growleft' }, { what: 'New roads', amt: p.roadCost, why: 'newroads' }], total: { what: 'Per lot', how: `${exact(t.total + p.roadCost)} ÷ ${fmt(p.lots)} lots`, amt: (t.total + p.roadCost) / p.lots } } : null; });
