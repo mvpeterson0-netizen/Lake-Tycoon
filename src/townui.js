@@ -9,6 +9,9 @@ import { marinaBoats, marinaUnlocked } from './marina.js';
 import { restUnlocked } from './restaurant.js';
 import { marinaGrantHead } from './marinaui.js';
 import { lotName } from './economy.js';
+import { lotLine, usualHtml, niceRoadsHtml, snagTitle } from './dealui.js';
+import { startLotWork, startAllWork, answerSnag, setPermit, setFinish, openSnags } from './deals.js';
+import { plainRoads, buildNiceRoad } from './widelots.js';
 
 /** What the player has open or picked in these panels; not part of the game. */
 export const ui = { choice: null, loan: 50000, project: 'dam', share: 0.01 };
@@ -33,6 +36,8 @@ function choiceCard(sim, id) {
 const line = (cls, text, sub, button, lot) => `<div class="offer ${cls}"><span${lot != null ? ` data-town="show:${lot}"` : ''}>${text}${sub ? `<small>${sub}</small>` : ''}</span>${button}</div>`;
 /** A to-do line for the newer kinds, or null for plan.js to draw as before. */
 export function townLine(sim, q) {
+  const lot = lotLine(sim, q);
+  if (lot) return lot;
   if (q.kind === 'choice') return choiceCard(sim, q.id);
   if (q.kind === 'incident') {
     const i = T.openIncidents(sim).find((x) => x.id === q.id), late = q.urgency >= 90;
@@ -47,6 +52,7 @@ export function townLine(sim, q) {
     const months = Math.max(1, sim.town.petitions.find((p) => p.id === q.id).due - Math.floor(sim.day / 30) + 1);
     return line('urgent', `Petition: ${COMPLAINTS[q.cause].toLowerCase()}`, `${plural(months, 'month')} to fix it`, btn(`tab:${{ road: 'Dam', dam: 'Dam' }[q.cause] || 'Utilities'}`, 'Open', { ghost: true }));
   }
+  if (q.kind === 'bankrupt' && T.bankHelp(sim)) return line('urgent', `Out of cash, ${plural(K.BANKRUPT_MONTHS - sim.negMonths, 'month')} left`, `the bank lends ${money(T.bankHelp(sim).amount)}, no payments for a year`, btn('bank', 'Take it'));
   if (q.kind === 'bankrupt') return line('urgent', `Out of cash, ${plural(K.BANKRUPT_MONTHS - sim.negMonths, 'month')} left`, 'borrow, charge, raise rates or cut lot prices', btn('tab:Money', 'Open'));
   return null;
 }
@@ -66,7 +72,7 @@ export function townPane() {
     const top = complaints(sim).slice(0, 3);
     if (top.length) h += head('Complaints', 'homes') + table(top.map((c) => row(c.text, `${c.homes} of ${occ}`)).join(''));
   }
-  h += head('Build for residents') + '<table class="grid"><tbody>' + Object.entries(K.SERVICES).map(([id, s]) =>
+  h += usualHtml(sim) + head('Build for residents') + '<table class="grid"><tbody>' + Object.entries(K.SERVICES).map(([id, s]) =>
     `<tr><td class="l">${s.name}</td><td>mood +${s.mood}</td><td>${money(s.upkeep)}/mo</td><td>${t.services[id] ? 'Built' : btn(`place:${id}`, money(s.cost), { small: true, off: !canPay(s.cost) })}</td></tr>`).join('') + '</tbody></table>';
   return h;
 }
@@ -95,6 +101,7 @@ export function damPane() {
     const ft = roads.reduce((s, r) => s + r.ft, 0), worn = T.wornRoads(sim), cost = worn.reduce((s, w) => s + T.repaveCost(sim, w.key), 0);
     h += head('Roads') + table(row('Average condition', `${Math.round(roads.reduce((s, r) => s + r.cond * r.ft, 0) / Math.max(1, ft))} of 100`) + row('Worn pieces', worn.length));
     if (worn.length) h += `<div class="actions">${btn('repave', `Repave them ${money(cost)}`, { off: sim.cash < cost })}</div>`;
+    h += niceRoadsHtml(sim);
   }
   return h;
 }
@@ -117,7 +124,7 @@ export function moneyPane() {
       (run == null ? '' : row('Running profit, now and after', `${money(run)}, ${money(run - terms.payment)}`, run - terms.payment < 0 ? 'bad' : '')));
     h += `<div class="actions">${btn(`borrow:${ui.loan}`, `Borrow ${money(ui.loan)}`)}</div>`;
   }
-  if (t.loans.length) h += '<table class="grid"><tbody>' + t.loans.map((l) => `<tr><td class="l">Loan ${money(l.amount)}</td><td>${money(l.payment)}/mo</td><td>${btn(`payoff:${l.id}`, `Pay off ${money(l.balance)}`, { small: true, ghost: true, off: !canPay(l.balance) })}</td></tr>`).join('') + '</tbody></table>';
+  if (t.loans.length) h += `<p class="note">${Math.round(K.LOAN_FROM_SALES * 100)}% of every lot closing pays loans down.</p>` + '<table class="grid"><tbody>' + t.loans.map((l) => `<tr><td class="l">Loan ${money(l.amount)}</td><td>${l.rest > 0 ? `no payments, ${l.rest} mo` : `${money(l.payment)}/mo`}</td><td>${btn(`payoff:${l.id}`, `Pay off ${money(l.balance)}`, { small: true, ghost: true, off: !canPay(l.balance) })}</td></tr>`).join('') + '</tbody></table>';
 
   h += head('Special charge', 'on every home');
   const projects = T.assessProjects(sim), p = T.assessPreview(sim, ui.project, ui.share);
@@ -143,6 +150,7 @@ export const LEDGER_LINES = [
   ['Grants', ['grants'], 1], ['Special charges', ['assessments'], 1], ['Borrowed', ['loanIn'], 1], ['From your answers', ['choiceIn'], 1], ['Marina, restaurant', ['marinaIn', 'restIn'], 1],
 ];
 export const LEDGER_COSTS = [
+  ['Lot work', ['lotWork'], -1], ['Deposits returned', ['refunds'], -1], ['Staff, tax on unsold lots', ['staff', 'lotTax'], -1],
   ['Dam upkeep', ['damUpkeep', 'inspections'], -1], ['Dam repairs', ['damOrders', 'damRepair'], -1], ['Crews', ['crews'], -1], ['Repaving', ['repave'], -1],
   ['Beach, ramp, trail', ['services', 'serviceUpkeep'], -1], ['Your answers', ['choiceOut'], -1], ['Loan payments', ['loanPay', 'loanPayoff'], -1], ['Expansion', ['expansion'], -1],
   ['Marina, restaurant costs', ['marinaOps', 'restOut'], -1], ['New buildings', ['buildings'], -1],
@@ -163,6 +171,9 @@ export function newsText(e) {
     case 'restBack': return 'New people took over the restaurant';
     case 'refilled': return 'The lake is full again';
     case 'petition': return `Petition: ${COMPLAINTS[e.cause].toLowerCase()}`;
+    case 'dealFell': return `Lot ${lotName(game.lots[e.lot])}: the buyer's loan fell through, you keep ${money(e.kept)}`;
+    case 'dealLeft': return `Lot ${lotName(game.lots[e.lot])}: the buyer left, deposit returned`;
+    case 'snag': return `Lot ${lotName(game.lots[e.lot])}: ${snagTitle(e).toLowerCase()}`;
     case 'petitionMet': return 'Petition settled, mood up';
     case 'petitionIgnored': return 'Petition ignored, mood down';
     case 'gamble': return `${e.text}: ${e.say || (e.won ? 'good news' : 'bad news')}${e.cash ? `, ${e.cash > 0 ? '+' : '-'}${money(Math.abs(e.cash))}` : ''}`;
@@ -178,12 +189,19 @@ export function townAct(act) {
   const sim = game.sim, [what, a, b] = act.split(':');
   if (what === 'ask') ui.choice = +a;
   else if (what === 'answer') { if (T.choose(sim, +a, +b)) ui.choice = null; }
+  else if (what === 'work') startLotWork(sim, +a, b);
+  else if (what === 'workall') startAllWork(sim);
+  else if (what === 'snag') answerSnag(sim, +a, +b);
+  else if (what === 'permit') setPermit(sim, a === 'all' ? null : +a, b);
+  else if (what === 'finish') setFinish(sim, a);
+  else if (what === 'nice') for (const r of plainRoads(sim)) { if (a === 'all' || r.key === a) buildNiceRoad(sim, r.key); }
   else if (what === 'crew') T.sendCrew(sim, +a);
   else if (what === 'repave') for (const w of T.wornRoads(sim)) T.repave(sim, w.key);
   else if (what === 'order') T.payDamOrder(sim);
   else if (what === 'upkeep') T.setDamUpkeep(sim, a);
   else if (what === 'place') T.buildService(sim, a);
   else if (what === 'loan') ui.loan = +a;
+  else if (what === 'bank') T.takeBankHelp(sim);
   else if (what === 'borrow') T.borrow(sim, +a);
   else if (what === 'payoff') T.repayLoan(sim, +a);
   else if (what === 'project') ui.project = a;
@@ -195,4 +213,4 @@ export function townAct(act) {
   return {};
 }
 /** Changes when a new thing asks for the player, so the list can refresh in the middle of a month. */
-export const askKey = (sim) => (sim.town ? [...T.openIncidents(sim), ...T.openChoices(sim)].map((x) => x.id).join() : '');
+export const askKey = (sim) => (sim.town ? [...T.openIncidents(sim), ...T.openChoices(sim)].map((x) => x.id).join() + openSnags(sim).map((l) => `s${l.id}`).join() : '');

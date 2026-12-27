@@ -2,7 +2,7 @@
 // Pure functions on plain arrays so they can be tested in node. Coordinates are DEM cell units
 // (1 cell = dem.cell metres, x right, y down) unless a name says otherwise.
 import {
-  M_PER_FT, SQM_PER_ACRE, LOT_PRICE_PER_ACRE, PREMIUM_PENINSULA, PREMIUM_VIEW, ROAD_SEGMENT_M, ROAD_WIDTH_M,
+  M_PER_FT, SQM_PER_ACRE, LOT_PRICE_PER_ACRE, LOT_FULL_ACRES, LOT_EXTRA_PER_ACRE, PREMIUM_PENINSULA, PREMIUM_VIEW, ROAD_SEGMENT_M, ROAD_WIDTH_M,
   lotDepthFt, RING_GAP_MAX_UNITS, CHORD_MAX_M, BRIDGE_MAX_M, RAVINE_MAX_UNITS, RAVINE_PRICE_FACTOR, RAVINE_MIN_SIZE, ODD_LOT_MIN_SIZE,
   LOT_USE_MIN, CORNER_FROM, CORNER_FULL, CORNER_SHARE, STEEP_LOT_FROM, STEEP_LOT_FULL, STEEP_LOT_SHARE,
   SHALLOW_FROM_FT, SHALLOW_FULL_FT, SHALLOW_SHARE, SHALLOW_REACH_M,
@@ -594,9 +594,11 @@ export function layoutLots({ n, cell, elev, water, level, blocked, loops, fronta
   return { lots, segs, depthFt, ends: ends.map((e) => ({ piece: lots[e.lot].seg, old: e.old, pt: e.pt, pts: e.pts })), joins: joins.map((j) => ({ pieceA: lots[j.a].seg, pieceB: lots[j.b].seg, pts: j.pts, from: j.from, to: j.to })), apart: apart.map((j) => ({ pieceA: lots[j.a].seg, pieceB: lots[j.b].seg, from: j.from, to: j.to })) };
 }
 
+/** The first half acre at the full price an acre, the rest at the lower one. */
+export const landPrice = (acres) => Math.min(acres, LOT_FULL_ACRES) * LOT_PRICE_PER_ACRE + Math.max(0, acres - LOT_FULL_ACRES) * LOT_EXTRA_PER_ACRE;
 export function lotPrice(acres, kind) {
   const mult = kind === 'peninsula' ? PREMIUM_PENINSULA : kind === 'view' ? PREMIUM_VIEW : 1;
-  return Math.max(500, Math.round((acres * LOT_PRICE_PER_ACRE * mult) / 500) * 500);
+  return Math.max(500, Math.round((landPrice(acres) * mult) / 500) * 500);
 }
 
 /** Length (m) of poly-lines under water, and the flooded pieces for drawing. `lines`: [{cls, xs, ys}] in cell units. */

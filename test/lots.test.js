@@ -53,7 +53,9 @@ test('blocked cells remove lots', () => {
 });
 
 test('price follows acreage with a premium for exceptional lots', () => {
-  assert.equal(lotPrice(1, null) * 2, lotPrice(2, null));
+  assert.equal(lotPrice(0.2, null) * 2, lotPrice(0.4, null));
+  assert.equal(lotPrice(0.5, null), 60000);
+  assert.equal(lotPrice(2.5, null), 60000 + 2 * 45000); // land past the first half acre sells for less
   assert.ok(lotPrice(1, 'peninsula') > lotPrice(1, null));
 });
 

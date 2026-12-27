@@ -6,6 +6,7 @@ import { complaints, moodParts, moodSummary } from '../src/mood.js';
 import * as T from '../src/town.js';
 import { townPrice } from '../src/simbase.js';
 import { pack, apply } from '../src/save.js';
+import { startAllWork } from '../src/deals.js';
 
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) <= e, `${a} is not ${b}`);
 const town = ({ n = 20, cash = 500000, damCost = 400000, seed = 3, rules = true, homes = 0 } = {}) => {
@@ -17,7 +18,7 @@ const town = ({ n = 20, cash = 500000, damCost = 400000, seed = 3, rules = true,
   sim.ledger = Object.fromEntries(Object.keys(sim.ledger).map((k) => [k, 0]));
   return sim;
 };
-const run = (sim, months) => { for (let i = 0; i < months && !sim.over; i++) advance(sim, 30); };
+const run = (sim, months) => { for (let i = 0; i < months && !sim.over; i++) { startAllWork(sim); advance(sim, 30); } };
 const calm = (sim) => { sim.town.incidents = [{ day: 1e9, lots: [] }, { day: 1e9, lots: [] }]; return sim; }; // no new incidents: two are already waiting
 
 test('without the rules nothing new happens and no town state is kept', () => {
@@ -31,7 +32,7 @@ test('every dollar is in the monthly report', () => {
   T.borrow(sim, 50000); T.buildService(sim, 'beach');
   let before = 900000 - 2 * K.PLANT_COST.water; // the plants were bought before the ledger was cleared
   for (let i = 0; i < 120; i++) {
-    advance(sim, 30);
+    startAllWork(sim); advance(sim, 30);
     near(sim.report.net, sim.cash - before, 1e-4);
     before = sim.cash;
     for (const q of T.openIncidents(sim)) T.sendCrew(sim, q.id);
@@ -155,6 +156,7 @@ test('loans: capped, paid off in 20 years, and early payoff ends them', () => {
   assert.equal(T.borrow(sim, room + 1), false);
   assert.equal(T.borrow(sim, 100), false);
   assert.ok(T.borrow(sim, 100000));
+  for (const l of sim.lots) l.held = true; // no lot sales, which would pay it down sooner
   near(T.loanTerms(100000).payment, 775.3, 0.01); // standard 20-year payment at 7%
   run(sim, 240);
   assert.equal(sim.town.loans.length, 0);
@@ -280,13 +282,37 @@ test('lot prices rise with the town and never build on their own rise', () => {
   assert.equal(townPrice(sim), 1);
   assert.equal(townPrice({ lots: Array.from({ length: 900 }, () => ({ active: true, home: { level: 1, occupied: true } })), town: {} }), K.TOWN_PRICE_MAX);
 });
+test('a loan rests at first, is paid down from lot sales, and the bank helps once', () => {
+  const sim = calm(town({ cash: 200000 }));
+  T.borrow(sim, 100000, 1e6, 3);
+  for (const l of sim.lots) l.held = true;
+  run(sim, 3);
+  near(T.debt(sim), 100000 * (1 + K.LOAN_RATE / 12) ** 3, 0.01); // no payments, the interest is added
+  assert.equal(sim.report.ledger.loanPay, 0);
+  const rested = T.debt(sim);
+  run(sim, 1);
+  assert.ok(T.debt(sim) < rested);
+  const before = T.debt(sim), pay = sim.town.loans[0].payment;
+  sim.ledger.closings = 0;
+  Object.assign(sim.lots[0], { sold: true, soldFor: 50000, deal: { paid: 5000, due: 45000, back: 5000, finish: 'standard', done: true, since: 0 } });
+  run(sim, 1);
+  if (!sim.lots[0].deal && sim.lots[0].sold) { near(before - T.debt(sim), 50000 * K.LOAN_FROM_SALES, 300); assert.ok(sim.town.loans[0].payment < pay); }
+  assert.equal(T.bankHelp(sim), null);
+  sim.cash = -40000;
+  assert.equal(T.bankHelp(sim).amount, 100000);
+  assert.ok(T.takeBankHelp(sim));
+  near(sim.cash, K.BANK_HELP.cushion);
+  assert.ok(sim.town.loans.every((l) => l.rest >= K.BANK_HELP.rest));
+  sim.cash = -40000;
+  assert.equal(T.takeBankHelp(sim), false, 'not twice in a few years');
+});
 test('running out of cash warns with ways out that work, then ends the game', () => {
   const sim = calm(town({ homes: 6 }));
   sim.cash = -300000;
   run(sim, 1);
   const w = requests(sim)[0];
   assert.equal(w.kind, 'bankrupt');
-  assert.deepEqual(w.ways, ['borrow', 'assess', 'rates', 'prices']);
+  assert.deepEqual(w.ways, ['bank', 'borrow', 'assess', 'rates', 'prices']);
   sim.cash = -300000; run(sim, 1); sim.cash = -300000; run(sim, 1);
   assert.equal(sim.over, 'bankrupt');
   assert.equal(T.borrow(sim, 20000), false);

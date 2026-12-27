@@ -25,6 +25,7 @@ export const SITE_FIXED_COST = 25000; // surveys, permits, etc.
 export const STARTER_GRANT = 2000000; // never repaid. Meant to cover land + a small dam, with a little left over
 export const RING_LAND_COST_PER_ACRE = 12000; // buying the shore land that becomes lots (same as flooded land for now)
 export const LOT_PRICE_PER_ACRE = 120000; // sale price follows acreage only (Michael's rule), times a premium for exceptional lots
+export const LOT_FULL_ACRES = 0.5, LOT_EXTRA_PER_ACRE = 45000; // the land past the first half acre sells for less an acre; otherwise a few very wide lots earn many times what the same shore does in ordinary ones
 export const PREMIUM_PENINSULA = 1.6; // lot with water on several sides
 export const PREMIUM_VIEW = 1.4; // gentle rise above the water with a view
 export const ROAD_COST_PER_FT = 90; // building a two-lane lot road along the back of the lots
@@ -98,6 +99,7 @@ export const DEFAULT_RATES = { water: 0.005, power: 0.007 };
 export const MAX_RATE = 0.025;
 export const BASE_SALE_RATE = 0.1;         // chance a lot with a road, at the suggested price, with good services, finds a buyer in a month (before appeal)
 export const PRICE_SENSITIVITY = 2.2;      // sale speed goes with (asking / suggested) to minus this power
+export const PRICE_FADE_FROM = 1.3, PRICE_STOP = 1.8; // above this many times the suggested price buyers also start to walk away, and at the second nobody buys
 // An owner breaks ground after about 3.7 months and builds for 3, so a home is lived in as long after the sale as when it appeared at once (0.15 a month).
 export const BUILD_CHANCE = 0.27;          // monthly chance an owner with water and power breaks ground
 export const BUILD_MONTHS = 3;             // from breaking ground to moving in
@@ -109,11 +111,12 @@ export const MOVE_IN_SAT = 60, LEAVE_SAT = 45, GROW_SAT = 65, LEAVE_MONTHS = 3;
 export const BANKRUPT_MONTHS = 3;          // cash below zero this many month-ends in a row ends the game (simple rule for now)
 // ---- Asking prices (player controlled). The suggested price follows acreage; the player sets an asking price. ----
 export const PRICE_FACTOR_MIN = 0.5; // all-lots control: share of the suggested price
-export const PRICE_FACTOR_MAX = 2;
+export const PRICE_FACTOR_MAX = 1.75; // nobody buys at PRICE_STOP
 export const PRICE_FACTOR_STEP = 0.05;
 export const PRICE_ROUND = 500; // asking prices are whole multiples of this
 export const PRICE_STEPS = [1000, 5000, 20000]; // the buttons on a lot's card, down and up
 export const OFFER_SINGLE_FACTOR = 0.9, OFFER_BULK_FACTOR = 0.85, OFFER_MONTHS = 2; // buyer offers: share of the asking price paid at once, and months before the offer lapses
+export const OFFER_TOP = 1.15; // an offer never counts the asking price as more than this many times the suggested price
 
 // ---- Happiness, regular tasks, loans, assessments, grants and dam upkeep (milestone 4). ALL PLACEHOLDERS, from the game plan
 // unless a line says otherwise. The rules are in mood.js and town.js.
@@ -179,13 +182,13 @@ export const ASSESS_MOOD_PER_PCT = -15, ASSESS_NEED_FACTOR = 0.5, ASSESS_REPEAT_
 // Loans
 export const LOAN_RATE = 0.07, LOAN_MONTHS = 240, LOAN_MIN = 10000;
 export const LOAN_VALUE_SHARE = 0.03, LOAN_LOT_SHARE = 0.25; // most that can be owed: share of property value + share of unsold lots
-export const FIRST_ROAD_SPARE = 10000;      // a day-one loan for the first road brings this much extra, for the first months' running costs
+export const FIRST_ROAD_SPARE = 20000;      // a day-one loan for the first road brings this much extra, for the first lots' work and running costs
 export const FIRST_ROAD_WINDING = 2;       // before lots are laid out the first road is guessed at this many times the straight distance (measured: 0.2 to 8 times on 11 lakes)
 // Expansion loan: the bank lends more for a bigger lake than for anything else, because the new lots pay it back
 export const GROW_LOAN_FROM = 50;          // people living here before the bank offers it
 export const GROW_LOAN_BILL = 0.8;         // most of the expansion's bill it covers
 export const GROW_LOAN_LOTS = 0.6;         // and most of what the new lots should sell for
-export const GROW_LOAN_CUSHION_MONTHS = 4;  // the loan also covers its own payments while the lake fills and this long after
+export const GROW_LOAN_PER_LOT = 2500, GROW_LOAN_SPARE_MAX = 500000; // the loan also brings this much a new lot, to get going
 // Lot prices rise with the town: suggested price x (1 + people / TOWN_PRICE_PEOPLE), up to TOWN_PRICE_MAX times. They fall again if people leave.
 export const TOWN_PRICE_PEOPLE = 400, TOWN_PRICE_MAX = 2.5;
 // Grants, paid in equal parts (see grants() in town.js for the goals)
@@ -276,3 +279,48 @@ export const RESTAURANT = {
   mood: 3, emptyMood: -2,                  // residents' mood at 3 stars, and while it stands empty
 };
 export const MARINA_STORY = { visitors: { buzz: 0.08, fish: -0.03 }, restaurant: { buzz: 0.03 } }; // pushes a month on what the lake is known for
+// ---- From the sale to the home (deals.js), the monthly bills and rising costs. ALL PLACEHOLDERS, none researched; tuned in simulations. ----
+export const DEPOSIT_SHARE = 0.1;          // paid when the buyer signs; the rest at closing, once the lot is ready
+export const LOT_WORK = {                  // getting a lot ready; `ground` parts grow with the lot, `shore` only on the lakefront
+  clear: { name: 'Clear the trees', cost: 3000, ground: true },
+  grade: { name: 'Grade the ground', cost: 4500, ground: true },
+  hookup: { name: 'Driveway and hookups', cost: 3000 },
+  shore: { name: 'Shore protection', cost: 1500, shore: true },
+};
+export const LOT_WORK_ACRES = 0.45, LOT_WORK_B = 0.6, LOT_WORK_STEEP = 1.6; // lot size the costs are for; share for a lot across the road; ground work on a steep lot
+export const FINISHES = {                  // cost and what the buyer adds at closing (shares), months, and the household's liking for the town
+  basic: { name: 'Basic', cost: 0.65, back: 1, months: 1, taste: -4 },
+  standard: { name: 'Standard', cost: 1, back: 1.1, months: 2, taste: 0 },
+  premium: { name: 'Premium', cost: 1.7, back: 1.15, months: 3, taste: 4 },
+};
+export const DEAL_WAIT_MONTHS = 8;         // a buyer whose lot nobody has started on leaves, with the deposit
+export const DEAL_FALLS = 0.05;            // chance that the buyer's loan falls through at closing
+export const PERMITS = {                   // home sizes 1 to 4: what owners start with, may grow to, and how soon they break ground
+  small: { name: 'Small only', start: 1, most: 1, pace: 1.6 },
+  any: { name: 'Any size', start: 1, most: 4, pace: 1 },
+  large: { name: 'Medium and up', start: 2, most: 4, pace: 0.6 },
+};
+// Surprises. The last answer is free and is what happens when nobody answers. cost: $; pays: share of the cost the buyer adds at closing;
+// months: delay; taste: the household's liking; mood: the whole town's, fading; walks: chance that the buyer leaves.
+export const SNAGS = {
+  soil: { title: 'Soft ground', when: 'work', options: [{ label: 'Truck in gravel', cost: 4000, text: 'work goes on' }, { label: 'Let it settle', months: 2, text: '2 months later' }] },
+  tile: { title: 'Old farm drain found', when: 'work', options: [{ label: 'Move the drain', cost: 2500, text: 'dry yard' }, { label: 'Cap it', taste: -6, text: 'wet yard, owner less happy' }] },
+  seawall: { title: 'Buyer wants a seawall', when: 'work', shore: true, options: [{ label: 'Build it', cost: 6000, pays: 1.35, months: 1, text: 'buyer pays 35% on top, 1 month later' }, { label: 'Say no', walks: 0.25, text: '1 in 4 buyers walk away' }] },
+  builder: { title: 'Builder is behind', when: 'build', options: [{ label: 'Pay a second crew', cost: 3000, text: 'on time' }, { label: 'Wait', months: 2, text: '2 months later' }] },
+  setback: { title: 'House too close to neighbor', when: 'build', options: [{ label: 'Make them redraw', months: 1, text: '1 month later' }, { label: 'Allow it', mood: -2, text: 'neighbors less happy' }] },
+};
+export const SNAG_CHANCE = { work: 0.12, build: 0.06 }, SNAG_MAX_OPEN = 2, SNAG_MONTHS = 2; // a month on each lot; open at once; months to answer
+export const BILLS_FROM_MONTH = 6;         // the first half year has no such bills
+export const LOT_TAX_SHARE = 0.01;         // property tax and mowing on lots not sold yet, share of the suggested price a year
+export const STAFF_PER_HOME = 20;          // office and grounds staff, $ a month per lived-in home
+export const COST_RISE = 0.5;              // roads, lines and lot work get dearer half as fast as lot prices when the town grows
+// ---- Wide lots (widelots.js): what their buyers expect. PLACEHOLDERS, tuned in simulations. ----
+export const WIDE_FROM_ACRES = 1;          // a lot this size or smaller is an ordinary one (100 ft of waterfront is about 0.4 to 0.7, 200 ft about 1.7)
+export const WIDE_PRICE_CUT = 0.5;         // with none of the wishes met, the land past the first half acre is worth this much less
+export const WIDE_SLOWER = 0.5;            // and the lot is this much less likely to sell in a month
+export const NICE_ROAD_PER_FT = 30;        // curbs, lights and trees along a road that is already built
+// ---- Loans that come and go (town.js): a way back for a town in trouble. PLACEHOLDERS, tuned in simulations. ----
+export const GROW_LOAN_REST = 96;          // months a loan for a bigger lake asks for no payments: interest is added, and lot sales pay it down
+export const LOAN_FROM_SALES = 0.4;        // share of every closing that pays loans down while there is one; the monthly payment falls with it
+export const ROAD_LOAN_SHARE = 0.5;        // the bank also lends for a road, up to this share of what the lots it opens should sell for
+export const BANK_HELP = { rest: 12, cushion: 60000, every: 60 }; // out of cash: months without payments, cash above zero it lends, months before it helps again

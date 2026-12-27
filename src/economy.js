@@ -17,8 +17,8 @@ export function roadExtras({ steepFt = 0, creeks = 0, bridgeFt = 0 } = {}) {
   return { steep, creek, bridge, total: steep + creek + bridge };
 }
 
-/** Totals for the lots, road pieces and connecting roads that are still in the plan (pass only active items). */
-export function platTotals(lots, segs, links) {
+/** Totals for the lots, road pieces and connecting roads that are still in the plan (pass only active items). `times`: how much dearer building is in a bigger town. */
+export function platTotals(lots, segs, links, times = 1) {
   const acres = lots.reduce((a, l) => a + l.acres, 0);
   const potential = lots.reduce((a, l) => a + l.price, 0);
   const lotRoadFt = segs.reduce((a, s) => a + s.lengthFt, 0);
@@ -32,8 +32,8 @@ export function platTotals(lots, segs, links) {
     segs: segs.length, links: links.length,
     lotRoadFt, linkFt, roadFt: lotRoadFt + linkFt,
     lotRoadExtra, linkExtra,
-    lotRoadCost: roadCost(lotRoadFt) + lotRoadExtra, linkCost: roadCost(linkFt) + linkExtra,
-    roadCost: roadCost(lotRoadFt + linkFt) + lotRoadExtra + linkExtra,
+    lotRoadCost: (roadCost(lotRoadFt) + lotRoadExtra) * times, linkCost: (roadCost(linkFt) + linkExtra) * times,
+    roadCost: (roadCost(lotRoadFt + linkFt) + lotRoadExtra + linkExtra) * times,
   };
 }
 

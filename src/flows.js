@@ -1,7 +1,7 @@
 // What comes in and goes out every month, part by part, with the sum behind each part. The month step books the water and power parts from
 // here, and the status row and its cards show the same parts for the town as it is now. No screen code.
-import { PLANT_UPKEEP_PER_MONTH, LINE_UPKEEP_PER_FT_MONTH, HOME_COST_PER_MONTH, DAM_UPKEEP, DAM_INSPECTION_COST, SERVICES, LOAN_RATE, HOMES_PER_PLANT } from './constants.js';
-import { occupied, homesOn } from './simbase.js';
+import { PLANT_UPKEEP_PER_MONTH, LINE_UPKEEP_PER_FT_MONTH, HOME_COST_PER_MONTH, DAM_UPKEEP, DAM_INSPECTION_COST, SERVICES, LOAN_RATE, HOMES_PER_PLANT, BILLS_FROM_MONTH, LOT_TAX_SHARE, STAFF_PER_HOME } from './constants.js';
+import { occupied, homesOn, monthIndex } from './simbase.js';
 import { crowdNow, valueNow, mod } from './mood.js';
 import { storySpending } from './story.js';
 import { marinaMonth } from './marina.js';
@@ -36,6 +36,7 @@ export function utilityLines(sim) {
 export const damLine = (d) => ({ cat: 'damUpkeep', what: `Dam upkeep, ${DAM_UPKEEP[d.upkeep].name.toLowerCase()}`, how: `${exact(d.cost)} dam × ${percent(DAM_UPKEEP[d.upkeep].share)} ÷ 12`, amt: (d.cost * DAM_UPKEEP[d.upkeep].share) / 12 });
 /** This month's payment on a loan, split into interest and what comes off the debt. */
 export function loanLines(l) {
+  if (l.rest > 0) return [];
   const interest = (l.balance * LOAN_RATE) / 12, pay = Math.min(l.payment, l.balance + interest);
   return [
     { cat: 'loanPay', what: 'Loan interest', how: `${exact(l.balance)} owed × ${percent(LOAN_RATE)} ÷ 12`, amt: interest },
@@ -43,6 +44,15 @@ export function loanLines(l) {
   ];
 }
 
+/** Staff, and tax and mowing on unsold lots, for one month. */
+export function billLines(sim) {
+  if (monthIndex(sim) <= BILLS_FROM_MONTH) return [];
+  const n = occupied(sim).length, left = sim.lots.filter((l) => l.active && !l.sold && !l.site), worth = left.reduce((a, l) => a + l.suggested, 0);
+  return [
+    { cat: 'staff', what: 'Office and grounds staff', how: `${count(n, 'home')} × ${exact(STAFF_PER_HOME)}`, amt: n * STAFF_PER_HOME },
+    { cat: 'lotTax', what: `Tax and mowing, ${count(left.length, 'unsold lot')}`, how: `${exact(worth)} × ${percent(LOT_TAX_SHARE)} ÷ 12`, amt: (worth * LOT_TAX_SHARE) / 12 },
+  ].filter((x) => x.amt);
+}
 /** Everything that repeats each month for the town as it stands now: { income: [...], costs: [...] }, all amounts positive (a discount aside). */
 export function recurring(sim) {
   const util = utilityLines(sim), t = sim.town;
@@ -50,6 +60,7 @@ export function recurring(sim) {
   if (!t) return { income, costs };
   costs.push(damLine(t.dam), { cat: 'inspections', what: 'Dam inspection', how: `${exact(DAM_INSPECTION_COST)} a year ÷ 12`, amt: DAM_INSPECTION_COST / 12 });
   for (const k of Object.keys(t.services)) if (SERVICES[k]) costs.push({ cat: 'serviceUpkeep', what: `${SERVICES[k].name} upkeep`, amt: SERVICES[k].upkeep });
+  costs.push(...billLines(sim));
   for (const l of t.loans) costs.push(...loanLines(l));
   const extra = mod(sim, 'income') + storySpending(sim, occupied(sim).length);
   if (extra) (extra > 0 ? income : costs).push({ cat: extra > 0 ? 'choiceIn' : 'choiceOut', what: 'Your to-do answers', how: 'what they still bring in or cost', amt: Math.abs(extra) });

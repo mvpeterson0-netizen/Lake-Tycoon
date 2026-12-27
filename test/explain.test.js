@@ -5,6 +5,7 @@ import * as T from '../src/town.js';
 import { recurring, status, sum, utilityLines } from '../src/flows.js';
 import { explain, reason, cardHtml, tap } from '../src/explain.js';
 import { pack, apply } from '../src/save.js';
+import { startAllWork } from '../src/deals.js';
 
 const near = (a, b, e = 0.01) => assert.ok(Math.abs(a - b) <= e, `${a} is not ${b}`);
 const town = (n = 30, cash = 700000) => {
@@ -20,7 +21,7 @@ function play(sim, months) {
   for (let m = 0; m < months && !sim.over; m++) {
     if (m === 3) T.buildService(sim, 'beach');
     if (m === 5) T.borrow(sim, 40000);
-    if (m === 40) T.repayLoan(sim, sim.town.loans[0].id);
+    if (m === 40 && sim.town.loans.length) T.repayLoan(sim, sim.town.loans[0].id);
     if (m === 50) T.assess(sim, 'roads', 0.01);
     if (m === 60) T.failDam(sim);
     if (m % 2) for (const o of [...sim.offers]) acceptOffer(sim, o.id);
@@ -29,6 +30,7 @@ function play(sim, months) {
     T.payDamOrder(sim);
     for (const c of T.openChoices(sim)) T.choose(sim, c.id, 0);
     if (homesOn(sim, 'water') > 15 && sim.plants.water < 2) { buildPlant(sim, 'water'); buildPlant(sim, 'power'); }
+    startAllWork(sim);
     advance(sim, 30);
   }
 }
@@ -48,7 +50,7 @@ test('the reasons kept with a month add up to every amount in it', () => {
     assert.equal(r.log.filter((e) => e.c === 'lotSales').length, r.sold, 'lots sold through offers count too');
     assert.ok(r.log.every((e) => e.w), 'every amount says what it was for');
   }
-  for (const k of ['lotSales', 'waterFees', 'powerFees', 'waterOps', 'powerOps', 'loanPay', 'damUpkeep', 'inspections']) assert.ok(seen.has(k), k);
+  for (const k of ['lotSales', 'waterFees', 'powerFees', 'waterOps', 'powerOps', 'loanPay', 'damUpkeep', 'inspections', 'closings', 'lotWork', 'staff', 'lotTax']) assert.ok(seen.has(k), k);
   assert.ok(checked > 300);
 });
 test('longer play keeps the details of the last year only, and a save brings them back', () => {
@@ -76,7 +78,7 @@ test('the status row matches what the next month really costs', () => {
   T.borrow(sim, 30000);
   sim.town.mods = []; sim.town.gambles = [];
   const before = recurring(sim), util = sum(utilityLines(sim).filter((x) => x.cat.endsWith('Ops')));
-  near(sum(before.costs) - util, sum(before.costs.filter((x) => ['damUpkeep', 'inspections', 'serviceUpkeep', 'loanPay', 'choiceOut'].includes(x.cat))));
+  near(sum(before.costs) - util, sum(before.costs.filter((x) => ['damUpkeep', 'inspections', 'serviceUpkeep', 'loanPay', 'choiceOut', 'staff', 'lotTax'].includes(x.cat))));
   const s = status(sim);
   near(s.cover, s.income / s.costs, 1e-9);
   const loans = sum(before.costs.filter((x) => x.cat === 'loanPay')), dam = sum(before.costs.filter((x) => x.cat === 'damUpkeep'));

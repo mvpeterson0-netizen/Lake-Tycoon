@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { acceptOffer, declineOffer, createSim, advance, buildPlant, spend, population, requests, setRate, saleRate, satisfaction, capacity, homesOn } from '../src/sim.js';
+import { acceptOffer, declineOffer, createSim, advance, buildPlant, spend, population, requests, setRate, saleRate, priceInterest, satisfaction, capacity, homesOn } from '../src/sim.js';
 
 const town = (n = 30, cash = 300000, svc = true) => {
   const lots = Array.from({ length: n }, (_, i) => ({ id: i, active: true, suggested: 28000, price: 28000, acres: 0.4, roadOk: true, water: svc, power: svc }));
@@ -122,4 +122,22 @@ test('offers: a buyer offers less money now; accepting sells the lot, declining 
   exp.offers.push({ id: 99, items: [], lots: [], total: 0, expires: 1 });
   advance(exp, 90);
   assert.ok(!exp.offers.some((x) => x.id === 99));
+});
+test('a price far above the suggested one finds no buyer and no big offer', () => {
+  const sim = town();
+  for (const l of sim.lots) l.price = l.suggested * 20;
+  assert.equal(priceInterest(sim.lots[0]), 0);
+  assert.equal(saleRate(sim, sim.lots[0]), 0);
+  let offers = 0;
+  for (let m = 0; m < 24; m++) {
+    advance(sim, 30);
+    for (const o of sim.offers) { offers++; for (const i of o.items) assert.ok(i.price <= sim.lots[i.id].suggested * 1.15); }
+  }
+  assert.ok(offers > 0);
+  assert.equal(sim.lots.filter((l) => l.sold).length, 0);
+});
+test('interest falls steadily as the price goes up', () => {
+  const at = (x) => priceInterest({ price: 50000 * x, suggested: 50000 });
+  assert.equal(at(1), 1);
+  for (const [a, b] of [[0.8, 1], [1, 1.25], [1.25, 1.5], [1.5, 1.75], [1.75, 1.8]]) assert.ok(at(a) > at(b), `${a} beats ${b}`);
 });

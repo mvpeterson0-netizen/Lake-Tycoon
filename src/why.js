@@ -1,17 +1,20 @@
 // What is behind each figure on the main screens: one explain() per value, with this lake's real numbers. The cards are drawn by explain.js.
 // The values themselves are wrapped with tap() where the tables are made (plan.js, townui.js). Marina and restaurant figures live in marinaui.js.
 import { explain } from './explain.js';
-import { game, activeLots, activeSegs, activeLinks, segCost, linkCost, platTotals, purchaseTotal, startEstimate, missingFor, firstLot, growTotal, growLines, monthRows, meanMood, linesAll } from './plan.js';
+import { game, activeLots, activeSegs, activeLinks, segCost, linkCost, platTotals, purchaseTotal, startEstimate, missingFor, firstLot, growTotal, growLines, monthRows, meanMood, linesAll, lineRate } from './plan.js';
 import { exact, fmt, money, percent, count } from './format.js';
 import * as K from './constants.js';
 import { landCost, lotName, openCost } from './economy.js';
 import { monthLabel, dateLabel, HOME_SIZE } from './sim.js';
-import { occupied, population, homesOn, capacity, homeValue, townPrice } from './simbase.js';
+import { occupied, population, homesOn, capacity, homeValue, townPrice, costTimes } from './simbase.js';
 import { crowdNow, crowdValue, valueNow, propertyValue, moodSummary, damGrade, BASE_MOOD } from './mood.js';
 import { storyValue } from './story.js';
 import { marinaValue } from './marina.js';
 import { debt, loanTerms, loanRoom, nearLeaving, assessPreview, growGrant } from './town.js';
 import { recurring, status } from './flows.js';
+import { landPrice } from './lots.js';
+import { lotWork } from './deals.js';
+import { wishes } from './widelots.js';
 import { MOOD_NAMES, failCost, ui } from './townui.js';
 
 /** The lake on screen, set by site.js. */
@@ -79,12 +82,13 @@ explain('land', (r) => {
 /** Road work by kind, over any mix of lot road pieces and connecting roads. */
 function roadLines(items) {
   const add = (f) => items.reduce((a, it) => a + (f(it) || 0), 0), ft = add((it) => it.newLengthFt ?? it.lengthFt);
-  const steep = add((it) => it.extras?.steep), creek = add((it) => it.extras?.creek), bridge = add((it) => it.extras?.bridge);
+  const steep = add((it) => it.extras?.steep), creek = add((it) => it.extras?.creek), bridge = add((it) => it.extras?.bridge), more = costTimes(sim()) - 1;
   return [
     { what: 'Road', how: `${fmt(ft)} ft × ${exact(K.ROAD_COST_PER_FT)}`, amt: ft * K.ROAD_COST_PER_FT },
     steep > 0 && { what: 'Steep ground', how: `${fmt(steep / K.STEEP_EXTRA_PER_FT)} ft × ${exact(K.STEEP_EXTRA_PER_FT)} more`, amt: steep },
     creek > 0 && { what: 'Creek crossings', how: `${fmt(creek / K.CREEK_CROSSING_COST)} × ${exact(K.CREEK_CROSSING_COST)}`, amt: creek },
     bridge > 0 && { what: 'Bridges', how: `${fmt(bridge / K.BRIDGE_EXTRA_PER_FT)} ft × ${exact(K.BRIDGE_EXTRA_PER_FT)} more`, amt: bridge },
+    more > 0.004 && { what: 'Bigger town, higher wages', how: `+${percent(more, 0)}`, amt: (ft * K.ROAD_COST_PER_FT + steep + creek + bridge) * more },
   ];
 }
 explain('lotroads', () => listed('Lot roads', roadLines(activeSegs()), { note: 'Paid piece by piece, when you build them.' }));
@@ -123,17 +127,31 @@ const FLAW = { corner: 'Tight corner', steep: 'Steep', shallow: 'Shallow water' 
 explain('suggested', (id) => {
   const l = game.lots[id];
   if (!l) return null;
-  const base = l.base ?? l.suggested, b = l.row === 'B', lines = [{ what: `${fmt(l.acres, 2)} acres`, how: `× ${exact(K.LOT_PRICE_PER_ACRE)} an acre`, amt: l.acres * K.LOT_PRICE_PER_ACRE }];
-  let run = lines[0].amt;
+  const base = l.base ?? l.suggested, b = l.row === 'B', extra = l.acres - K.LOT_FULL_ACRES;
+  const lines = [{ what: `${fmt(Math.min(l.acres, K.LOT_FULL_ACRES), 2)} acres`, how: `× ${exact(K.LOT_PRICE_PER_ACRE)} an acre`, amt: Math.min(l.acres, K.LOT_FULL_ACRES) * K.LOT_PRICE_PER_ACRE },
+    extra > 0 && { what: `${fmt(extra, 2)} acres more`, how: `× ${exact(K.LOT_EXTRA_PER_ACRE)} an acre`, amt: extra * K.LOT_EXTRA_PER_ACRE }].filter(Boolean);
+  let run = landPrice(l.acres);
   const times = (what, f) => { if (Math.abs(f - 1) > 0.001) { lines.push({ what, how: `${f > 1 ? '+' : '&minus;'}${percent(Math.abs(f - 1), 0)}`, amt: run * (f - 1) }); run *= f; } };
   if (b) times('Across the road, not on the water', K.B_PRICE_FACTOR);
   if (KIND[l.kind]) times(...KIND[l.kind]);
   for (const f of l.flaws || []) times(FLAW[f.why], f.share);
   if (near(base - run)) lines.push({ what: Math.abs(base - run) <= K.PRICE_ROUND ? `Rounded to ${exact(K.PRICE_ROUND)}` : 'Limit on an awkward lot', amt: base - run });
-  if (l.suggested !== base) lines.push({ what: 'Size of the town', how: `${fmt(population(sim()))} people: +${percent(townPrice(sim()) - 1, 0)}`, amt: l.suggested - base });
+  const grown = base * townPrice(sim()), miss = wishes(sim(), l).filter((w) => !w.met);
+  if (near(grown - base)) lines.push({ what: 'Size of the town', how: `${fmt(population(sim()))} people: +${percent(townPrice(sim()) - 1, 0)}`, amt: grown - base });
+  if (near(l.suggested - grown)) lines.push({ what: miss.length ? 'Buyers of wide lots miss' : 'Rounded', how: miss.map((w) => w.what.toLowerCase()).join(', '), amt: l.suggested - grown });
   if (!l.sold && l.price !== l.suggested) lines.push({ what: 'Your own price', how: l.custom != null ? 'set on this lot' : `all lots at ${percent(game.priceFactor, 0)}`, amt: l.price - l.suggested });
   const end = l.sold ? l.suggested : l.price;
   return { title: `Lot ${lotName(l)}, ${l.sold ? 'land value' : 'asking price'}`, lines, total: { what: l.sold ? 'Land value' : 'Asking', amt: end } };
+});
+explain('lotwork', (id, finish) => {
+  const l = game.lots[id], s = sim();
+  if (!l || !s?.town || !K.FINISHES[finish]) return null;
+  const w = lotWork(s, l, finish), f = K.FINISHES[finish];
+  return { title: `Lot ${lotName(l)}, ${f.name.toLowerCase()} finish`, lines: w.lines, total: { what: 'You pay now', amt: w.total }, note: `The buyer adds ${exact(w.back)} at closing, ${percent(f.back, 0)} of this. ${f.taste ? `The owner likes the town ${f.taste > 0 ? 'more' : 'less'}: mood ${sign(f.taste)}.` : ''}` };
+});
+explain('closing', (id) => {
+  const l = game.lots[id], d = l?.deal;
+  return d ? { title: `Lot ${lotName(l)}, at closing`, lines: [{ what: 'Sold for', amt: l.soldFor }, { what: 'Deposit, already paid', amt: -d.paid }, d.back > 0 && { what: 'The buyer pays for the lot work', amt: d.back }], total: { what: 'Paid at closing', amt: d.due + d.back }, note: d.done ? '' : 'The buyer pays once the lot is cleared, graded and hooked up.' } : null;
 });
 explain('value', (id) => {
   const l = game.lots[id], s = sim();
@@ -227,10 +245,10 @@ explain('homes', () => {
 });
 
 // ---------- money, dam and utilities panels ----------
-explain('debt', () => listed('Owed', sim().town.loans.map((l) => ({ what: `Loan of ${money(l.amount)}`, how: `${exact(l.payment)} a month`, amt: l.balance }))));
+explain('debt', () => listed('Owed', sim().town.loans.map((l) => ({ what: `Loan of ${money(l.amount)}`, how: l.rest > 0 ? `no payments for ${count(l.rest, 'month')}` : `${exact(l.payment)} a month`, amt: l.balance }))));
 explain('room', () => {
-  const s = sim(), land = s.lots.reduce((a, l) => a + (l.active && !l.sold ? l.suggested : 0), 0), owed = debt(s);
-  return { title: 'Can still borrow', lines: [{ what: 'On homes', how: `${exact(propertyValue(s))} × ${percent(K.LOAN_VALUE_SHARE)}`, amt: propertyValue(s) * K.LOAN_VALUE_SHARE, why: 'property' }, { what: 'On unsold lots', how: `${exact(land)} × ${percent(K.LOAN_LOT_SHARE)}`, amt: land * K.LOAN_LOT_SHARE }, owed > 0 && { what: 'Already owed', amt: -owed, why: 'debt' }], total: { what: 'Can still borrow', amt: loanRoom(s) }, note: 'Lots count at the suggested price.' };
+  const s = sim(), land = s.lots.reduce((a, l) => a + (l.active && (!l.sold || l.deal) ? l.suggested : 0), 0), owed = debt(s);
+  return { title: 'Can still borrow', lines: [{ what: 'On homes', how: `${exact(propertyValue(s))} × ${percent(K.LOAN_VALUE_SHARE)}`, amt: propertyValue(s) * K.LOAN_VALUE_SHARE, why: 'property' }, { what: 'On lots not paid for yet', how: `${exact(land)} × ${percent(K.LOAN_LOT_SHARE)}`, amt: land * K.LOAN_LOT_SHARE }, owed > 0 && { what: 'Already owed', amt: -owed, why: 'debt' }], total: { what: 'Can still borrow', amt: loanRoom(s) }, note: 'Lots count at the suggested price.' };
 });
 const loanCard = (amount, title) => {
   const t = loanTerms(amount), first = (amount * K.LOAN_RATE) / 12;
@@ -241,7 +259,7 @@ explain('interest', () => { const a = ui.loan, t = loanTerms(a); return { title:
 explain('assess', () => { const s = sim(), p = assessPreview(s, ui.project, ui.share); return p && { title: 'Special charge', total: null, lines: [{ what: 'From every home, once', how: `${exact(propertyValue(s))} × ${percent(ui.share)}`, amt: p.raised, why: 'property' }] }; });
 explain('damfail', () => { const s = sim(), d = s.town.dam, cost = failCost(s); return { title: 'If the dam fails', total: null, lines: [{ what: 'Repairs, paid at once', how: `${exact(d.cost)} dam × ${percent(d.cost ? cost / d.cost : 0, 1)}`, amt: cost }], note: `The lake is also empty for ${K.DAM_DRAINED_MONTHS} months and no lots sell.` }; });
 explain('homepays', () => { const r = sim().rates; return { title: 'A $250k home pays', lines: ['water', 'power'].map((k) => ({ what: k === 'water' ? 'Water' : 'Power', how: `$250,000 × ${percent(r[k])} ÷ 12`, amt: (250000 * r[k]) / 12 })), total: { what: 'A month', amt: (250000 * (r.water + r.power)) / 12 } }; });
-explain('lay', (k) => { const m = linesAll(k); return m.items.length ? { title: `${k === 'water' ? 'Water' : 'Power'} lines`, total: null, lines: [{ what: 'Along your roads', how: `${fmt(m.ft)} ft × ${exact(k === 'water' ? K.WATER_LINE_PER_FT : K.POWER_LINE_PER_FT)}`, amt: m.cost }] } : null; });
+explain('lay', (k) => { const m = linesAll(k); return m.items.length ? { title: `${k === 'water' ? 'Water' : 'Power'} lines`, total: null, lines: [{ what: 'Along your roads', how: `${fmt(m.ft)} ft × ${exact(lineRate(k))}`, amt: m.cost }] } : null; });
 
 // ---------- a bigger lake ----------
 const bill = () => game.growing?.bill;
@@ -255,5 +273,5 @@ explain('growleft', () => {
   return { title: 'Cash left', lines: [{ what: 'Cash', amt: game.cash }, ...growLines(at.lake()).map((l) => ({ ...l, amt: -l.amt })), t.grant > 0 && { what: 'Bigger lake grant', amt: t.grant, why: 'growgrant' }], total: { what: 'Left', amt: t.left } };
 });
 explain('growgrant', () => { const b = bill(); return b ? { title: 'Bigger lake grant', total: null, lines: [{ what: 'Share of the new dam', how: `${exact(b.dam)} × ${percent(K.EXPANSION_GRANT_SHARE)}${b.dam * K.EXPANSION_GRANT_SHARE > growGrant(sim(), b.dam) ? ', up to the limit' : ''}`, amt: growGrant(sim(), b.dam) }] } : null; });
-explain('growpay', () => { const t = game.growing && growTotal(); return t?.loan ? loanCard(t.loan, `Payment on ${money(t.loan)}`) : null; });
+explain('growpay', () => { const t = game.growing && growTotal(); return t?.loan ? { title: `Loan of ${money(t.loan)}`, total: null, lines: [{ what: 'Interest a month, added to the loan', how: `${exact(t.loan)} × ${percent(K.LOAN_RATE)} ÷ 12`, amt: (t.loan * K.LOAN_RATE) / 12 }, { what: 'Payment, if nothing were paid down', how: `after ${K.GROW_LOAN_REST / 12} years`, amt: loanTerms(t.loan * (1 + K.LOAN_RATE / 12) ** K.GROW_LOAN_REST).payment }], note: `${percent(K.LOAN_FROM_SALES, 0)} of what buyers pay at closing goes to the bank until the loan is gone.` } : null; });
 explain('perlot', () => { const p = platTotals(), t = game.growing && growTotal(); return t && p.lots ? { title: 'Works and roads, per new lot', lines: [{ what: 'All the works', amt: t.total, why: 'growleft' }, { what: 'New roads', amt: p.roadCost, why: 'newroads' }], total: { what: 'Per lot', how: `${exact(t.total + p.roadCost)} ÷ ${fmt(p.lots)} lots`, amt: (t.total + p.roadCost) / p.lots } } : null; });
