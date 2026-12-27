@@ -27,6 +27,9 @@ Open a site directly with `#site=lat,lon`, e.g. `/#site=40.84,-92.88`.
 - `src/grow.js` holds the rules: suggested spot, what goes under, the old dam, moved roads, the bill, filling. `plan.js` keeps new lots and roads as drafts (`batch` = expansion number) until the player pays, so leaving puts everything back.
 - Homes and sold lots under the new water are bought out at `BUY_OUT_FACTOR` times their value. The old dam is always taken down. Short flooded stretches of road are led round; a road over the old dam is taken up and everyone who used it gets another way out (`reconnect`), built with the works. A dam that cuts lots off or stands on them is refused.
 - New lots also fill open shore within `GROW_LOT_REACH_M` of the new water and start where the old lots end, and the lake road is joined up (`closeRing`).
+- Upper dam: where the lake would run up a river past the largest survey, a second wall ends it (`dam.up`, `upperDam` in `grow.js`). It is placed by itself, can be dragged, moved or removed, and stays when the lake grows again (`built`, not paid for twice). `growDam` turns a dam to the narrowest way across where the stream bends, and `facing` puts the water on the side of today's lake, because a flat river does not show which way it runs.
+- Roads at a dam run along its top (`src/damroad.js`), also in games saved before that (`mendDamRoads`).
+- Outside the survey the map shows plain aerial photos (`aroundPhoto`).
 - The lake fills over `LAKE_FILL_MONTHS`; new lots sell once it is full. `game.filling` is saved; older saves open without them.
 - Paying for it: the first expansion gets a grant the day work starts (`EXPANSION_GRANTS`, once enough people have lived here), and from `GROW_LOAN_FROM` people the bank lends up to `GROW_LOAN_BILL` of the bill or `GROW_LOAN_LOTS` of what the new lots should sell for, whichever is less (`growLoanRoom`).
 - All `GROW_*`, `OLD_DAM_*` and buy-out numbers are placeholders.

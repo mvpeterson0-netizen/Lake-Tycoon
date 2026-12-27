@@ -23,17 +23,17 @@ const sign = (v) => `${v > 0 ? '+' : v < 0 ? '&minus;' : ''}${fmt(Math.abs(v), M
 const listed = (title, lines, more = {}) => (lines.filter(Boolean).length ? { title, lines, ...more } : null);
 
 // ---------- the dam and the site budget ----------
-const fillLines = (lake) => {
-  const earth = lake.damCost / (1 + K.SPILLWAY_FRACTION);
+const fillLines = (cost) => {
+  const earth = cost / (1 + K.SPILLWAY_FRACTION);
   return [
     { what: 'Earth in the dam', how: `${fmt(earth / K.COST_PER_YD3_FILL)} cu yd × ${exact(K.COST_PER_YD3_FILL)}`, amt: earth },
-    { what: 'Ordinary spillway', how: `${percent(K.SPILLWAY_FRACTION)} of the earth`, amt: lake.damCost - earth },
+    { what: 'Ordinary spillway', how: `${percent(K.SPILLWAY_FRACTION)} of the earth`, amt: cost - earth },
   ];
 };
 explain('grant', () => ({ title: 'Grant', lines: [{ what: 'State starter grant', how: 'never paid back', amt: game.grant }] }));
 explain('damland', () => {
   const lake = lakeOk();
-  return lake && { title: 'Dam and flooded land', lines: [...fillLines(lake),
+  return lake && { title: 'Dam and flooded land', lines: [...fillLines(lake.damCost),
     { what: 'Land under the lake', how: `${fmt(lake.acres, 1)} ac × ${exact(K.LAND_COST_PER_ACRE)}`, amt: lake.landCost },
     { what: 'Survey and permits', how: 'the same for every lake', amt: K.SITE_FIXED_COST }],
   note: `The dam is ${fmt(lake.damLengthM / K.M_PER_FT)} ft long and ${fmt(lake.damHeightM / K.M_PER_FT)} ft tall. A taller dam also gets thicker, so its cost climbs fast.` };
@@ -245,7 +245,8 @@ explain('lay', (k) => { const m = linesAll(k); return m.items.length ? { title: 
 
 // ---------- a bigger lake ----------
 const bill = () => game.growing?.bill;
-explain('newdam', () => { const l = at.lake(); return bill() && l?.addedAcres ? { title: 'New dam', lines: fillLines(l), note: `${fmt(l.damLengthM / K.M_PER_FT)} ft long.` } : null; });
+explain('newdam', () => { const l = at.lake(); return bill() && l?.addedAcres ? { title: 'New dam', lines: fillLines(l.damCost - (l.upCost || 0)), note: `${fmt(l.damLengthM / K.M_PER_FT)} ft long.` } : null; });
+explain('updam', () => { const l = at.lake(); return bill() && l?.upCost ? { title: 'Upper dam', lines: fillLines(l.upCost), note: 'A second dam that ends the lake up the valley.' } : null; });
 explain('newland', () => { const l = at.lake(); return bill() && l?.addedAcres ? { title: 'Land the lake newly covers', lines: [{ what: 'Land', how: `${fmt(l.addedAcres, 1)} ac × ${exact(K.LAND_COST_PER_ACRE)}`, amt: l.addedAcres * K.LAND_COST_PER_ACRE }, { what: 'Survey and permits', amt: K.SITE_FIXED_COST }] } : null; });
 explain('olddam', () => (bill() ? { title: 'Taking down the old dam', total: null, lines: [{ what: 'Share of what it cost', how: `${exact(sim().town.dam.cost)} × ${percent(K.OLD_DAM_REMOVE_SHARE)}`, amt: bill().oldDam }] } : null));
 explain('growleft', () => {

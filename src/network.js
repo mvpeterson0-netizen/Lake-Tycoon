@@ -299,6 +299,12 @@ export function routeNetwork(o) {
   // connected together with them, and each join becomes a link hanging off the side that is already connected.
   const joinsOf = runs.map(() => []);
   const joinUsed = new Set();
+  const wetCells = (a, b) => { // of a straight line, off the dam
+    const k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])));
+    let c = 0;
+    for (let s = 0; s <= k; s++) { const i = Math.round(a[1] + ((b[1] - a[1]) * s) / k) * n + Math.round(a[0] + ((b[0] - a[0]) * s) / k); if (water[i] && !o.wall?.[i]) c++; }
+    return c;
+  };
   (o.joins || []).forEach((j, ji) => {
     const ra = runOfPiece.get(j.pieceA), rb = runOfPiece.get(j.pieceB);
     if (ra === undefined || rb === undefined) return;
@@ -308,8 +314,10 @@ export function routeNetwork(o) {
       if (path) {
         let len = 0; for (let k = 1; k < path.length; k++) len += Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]);
         const direct = Math.hypot(j.to[0] - j.from[0], j.to[1] - j.from[1]);
-        if (len <= 2.5 * direct + 6) j.pts = [j.from, ...path, j.to]; // never a long swing: else the plain line
+        // never a long swing, unless the plain line would go through the water: then a way round a bay and over the dam is fine
+        if (len <= (wetCells(j.from, j.to) > 3 ? 5 : 2.5) * direct + 6) { j.pts = [j.from, ...path, j.to]; j.dry = true; }
       }
+      if (!j.dry && wetCells(j.from, j.to) > 14) return; // open water and no way over the dam: no road here
     }
     joinsOf[ra].push(j);
     if (rb !== ra) joinsOf[rb].push(j); // both ends in one run: lots all the way round, and this closes the circle
