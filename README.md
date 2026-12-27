@@ -70,6 +70,12 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 - `ANSWERS=all node tools/town-run.mjs lakes.json 20` compares the answers to each question, one at a time.
 - `node tools/town-run.mjs lakes.json [games] [years]` plays measured lakes for many years under different choices.
 
+## Tap a value to see the sum behind it
+
+- `src/explain.js` is the shared part: wrap a value in `tap(key, text)` and register `explain(key, () => ({ title, lines, total, note, go }))` once. Its header comment lists the fields. `src/why.js` holds the cards for the site budget, lots, monthly table, status row, loans and a bigger lake.
+- `spend()` and `earn()` in `src/simbase.js` take what an amount was for and how it was worked out. They are kept in `sim.log`, then in each month's report for the last 12 months, and saved. Parts must add up to the amount (`test/explain.test.js`).
+- `src/flows.js` works out what repeats every month. The month step books water and power from it, and the status row under the top figures shows the same numbers. Standing conditions go there, not on the to-do list, which holds only things the player can finish.
+
 ## Main road, drawn roads and names
 
 - `src/lots.js` fills every stretch of shore it can: ordinary lots first, then whole folds and points, then odd-shaped lots in what is left (`ODD_LOT_MIN_SIZE`). `apart` lists the gaps its road does not cross.

@@ -25,11 +25,12 @@ header { display:flex; align-items:stretch; background:var(--paper); border-bott
 #scout header { align-items:center; gap:8px; padding-left:10px; }
 #back { border:0; border-right:1px solid var(--rule); border-radius:0; padding:0 10px; }
 #site-title { display:none; align-self:center; padding:0 12px; font-weight:600; max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-#kpis { flex:1; display:flex; min-width:0; }
-#kpis div { flex:1 1 auto; padding:3px 6px; border-right:1px solid var(--rule); min-width:0; font-variant-numeric:tabular-nums; }
-#kpis div:last-child { border-right:0; }
-#kpis small { display:block; font-size:10px; line-height:1.2; color:var(--soft); white-space:nowrap; }
-#kpis b { font-size:12px; font-weight:650; white-space:nowrap; }
+.figs { flex:1; display:flex; min-width:0; }
+.figs.hidden { display:none; }
+.figs div { flex:1 1 auto; padding:3px 6px; border-right:1px solid var(--rule); min-width:0; font-variant-numeric:tabular-nums; }
+.figs div:last-child { border-right:0; }
+.figs small { display:block; font-size:10px; line-height:1.2; color:var(--soft); white-space:nowrap; }
+.figs b { font-size:12px; font-weight:650; white-space:nowrap; }
 
 /* Iowa map page */
 #map { flex:1; min-height:0; }
@@ -148,7 +149,7 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 .ttl { display:flex; justify-content:space-between; gap:8px; padding:4px 8px; background:var(--head); border-bottom:1px solid var(--rule); }
 #lot-price { width:84px; height:28px; font-size:16px; text-align:right; padding:0 4px; border:1px solid #8fa197; border-radius:2px; background:#fff; color:var(--ink); } /* 16px stops iPhones zooming in on it */
 .req { display:block; width:100%; min-height:30px; text-align:left; font-weight:500; white-space:normal; background:var(--paper); color:var(--ink); border:0; border-bottom:1px solid var(--rule); border-left:3px solid #d99a1c; border-radius:0; padding:4px 8px; }
-.req.rates, .req.capacity, .req.costs, .req.unhappy { border-left-color:var(--bad); }
+.req.capacity { border-left-color:var(--bad); }
 .req.road, .req.blots, .req.plant { border-left-color:#3d7ea8; }
 .offer { display:flex; align-items:center; gap:6px; padding:4px 8px; border-bottom:1px solid var(--rule); border-left:3px solid var(--good); }
 .offer span { flex:1; } .offer small { display:block; font-size:11px; color:var(--soft); }
@@ -168,7 +169,7 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 @media (min-width: 900px) {
   header { min-height:38px; }
   #site-title { display:block; }
-  #kpis { justify-content:flex-end; } #kpis div { flex:0 0 auto; min-width:76px; padding:3px 12px; border-right:0; border-left:1px solid var(--rule); }
+  .figs { justify-content:flex-end; } .figs div { flex:0 0 auto; min-width:76px; padding:3px 12px; border-right:0; border-left:1px solid var(--rule); }
   #scout:not(.hidden) { display:grid; grid-template:auto auto minmax(0,1fr) / 340px minmax(0,1fr); }
   #scout header { grid-column:1 / -1; } #map { grid-area:2 / 2 / 4 / 3; } .saves { grid-area:2 / 1; } #sheet { grid-area:3 / 1; border-top:0; }
   #site-body { display:grid; grid-template:minmax(0,1fr) auto / 316px minmax(0,1fr) 312px; }
@@ -222,3 +223,23 @@ table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums;
 .name-row { display:flex; gap:6px; padding:6px 8px; } .name-row input { flex:1; min-width:0; height:34px; font:inherit; font-size:16px; padding:0 6px; border:1px solid #8fa197; border-radius:2px; background:#fff; color:var(--ink); }
 .name-ideas { display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:0 8px; } .name-ideas button { overflow:hidden; text-overflow:ellipsis; padding:4px 6px; }
 .name-foot { display:flex; justify-content:space-between; padding:6px 8px; }
+
+/* values that open a card with what is behind them, and that card over the map */
+button.val { all:unset; box-sizing:border-box; cursor:pointer; text-decoration:underline dotted #93a199; text-decoration-thickness:1px; text-underline-offset:3px; touch-action:manipulation; }
+button.val:focus-visible { outline:2px solid #2b7fd0; outline-offset:1px; }
+.kv tr:has(.val), .grid td:has(.val), .figs > div:has(.val) { cursor:pointer; }
+@media (hover:hover) { .kv tr:has(.val):hover, .grid td:has(.val):hover, .figs > div:has(.val):hover { background:var(--pick); } }
+.why { position:absolute; z-index:7; width:min(380px, calc(100% - 16px)); max-height:calc(100% - 16px); overflow:auto; background:var(--paper); border:1px solid #0006; border-radius:3px; box-shadow:0 2px 10px #0004; -webkit-overflow-scrolling:touch; touch-action:pan-y; }
+.why[data-side=top] { top:8px; left:8px; } .why[data-side=left] { top:8px; left:8px; } .why[data-side=right] { top:8px; right:8px; } .why[data-side=bottom] { bottom:8px; right:8px; }
+.why .ttl { position:sticky; top:0; z-index:1; align-items:center; } .why .ttl b { flex:1; } .why .ttl button { min-width:30px; min-height:28px; font-size:15px; padding:0; }
+.why small { display:block; font-size:11px; color:var(--soft); font-weight:400; } .why th { color:var(--ink); } .why .neg { color:var(--bad); }
+.why .actions button { min-height:30px; }
+
+/* how the town stands, under the figures at the top; beside them when there is room */
+#status { flex:1 0 100%; border-top:1px solid var(--rule); background:var(--head); }
+#site > header { flex-wrap:wrap; }
+.figs .bad b { color:var(--bad); } .figs .good b { color:var(--good); }
+.month { display:grid; gap:4px; min-width:64px; }
+.month .fill { display:block; height:7px; border:1px solid #8fa197; border-radius:2px; background:var(--paper); overflow:hidden; }
+.month .fill i { display:block; height:100%; width:0; background:var(--go); }
+@media (min-width: 1240px) { #status { flex:0 0 auto; border-top:0; background:var(--paper); order:2; } #kpis { order:1; } }
