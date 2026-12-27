@@ -301,7 +301,7 @@ export function routeNetwork(o) {
   const joinUsed = new Set();
   (o.joins || []).forEach((j, ji) => {
     const ra = runOfPiece.get(j.pieceA), rb = runOfPiece.get(j.pieceB);
-    if (ra === undefined || rb === undefined || ra === rb) return;
+    if (ra === undefined || rb === undefined) return;
     j.ji = ji;
     if (j.from && j.to) { // beside the dam: follow the dam top
       const path = shortestPath(cost, n, j.from[0], j.from[1], j.to[0], j.to[1], 60);
@@ -311,7 +311,8 @@ export function routeNetwork(o) {
         if (len <= 2.5 * direct + 6) j.pts = [j.from, ...path, j.to]; // never a long swing: else the plain line
       }
     }
-    joinsOf[ra].push(j); joinsOf[rb].push(j);
+    joinsOf[ra].push(j);
+    if (rb !== ra) joinsOf[rb].push(j); // both ends in one run: lots all the way round, and this closes the circle
   });
   const lineLength = (pts) => { let t = 0, fresh = 0; for (let k = 1; k < pts.length; k++) {
     const seg = Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);

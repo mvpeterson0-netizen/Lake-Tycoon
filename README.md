@@ -69,3 +69,9 @@ Growth options on the card: taller dam (up to 60 ft), up to three stages of a ne
 - Crowding (`BOATS_OUT`, `BOAT_ACRES_*`, `CROWDED_*`): homes put boats on the lake, empty ones half as many. Fewer acres per boat costs mood, property value, buyer interest and water quality, most of all for A lots. `BLOTS=1 node tools/town-run.mjs lakes.json 15 15` compares no, half and every B lot on lakes measured with their B lots.
 - `ANSWERS=all node tools/town-run.mjs lakes.json 20` compares the answers to each question, one at a time.
 - `node tools/town-run.mjs lakes.json [games] [years]` plays measured lakes for many years under different choices.
+
+## Main road, drawn roads and names
+
+- `src/lots.js` fills every stretch of shore it can: ordinary lots first, then whole folds and points, then odd-shaped lots in what is left (`ODD_LOT_MIN_SIZE`). `apart` lists the gaps its road does not cross.
+- `src/roadtool.js`: closes short gaps in the main road (`CLOSE_GAP_*`), lets the player draw a road between two roads (bridges up to `DRAW_BRIDGE_MAX_M`), and `rehang()` keeps each group of lots on its cheapest way out.
+- `src/names.js`, `nameui.js`, `namesmap.js`: the lake's name and its main road's name, asked once after buying, kept in `game.names` and in saves.

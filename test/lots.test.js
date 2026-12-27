@@ -329,3 +329,13 @@ test('no bare shore: a wavy lake has a lot on every stretch where one fits', () 
     }
   }
 });
+
+test('a join between the two ends of one run closes the circle', () => {
+  const o = plain();
+  for (let x = 0; x < 200; x++) o.existing[20 * 200 + x] = 1;
+  const runs = [{ pieces: [piece(0, [[60, 60], [90, 60]]), piece(1, [[90, 60], [90, 90]])] }];
+  const r = routeNetwork({ ...o, runs, joins: [{ pieceA: 1, pieceB: 0, pts: [[90, 90], [60, 60]] }] });
+  const loops = r.links.filter((l) => l.loop);
+  assert.equal(loops.length, 1);
+  assert.equal(loops[0].run, -1, 'nothing depends on it');
+});
