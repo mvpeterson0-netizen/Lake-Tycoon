@@ -236,7 +236,7 @@ export const GROW_LOAN_BILL = 0.8;         // most of the expansion's bill it co
 export const GROW_LOAN_LOTS = 0.6;         // and most of what the new lots should sell for
 export const GROW_LOAN_PER_LOT = 2500, GROW_LOAN_SPARE_MAX = 500000; // the loan also brings this much a new lot, to get going
 // Lot prices rise with the town: suggested price x (1 + people / TOWN_PRICE_PEOPLE), up to TOWN_PRICE_MAX times. They fall again if people leave.
-export const TOWN_PRICE_PEOPLE = 400, TOWN_PRICE_MAX = 2.5;
+export const TOWN_PRICE_PEOPLE = 400, TOWN_PRICE_MAX = 1.6;
 // Grants, paid in equal parts (see grants() in town.js for the goals)
 export const GRANT_HOMES_SHARE = 0.9;      // "homes on 90% of lots"
 export const SETTLEMENT_GRANT = { opens: 50, total: 45000 };
@@ -357,9 +357,9 @@ export const SNAGS = {
 };
 export const SNAG_CHANCE = { work: 0.12, build: 0.06 }, SNAG_MAX_OPEN = 2, SNAG_MONTHS = 2; // a month on each lot; open at once; months to answer
 export const BILLS_FROM_MONTH = 6;         // the first half year has no such bills
-export const LOT_TAX_SHARE = 0.01;         // property tax and mowing on lots not sold yet, share of the suggested price a year
-export const STAFF_PER_HOME = 20;          // office and grounds staff, $ a month per lived-in home
-export const COST_RISE = 0.5;              // roads, lines and lot work get dearer half as fast as lot prices when the town grows
+export const LOT_TAX_SHARE = 0.03;         // property tax and mowing on lots not sold yet, share of the suggested price a year
+export const STAFF_PER_HOME = 60;          // office and grounds staff, $ a month per lived-in home
+export const COST_RISE = 1;                // roads, lines and lot work get dearer as fast as lot prices when the town grows
 // ---- Wide lots (widelots.js): what their buyers expect. PLACEHOLDERS, tuned in simulations. ----
 export const WIDE_FROM_ACRES = 1;          // a lot this size or smaller is an ordinary one (100 ft of waterfront is about 0.4 to 0.7, 200 ft about 1.7)
 export const WIDE_PRICE_CUT = 0.5;         // with none of the wishes met, the land past the first half acre is worth this much less
